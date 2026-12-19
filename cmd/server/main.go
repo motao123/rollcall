@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,6 +29,7 @@ import (
 	"github.com/motao123/rollcall/internal/instancelock"
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/notify"
+	"github.com/motao123/rollcall/internal/offsite"
 	"github.com/motao123/rollcall/internal/outbox"
 	"github.com/motao123/rollcall/internal/probe"
 	"github.com/motao123/rollcall/internal/schedule"
@@ -56,6 +58,7 @@ func main() {
 	allowPrivateProbes := flag.Bool("allow-private-probes", false, "允许探测回环/私网/链路本地目标")
 	insecureProbeTLS := flag.Bool("insecure-probe-tls", false, "探测 HTTPS 时跳过证书校验（仅用于自签名目标）")
 	allowPrivateNotify := flag.Bool("allow-private-notify", false, "允许通知通道访问回环/私网目标（自建 Gotify/Bark/Webhook 时使用）")
+	allowPrivateOffsite := flag.Bool("allow-private-offsite", false, "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用）")
 	agentDir := flag.String("agent-dir", "", "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」）")
 	backupDir := flag.String("backup-dir", "", "自动备份目录（默认 <data>/backups；需同时配置备份密码才启用）")
 	backupEvery := flag.Duration("backup-interval", 24*time.Hour, "自动备份间隔（1m–30d）")
@@ -260,6 +263,7 @@ func main() {
 		InsecureTLS:  *insecureProbeTLS,
 	})
 	notify.SetAllowPrivateTargets(*allowPrivateNotify)
+	offsite.SetAllowPrivateTargets(*allowPrivateOffsite)
 	if err := notify.LoadPlugins(*notifyPlugins); err != nil {
 		log.Fatalf("加载通知插件失败: %v", err)
 	}
@@ -408,6 +412,56 @@ func main() {
 		log.Printf("⚠ 已配置 -backup-dir 但缺少备份密码，自动备份未启用")
 	}
 
+	// 载入已保存的异地备份配置：损坏或无效时降级为未启用并记录日志，不阻塞启动。
+	if autoBackup != nil {
+		if raw := strings.TrimSpace(st.GetSetting("offsiteBackup")); raw != "" {
+			var oc offsite.Config
+			if jerr := json.Unmarshal([]byte(raw), &oc); jerr != nil {
+				log.Printf("⚠ 已保存的异地备份配置损坏，异地备份未启用: %v", jerr)
+			} else {
+				oc.Normalize()
+				if oc.Enabled {
+					if tgt, terr := offsite.New(oc); terr != nil {
+						log.Printf("⚠ 已保存的异地备份配置无效，异地备份未启用: %v", terr)
+					} else {
+						autoBackup.ConfigureOffsite(oc, tgt)
+						log.Printf("异地备份已启用：类型 %s，远端保留 %d 份", oc.Kind, oc.Keep)
+					}
+				}
+			}
+		}
+	}
+
+	// 控制面自检指标提供者：把面板自身状态接入告警引擎（self_* 规则）。
+	// 某项数据暂不可得时不写入 map，该项按"暂无数据"处理、不触发告警。
+	engine.SetSelfMetrics(func() map[string]float64 {
+		m := map[string]float64{}
+		if pct, ok := diskFreePct(*dataDir); ok {
+			m["self_disk_free"] = pct
+		}
+		if ss := st.SaveStats(); ss.LastSuccess > 0 {
+			age := float64(time.Now().Unix() - ss.LastSuccess)
+			if age < 0 {
+				age = 0
+			}
+			m["self_save_age"] = age
+		}
+		if autoBackup != nil {
+			bs := autoBackup.Status()
+			off := autoBackup.OffsiteStatus()
+			if bs.LastAt > 0 {
+				if bs.LastError != "" || (off.Enabled && off.LastError != "") {
+					m["self_backup_failed"] = 1
+				} else {
+					m["self_backup_failed"] = 0
+				}
+			}
+		}
+		q := st.NotifyQueueHealth()
+		m["self_notify_failed"] = float64(q.Failed)
+		return m
+	})
+
 	ws := web.New(st, runner, engine, web.Config{
 		AdminToken: adm, AuthUser: authUser, AuthPass: authPass,
 		User: panelUser, UserPath: userPath, Sessions: sessions, PanelLink: *panelLink,
@@ -533,23 +587,36 @@ func shutdown(srv *http.Server, ob *outbox.Manager, st *store.Store, stopProduce
 // 用持久化标记区分「全新实例」与「用户主动删光了所有规则」：
 // 后者重启时不应把规则复活。
 func ensureDefaultRules(st *store.Store) {
-	const key = "rulesInitialized"
-	if st.GetSetting(key) != "" {
-		return
-	}
 	// 标记缺失意味着「播种从未完整跑完」。此时补齐缺失的默认规则即可：
 	// 如果上次在两次 Upsert 之间崩溃，只按 len(Rules())==0 判断会把
 	// 半套规则当成用户主动删光，永久固化残缺状态。
-	have := make(map[string]bool)
-	for _, r := range st.Rules() {
-		have[r.ID] = true
-	}
-	for _, r := range alert.DefaultRules() {
-		if !have[r.ID] {
-			st.UpsertRule(r)
+	// 自检规则（self_*）用独立标记单独播种一次：老版本升级上来时
+	// rulesInitialized 已存在，不能借它跳过新增的控制面自检规则。
+	seeded := false
+	seed := func(marker string, onlySelf bool) {
+		if st.GetSetting(marker) != "" {
+			return
 		}
+		have := make(map[string]bool)
+		for _, r := range st.Rules() {
+			have[r.ID] = true
+		}
+		for _, r := range alert.DefaultRules() {
+			if onlySelf && !strings.HasPrefix(r.Metric, "self_") {
+				continue
+			}
+			if !have[r.ID] {
+				st.UpsertRule(r)
+			}
+		}
+		st.SetSetting(marker, "1")
+		seeded = true
 	}
-	st.SetSetting(key, "1")
+	seed("rulesInitialized", false)
+	seed("selfRulesInitialized", true)
+	if !seeded {
+		return
+	}
 	// 规则与标记必须在同一次快照里落盘：自动保存尚未启动，
 	// 这里显式保存一次，避免崩溃后出现「有标记但没规则」。
 	if err := st.Save(); err != nil {

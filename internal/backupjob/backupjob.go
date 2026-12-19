@@ -20,6 +20,7 @@ import (
 
 	"github.com/motao123/rollcall/internal/atomicfile"
 	"github.com/motao123/rollcall/internal/backup"
+	"github.com/motao123/rollcall/internal/offsite"
 	"github.com/motao123/rollcall/internal/store"
 )
 
@@ -48,20 +49,34 @@ type File struct {
 }
 
 type Status struct {
-	Enabled         bool   `json:"enabled"`
-	Dir             string `json:"dir,omitempty"`
-	IntervalSeconds int64  `json:"intervalSeconds"`
-	Keep            int    `json:"keep"`
-	LastAt          int64  `json:"lastAt"`
-	LastError       string `json:"lastError,omitempty"`
-	LastFile        string `json:"lastFile,omitempty"`
-	LastSize        int64  `json:"lastSize"`
-	LastChecksum    string `json:"lastChecksum,omitempty"`
-	NextAt          int64  `json:"nextAt,omitempty"`
-	Runs            int64  `json:"runs"`
-	Failures        int64  `json:"failures"`
-	Files           []File `json:"files"`
-	TotalBytes      int64  `json:"totalBytes"`
+	Enabled         bool           `json:"enabled"`
+	Dir             string         `json:"dir,omitempty"`
+	IntervalSeconds int64          `json:"intervalSeconds"`
+	Keep            int            `json:"keep"`
+	LastAt          int64          `json:"lastAt"`
+	LastError       string         `json:"lastError,omitempty"`
+	LastFile        string         `json:"lastFile,omitempty"`
+	LastSize        int64          `json:"lastSize"`
+	LastChecksum    string         `json:"lastChecksum,omitempty"`
+	NextAt          int64          `json:"nextAt,omitempty"`
+	Runs            int64          `json:"runs"`
+	Failures        int64          `json:"failures"`
+	Files           []File         `json:"files"`
+	TotalBytes      int64          `json:"totalBytes"`
+	Offsite         *OffsiteStatus `json:"offsite,omitempty"`
+}
+
+// OffsiteStatus 是异地备份的运行状态（最近上传时间/错误与累计计数）。
+type OffsiteStatus struct {
+	Enabled   bool   `json:"enabled"`
+	Kind      string `json:"kind,omitempty"`
+	Keep      int    `json:"keep,omitempty"`
+	LastAt    int64  `json:"lastAt"`
+	LastFile  string `json:"lastFile,omitempty"`
+	LastSize  int64  `json:"lastSize,omitempty"`
+	LastError string `json:"lastError,omitempty"`
+	Uploaded  int64  `json:"uploaded"`
+	Failures  int64  `json:"failures"`
 }
 
 type Result struct {
@@ -69,6 +84,9 @@ type Result struct {
 	Size     int64  `json:"size"`
 	Checksum string `json:"checksum"`
 	Duration int64  `json:"durationMs"`
+	// 异地备份是本地成功之后的附加步骤：失败不回滚本地备份，只记录在结果里。
+	OffsiteUploaded bool   `json:"offsiteUploaded,omitempty"`
+	OffsiteError    string `json:"offsiteError,omitempty"`
 }
 
 type persisted struct {
@@ -95,6 +113,13 @@ type Manager struct {
 	done       chan struct{}
 	startOnce  sync.Once
 	stopOnce   sync.Once
+
+	// 异地备份（运行态）：目标可为空表示未启用；配置与目标可经面板接口热更新。
+	offMu         sync.RWMutex
+	offCfg        offsite.Config
+	offTarget     offsite.Target
+	offStatus     OffsiteStatus
+	offStatusPath string
 }
 
 func New(cfg Config) (*Manager, error) {
@@ -113,8 +138,13 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.Keep <= 0 {
 		cfg.Keep = 14
 	}
-	m := &Manager{cfg: cfg, statusPath: filepath.Join(cfg.Dir, statusFileName)}
+	m := &Manager{
+		cfg:           cfg,
+		statusPath:    filepath.Join(cfg.Dir, statusFileName),
+		offStatusPath: filepath.Join(cfg.Dir, "offsite-status.json"),
+	}
 	m.loadStatus()
+	m.loadOffsiteStatus()
 	m.next = time.Now().Add(30 * time.Second)
 	if m.st.LastAt > 0 {
 		m.next = time.Unix(m.st.LastAt, 0).Add(cfg.Interval)
@@ -252,12 +282,21 @@ func (m *Manager) run() (Result, error) {
 		// 备份本身已成功，保留策略失败只记日志，不把本次运行标成失败。
 		log.Printf("自动备份保留策略执行失败: %v", err)
 	}
-	return Result{
+	res := Result{
 		File:     name,
 		Size:     int64(len(enc)),
 		Checksum: backup.Checksum(enc),
 		Duration: time.Since(start).Milliseconds(),
-	}, nil
+	}
+	// 异地备份：本地备份成功后再上传；失败不回滚本地备份，只记录错误，
+	// 由状态卡与自检告警（self_backup_failed）提示。
+	if uploaded, oerr := m.uploadOffsite(name, enc); oerr != nil {
+		log.Printf("异地备份上传失败: %v", oerr)
+		res.OffsiteError = oerr.Error()
+	} else if uploaded {
+		res.OffsiteUploaded = true
+	}
+	return res, nil
 }
 
 func (m *Manager) uniqueName(t time.Time) string {
@@ -364,6 +403,11 @@ func (m *Manager) Status() Status {
 	for _, f := range files {
 		total += f.Size
 	}
+	off := m.OffsiteStatus()
+	var offPtr *OffsiteStatus
+	if off.Enabled || off.LastAt > 0 || off.LastError != "" {
+		offPtr = &off
+	}
 	return Status{
 		Enabled:         true,
 		Dir:             m.cfg.Dir,
@@ -379,6 +423,7 @@ func (m *Manager) Status() Status {
 		Failures:        st.Failures,
 		Files:           files,
 		TotalBytes:      total,
+		Offsite:         offPtr,
 	}
 }
 

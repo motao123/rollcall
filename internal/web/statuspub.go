@@ -275,6 +275,10 @@ func (s *Server) buildTimeline(since int64, limit int, nameOf func(string) strin
 		if a == nil {
 			continue
 		}
+		// 控制面自检告警是运营内部状态，不进入公开状态页的时间线。
+		if a.NodeID == model.SelfNodeID {
+			continue
+		}
 		// 时间窗只筛"已恢复"的历史。未解决的告警必须始终出现：
 		// 一场 90 天前开始、到现在还没恢复的故障，正是访客最需要看到的信息，
 		// 被 since 过滤掉等于公开页"看起来一切正常"。

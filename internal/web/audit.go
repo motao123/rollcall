@@ -165,6 +165,15 @@ func auditAction(method, p string) string {
 		resource = "account"
 	case strings.HasPrefix(p, "/api/admin/tokens"):
 		resource = "tokens"
+	// 控制面自检相关动作：确认告警会改变提醒/升级行为，必须可追溯。
+	case strings.HasPrefix(p, "/api/admin/alerts/") && strings.HasSuffix(p, "/ack"):
+		return "alerts.ack"
+	case strings.HasPrefix(p, "/api/admin/backup/remote/restore"):
+		return "backup.restore"
+	case strings.HasPrefix(p, "/api/admin/backup/remote/run"):
+		return "backup.remoteRun"
+	case strings.HasPrefix(p, "/api/admin/backup/remote/test"):
+		return "backup.remoteTest"
 	case p == "/api/admin/backup":
 		return "backup.export"
 	case strings.HasPrefix(p, "/api/admin/backup/auto/run"):

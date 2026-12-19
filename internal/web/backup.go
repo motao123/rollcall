@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -93,6 +94,18 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	resp, err := s.applyRestore(raw)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// applyRestore 校验并导入解密后的配置备份，返回成功响应体。
+// 错误均属于「备份内容不合法/不可应用」，调用方按 400 返回。
+// 本地导入与远端恢复共用这一条路径，保证两者的校验与告警/通知重载语义一致。
+func (s *Server) applyRestore(raw []byte) (map[string]any, error) {
 	// ★ 先校验备份里的通知配置，再落库。
 	// 反过来做（先导入、失败只回 warning）会把一份非法的 notify 配置
 	// 持久化下来：运行态仍是旧配置，重启时 notify.Parse 失败，通知直接静默停摆。
@@ -105,18 +118,15 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		if nv := strings.TrimSpace(peek.Settings["notify"]); nv != "" {
 			nc, perr := notify.Parse(nv)
 			if perr != nil {
-				fail(w, http.StatusBadRequest, "备份中的通知配置无法解析，已拒绝导入: "+perr.Error())
-				return
+				return nil, errors.New("备份中的通知配置无法解析，已拒绝导入: " + perr.Error())
 			}
 			if verr := nc.Validate(); verr != nil {
-				fail(w, http.StatusBadRequest, "备份中的通知配置不合法，已拒绝导入: "+verr.Error())
-				return
+				return nil, errors.New("备份中的通知配置不合法，已拒绝导入: " + verr.Error())
 			}
 		}
 	}
 	if err := s.st.ImportConfig(raw); err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, err
 	}
 	// v3 备份还原成功时如实告知历史已被整体替换——管理员需要知道
 	// 曲线现在来自备份时间点，原始 24h 环形会随上报在一天内重建。
@@ -125,6 +135,8 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	// 校验失败不能静默：备份已经落库，运行态却还是旧配置，
 	// 管理员会看到"导入成功"但通知行为没变（直到重启才在日志里发现）。
 	warning := ""
+	// 备份包含全部设置项（含异地备份配置），恢复后重建异地备份运行态。
+	s.reloadOffsite()
 	s.notifySaveMu.Lock()
 	defer s.notifySaveMu.Unlock()
 	if nc, err := notify.Parse(s.st.GetSetting("notify")); err != nil {
@@ -147,5 +159,5 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	if warning != "" {
 		resp["warning"] = warning
 	}
-	writeJSON(w, http.StatusOK, resp)
+	return resp, nil
 }

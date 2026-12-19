@@ -338,6 +338,17 @@ type AlertRule struct {
 	Channels []string `json:"channels,omitempty"`
 }
 
+// SelfNodeID 是控制面自检告警使用的保留节点 ID。
+//
+// 自检规则（metric 以 self_ 开头）评估的是控制端自身状态（数据盘、快照、
+// 自动备份、通知队列），不属于任何被监控节点；沿用 Alert 结构可以让它们
+// 直接进入现有的规则/告警/静默/通知队列链路。这个 ID 只存在于告警记录里，
+// 不会出现在 Nodes() 中——节点列表、容量统计、公开状态页都按节点表计算。
+const SelfNodeID = "__control__"
+
+// SelfNodeName 是控制面自检告警的展示名称。
+const SelfNodeName = "控制面"
+
 // Alert 是一条告警实例。
 type Alert struct {
 	ID          string  `json:"id"`
@@ -352,6 +363,11 @@ type Alert struct {
 	Value       float64 `json:"value"`
 	StartedAt   int64   `json:"startedAt"`
 	ResolvedAt  int64   `json:"resolvedAt"` // 0 表示仍在持续
+	// AckedAt 是管理员在面板确认该告警的时间（0=未确认）。
+	// 确认只影响提醒行为（不再重复提醒、不再升级），不改变告警是否持续：
+	// 指标恢复后照常自动置为已恢复。
+	AckedAt int64  `json:"ackedAt,omitempty"`
+	AckNote string `json:"ackNote,omitempty"`
 	// Metric 是触发该告警的规则指标，仅用于引擎内部判断（如离线告警合并），
 	// 不进 JSON：它属于规则而不是告警实例，下发出去只会让前端多一个不可信的字段。
 	Metric string `json:"-"`

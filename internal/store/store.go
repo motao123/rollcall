@@ -211,6 +211,12 @@ type Store struct {
 
 	saveStatMu sync.Mutex
 	saveStats  SaveStats
+
+	// 告警归档：告警置为已恢复时，在 s.mu 内把副本排入 archPending，
+	// 解锁后再由 FlushAlertArchive 追加到 alerts-archive.jsonl（独立文件、
+	// 滚动保留），避免持锁做磁盘 IO。归档写入失败只记日志，不影响主流程。
+	archMu      sync.Mutex
+	archPending []*model.Alert
 }
 
 // SaveStats 是状态快照落盘的累计统计（进程生命周期内）。
@@ -915,6 +921,7 @@ func (s *Store) DeleteNode(id string) bool {
 	for _, a := range s.alerts {
 		if a.NodeID == id && a.ResolvedAt == 0 {
 			a.ResolvedAt = now
+			s.queueArchiveLocked(a)
 		}
 	}
 	for _, j := range s.notifyJobs {
@@ -932,6 +939,7 @@ func (s *Store) DeleteNode(id string) bool {
 	if err := os.Remove(s.shardPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Printf("删除节点 %s 的历史分片失败（稍后清理）: %v", id, err)
 	}
+	s.FlushAlertArchive()
 	s.RequestSave()
 	return true
 }
@@ -1934,8 +1942,12 @@ func (s *Store) ActiveAlertsByService(serviceID string) []*model.Alert {
 func (s *Store) OpenAlert(a *model.Alert) (created, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.nodes[a.NodeID]; !exists {
-		return false, false
+	// 控制面自检告警（SelfNodeID）不对应任何真实节点，跳过节点存在性检查；
+	// 规则仍必须存在，避免留下孤儿告警。
+	if a.NodeID != model.SelfNodeID {
+		if _, exists := s.nodes[a.NodeID]; !exists {
+			return false, false
+		}
 	}
 	if _, exists := s.rules[a.RuleID]; !exists {
 		return false, false
@@ -1956,6 +1968,9 @@ func (s *Store) OpenAlert(a *model.Alert) (created, ok bool) {
 				continue
 			}
 			a.ID = ex.ID
+			// 回填确认状态：引擎的活跃副本据此判断是否已确认（已确认不再重复提醒/升级）。
+			a.AckedAt = ex.AckedAt
+			a.AckNote = ex.AckNote
 			changed := ex.Value != a.Value || ex.Message != a.Message ||
 				ex.NodeID != a.NodeID || ex.NodeName != a.NodeName
 			ex.NodeID = a.NodeID
@@ -1975,6 +1990,8 @@ func (s *Store) OpenAlert(a *model.Alert) (created, ok bool) {
 			ex.ServiceID == a.ServiceID && ex.ResolvedAt == 0 {
 			// 回填持久化告警的真实 ID，通知任务据此关联告警记录。
 			a.ID = ex.ID
+			a.AckedAt = ex.AckedAt
+			a.AckNote = ex.AckNote
 			// 只在值/文案真的变化时请求落盘：引擎每 15 秒评估一次，
 			// 无条件的 RequestSave 会让活动告警期间永久保持全量快照写入。
 			if ex.Value != a.Value || ex.Message != a.Message {
@@ -2026,7 +2043,6 @@ func (s *Store) ResolveServiceAlert(ruleID, serviceID string) bool {
 
 func (s *Store) resolveAlert(ruleID, nodeID, serviceID string) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := time.Now().Unix()
 	resolved := false
 	var closedIDs []string
@@ -2039,6 +2055,7 @@ func (s *Store) resolveAlert(ruleID, nodeID, serviceID string) bool {
 			continue
 		}
 		a.ResolvedAt = now
+		s.queueArchiveLocked(a)
 		closedIDs = append(closedIDs, a.ID)
 		resolved = true
 	}
@@ -2050,6 +2067,10 @@ func (s *Store) resolveAlert(ruleID, nodeID, serviceID string) bool {
 		s.suppressFiringJobsLocked(closedIDs, "告警已恢复")
 		// 恢复状态必须落盘，否则重启后已恢复的告警会「复活」。
 		s.RequestSave()
+	}
+	s.mu.Unlock()
+	if resolved {
+		s.FlushAlertArchive()
 	}
 	return resolved
 }
@@ -2125,6 +2146,7 @@ func (s *Store) DeleteService(id string) bool {
 	for _, a := range s.alerts {
 		if a.ServiceID == id && a.ResolvedAt == 0 {
 			a.ResolvedAt = now
+			s.queueArchiveLocked(a)
 			closedAlerts[a.ID] = true
 		}
 	}
@@ -2138,6 +2160,7 @@ func (s *Store) DeleteService(id string) bool {
 	}
 	s.mu.Unlock()
 	// 变更已进入内存，必须请求落盘：否则重启后删除的服务会「复活」。
+	s.FlushAlertArchive()
 	s.RequestSave()
 	return true
 }
@@ -2199,16 +2222,19 @@ func (s *Store) DeleteSetting(key string) bool {
 // DeleteRule 删除告警规则，并关闭其所有未恢复的告警。
 func (s *Store) DeleteRule(id string) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if _, ok := s.rules[id]; !ok {
+		s.mu.Unlock()
 		return false
 	}
 	delete(s.rules, id)
 	delete(s.notifySilent, id)
 	now := time.Now().Unix()
+	closedAlerts := 0
 	for _, a := range s.alerts {
 		if a.RuleID == id && a.ResolvedAt == 0 {
 			a.ResolvedAt = now
+			s.queueArchiveLocked(a)
+			closedAlerts++
 		}
 	}
 	// 规则已删除，尚未投递的通知不再有意义，避免管理员收到已撤销规则的告警。
@@ -2221,6 +2247,10 @@ func (s *Store) DeleteRule(id string) bool {
 			s.notifyStats.Suppressed++
 		}
 	}
+	s.mu.Unlock()
+	if closedAlerts > 0 {
+		s.FlushAlertArchive()
+	}
 	s.RequestSave()
 	return true
 }
@@ -2230,12 +2260,14 @@ func (s *Store) DeleteRule(id string) bool {
 // 引擎只对启用中的规则跑恢复分支，停用规则的告警再没有别的关闭路径。
 func (s *Store) ResolveRuleAlerts(ruleID string) []*model.Alert {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := time.Now().Unix()
 	var closed []*model.Alert
+	archived := false
 	for _, a := range s.alerts {
 		if a.RuleID == ruleID && a.ResolvedAt == 0 {
 			a.ResolvedAt = now
+			s.queueArchiveLocked(a)
+			archived = true
 			cp := *a
 			closed = append(closed, &cp)
 		}
@@ -2264,6 +2296,10 @@ func (s *Store) ResolveRuleAlerts(ruleID string) []*model.Alert {
 	}
 	if suppressed > 0 {
 		s.RequestSave()
+	}
+	s.mu.Unlock()
+	if archived {
+		s.FlushAlertArchive()
 	}
 	return closed
 }

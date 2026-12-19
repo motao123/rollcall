@@ -47,6 +47,15 @@ type Engine struct {
 	offlineGrace int64
 	link         string       // 面板地址，拼进通知
 	clk          func() int64 // 取当前 Unix 秒，测试可替换
+
+	// 控制面自检：selfMetrics 返回当前自检指标值（缺少某个键表示暂无数据，
+	// 该项不触发也不维持告警）。由启动方在队列/备份装配完成后注入。
+	selfMetrics func() map[string]float64
+	// 未确认升级：仍在持续且未确认的告警超过 escalateAfter 秒后，
+	// 向 escalateChannels（空=规则自己的渠道）追加一次升级提醒；0=关闭。
+	escalateAfter    int64
+	escalateChannels []string
+	escAt            map[string]bool // alertID -> 已发过升级通知
 }
 
 // batchItem 是一条待合并的离线/恢复通知。
@@ -88,6 +97,7 @@ func New(st *store.Store) *Engine {
 		lastAt: map[string]int64{},
 		recAt:  map[string]int64{},
 		states: map[string]string{},
+		escAt:  map[string]bool{},
 	}
 	// 从持久化的未恢复告警恢复引擎状态：
 	// 否则重启后首轮评估会把这些告警当成"新告警"再通知一遍。
@@ -140,6 +150,30 @@ func isServiceMetric(metric string) bool {
 		return true
 	}
 	return false
+}
+
+// isSelfMetric 判断规则是否评估控制面自身状态（不依赖任何节点/服务）。
+func isSelfMetric(metric string) bool {
+	return strings.HasPrefix(metric, "self_")
+}
+
+// SetSelfMetrics 注入控制面自检指标提供者。
+func (e *Engine) SetSelfMetrics(fn func() map[string]float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.selfMetrics = fn
+}
+
+// SetEscalation 设置未确认告警的升级提醒。afterSec 为 0 表示关闭；
+// channels 为空表示沿用各规则自己的通知渠道。
+func (e *Engine) SetEscalation(afterSec int, channels []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if afterSec < 0 {
+		afterSec = 0
+	}
+	e.escalateAfter = int64(afterSec)
+	e.escalateChannels = append([]string(nil), channels...)
 }
 
 // SetNotifier 注入通知投递回调。
@@ -272,6 +306,9 @@ func (e *Engine) recoverClosedLocked(alerts []*model.Alert, reason, purgeRuleID 
 		e.mu.Lock()
 		for k := range e.active {
 			if belongs(k) {
+				if a := e.active[k]; a != nil {
+					delete(e.escAt, a.ID)
+				}
 				delete(e.active, k)
 			}
 		}
@@ -532,6 +569,9 @@ func (e *Engine) emitMessage(m notify.Message) {
 func (e *Engine) closeNodeRule(rule *model.AlertRule, n *model.Node, key, reason string) {
 	e.mu.Lock()
 	prev := e.active[key]
+	if prev != nil {
+		delete(e.escAt, prev.ID)
+	}
 	delete(e.since, key)
 	delete(e.active, key)
 	delete(e.lastAt, key)
@@ -595,6 +635,10 @@ func (e *Engine) Evaluate() {
 			// 服务规则在下面按服务维度评估；节点循环只处理节点指标。
 			continue
 		}
+		if isSelfMetric(rule.Metric) {
+			// 控制面自检规则不挂在任何节点上，稍后单独评估一轮。
+			continue
+		}
 		for _, n := range nodes {
 			key := rule.ID + "|" + n.ID
 			// 全局窗口覆盖所有节点；节点级窗口优先用于展示更具体的标题。
@@ -625,6 +669,9 @@ func (e *Engine) Evaluate() {
 				e.mu.Lock()
 				delete(e.since, key)
 				prev, wasActive := e.active[key]
+				if prev != nil {
+					delete(e.escAt, prev.ID)
+				}
 				delete(e.active, key)
 				if wasActive {
 					// 记下恢复时刻，供抖动抑制使用：下一次再掉线时据此判断
@@ -706,7 +753,8 @@ func (e *Engine) Evaluate() {
 			e.mu.Unlock()
 
 			fire := isNew
-			if tracked && !fire && repeat > 0 && now-last >= int64(repeat) {
+			// 已确认的告警不再重复提醒：确认的含义就是「有人在处理，别再刷」。
+			if tracked && !fire && repeat > 0 && now-last >= int64(repeat) && a.AckedAt == 0 {
 				fire = true
 			}
 			if fire {
@@ -763,6 +811,9 @@ func (e *Engine) Evaluate() {
 				}
 				e.mu.Lock()
 				prev := e.active[key]
+				if prev != nil {
+					delete(e.escAt, prev.ID)
+				}
 				delete(e.since, key)
 				delete(e.active, key)
 				delete(e.lastAt, key)
@@ -808,6 +859,9 @@ func (e *Engine) Evaluate() {
 				e.mu.Lock()
 				delete(e.since, key)
 				prev, wasActive := e.active[key]
+				if prev != nil {
+					delete(e.escAt, prev.ID)
+				}
 				delete(e.active, key)
 				if wasActive {
 					e.recAt[key] = now
@@ -875,7 +929,8 @@ func (e *Engine) Evaluate() {
 			}
 			e.mu.Unlock()
 			fire := isNew
-			if tracked && !fire && repeat > 0 && now-last >= int64(repeat) {
+			// 已确认的告警不再重复提醒：确认的含义就是「有人在处理，别再刷」。
+			if tracked && !fire && repeat > 0 && now-last >= int64(repeat) && a.AckedAt == 0 {
 				fire = true
 			}
 			if fire {
@@ -894,6 +949,9 @@ func (e *Engine) Evaluate() {
 		}
 	}
 
+	// 控制面自检规则单独评估：不挂节点、不受节点维护窗口/告警豁免影响。
+	e.evaluateSelfRules(rules, now, seen)
+
 	// 清理本轮未评估到的 key（节点被删或规则被停用/删除）。
 	// 否则 since/active/lastAt 会随节点与规则的增删无限增长。
 	e.mu.Lock()
@@ -904,6 +962,9 @@ func (e *Engine) Evaluate() {
 	}
 	for k := range e.active {
 		if _, ok := seen[k]; !ok {
+			if a := e.active[k]; a != nil {
+				delete(e.escAt, a.ID)
+			}
 			delete(e.active, k)
 			delete(e.lastAt, k)
 		}
@@ -919,6 +980,10 @@ func (e *Engine) Evaluate() {
 		}
 	}
 	e.mu.Unlock()
+
+	// 未确认升级：本轮评估与清理完成后，对仍在持续、未确认、超过阈值的
+	// 告警追加一次升级提醒（同一告警只升级一次；已确认/已恢复的跳过）。
+	e.escalateUnacked(now)
 }
 
 // ruleApplies 判断规则是否作用于该节点。
@@ -1191,6 +1256,11 @@ func DefaultRules() []*model.AlertRule {
 		{ID: "r_service_down", Name: "服务探测失败", Metric: "service_down", Op: "gt", Threshold: 1, Duration: 120, Severity: "critical", Enabled: true},
 		{ID: "r_cert_days", Name: "TLS 证书临近过期", Metric: "cert_days", Op: "lt", Threshold: 14, Duration: 3600, Severity: "warn", Enabled: true},
 		{ID: "r_traffic_quota", Name: "流量配额超限", Metric: "traffic_quota", Op: "gt", Threshold: 100, Duration: 0, Severity: "warn", Enabled: true},
+		// 控制面自检：评估的是监控平台自身，不依赖任何节点。
+		{ID: "r_self_disk", Name: "控制面数据盘空间不足", Metric: "self_disk_free", Op: "lt", Threshold: 10, Duration: 600, Severity: "critical", Enabled: true},
+		{ID: "r_self_save", Name: "控制面状态快照落盘停滞", Metric: "self_save_age", Op: "gt", Threshold: 300, Duration: 0, Severity: "critical", Enabled: true},
+		{ID: "r_self_backup", Name: "控制面自动备份失败", Metric: "self_backup_failed", Op: "gt", Threshold: 0, Duration: 0, Severity: "critical", Enabled: true},
+		{ID: "r_self_notify", Name: "通知队列失败积压", Metric: "self_notify_failed", Op: "gt", Threshold: 0, Duration: 0, Severity: "warn", Enabled: true},
 	}
 }
 

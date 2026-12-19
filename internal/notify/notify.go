@@ -62,6 +62,12 @@ type Config struct {
 	// OfflineGraceSec 是离线类规则的全局宽限下限（秒）：只抬高不缩短，
 	// 规则自身 Duration 更长时以规则为准；0=不干预（保持每规则现状）。
 	OfflineGraceSec int `json:"offlineGraceSec"`
+
+	// EscalateMins 是未确认告警的升级阈值（分钟）：告警持续超过该时长
+	// 仍未被管理员在面板确认时，追加一次升级提醒；0=关闭。
+	// EscalateChannels 是升级提醒的目标渠道 ID；为空表示沿用规则自己的渠道。
+	EscalateMins     int      `json:"escalateMins"`
+	EscalateChannels []string `json:"escalateChannels,omitempty"`
 }
 
 // Message 是一条待投递的通知。
@@ -210,6 +216,32 @@ func (c *Config) normalize() {
 	if c.OfflineGraceSec > 7*86400 {
 		c.OfflineGraceSec = 7 * 86400
 	}
+	// 未确认升级：0=关闭；上限 7 天，与离线告警的最长持续时间对齐。
+	if c.EscalateMins < 0 {
+		c.EscalateMins = 0
+	}
+	if c.EscalateMins > 7*1440 {
+		c.EscalateMins = 7 * 1440
+	}
+	if len(c.EscalateChannels) > 0 {
+		seen := make(map[string]struct{}, len(c.EscalateChannels))
+		out := make([]string, 0, len(c.EscalateChannels))
+		for _, id := range c.EscalateChannels {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			out = append(out, id)
+			if len(out) >= 100 {
+				break
+			}
+		}
+		c.EscalateChannels = out
+	}
 	// 免打扰：-1 关闭；起止相同视为关闭（旧配置两个字段都是 0）。
 	if c.QuietStart < 0 {
 		c.QuietStart = -1
@@ -301,21 +333,23 @@ func (c *Config) Validate() error {
 // Redacted 返回脱敏副本（敏感字段以掩码替换），用于下发前端。
 func (c *Config) Redacted() *Config {
 	cp := &Config{
-		Enabled:         c.Enabled,
-		MinSeverity:     c.MinSeverity,
-		RepeatInterval:  c.RepeatInterval,
-		QuietStart:      c.QuietStart,
-		QuietEnd:        c.QuietEnd,
-		DigestMins:      c.DigestMins,
-		TitleFormat:     c.TitleFormat,
-		BodyFormat:      c.BodyFormat,
-		ExpiryDays:      c.ExpiryDays,
-		ReportDaily:     c.ReportDaily,
-		ReportWeek:      c.ReportWeek,
-		ReportMonth:     c.ReportMonth,
-		ReportHour:      c.ReportHour,
-		OfflineGraceSec: c.OfflineGraceSec,
-		Channels:        make([]ChannelConfig, 0, len(c.Channels)),
+		Enabled:          c.Enabled,
+		MinSeverity:      c.MinSeverity,
+		RepeatInterval:   c.RepeatInterval,
+		QuietStart:       c.QuietStart,
+		QuietEnd:         c.QuietEnd,
+		DigestMins:       c.DigestMins,
+		TitleFormat:      c.TitleFormat,
+		BodyFormat:       c.BodyFormat,
+		ExpiryDays:       c.ExpiryDays,
+		ReportDaily:      c.ReportDaily,
+		ReportWeek:       c.ReportWeek,
+		ReportMonth:      c.ReportMonth,
+		ReportHour:       c.ReportHour,
+		OfflineGraceSec:  c.OfflineGraceSec,
+		EscalateMins:     c.EscalateMins,
+		EscalateChannels: append([]string(nil), c.EscalateChannels...),
+		Channels:         make([]ChannelConfig, 0, len(c.Channels)),
 	}
 	for _, ch := range c.Channels {
 		sk := secretKeys(ch.Type)

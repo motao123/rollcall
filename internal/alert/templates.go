@@ -20,6 +20,9 @@ type RuleTemplate struct {
 	// ServiceOnly 表示该模板只对服务探测有意义：
 	// 表单里应隐藏「定向节点 / 分组」，改用「定向服务」。
 	ServiceOnly bool `json:"serviceOnly,omitempty"`
+	// ControlOnly 表示该模板评估控制面自身（self_* 指标）：
+	// 表单里不显示任何节点/服务定向项。
+	ControlOnly bool `json:"controlOnly,omitempty"`
 	// Applied 由调用方填充：同 ID 的规则已经存在。
 	Applied bool `json:"applied,omitempty"`
 }
@@ -33,6 +36,7 @@ type RuleTemplate struct {
 var templateDesc = map[string]struct {
 	Desc        string
 	ServiceOnly bool
+	ControlOnly bool
 }{
 	"r_offline": {
 		Desc: "Agent 每 30 秒上报一次，连续 3 分钟没有任何上报才判失联：" +
@@ -64,6 +68,26 @@ var templateDesc = map[string]struct {
 		Desc: "月度配额用掉 100% 时告警。想提前预警可把阈值改成 90，" +
 			"用量口径（收发合计 / 只计下行 / 取较大者）在节点台账里按商家计费方式设置。",
 	},
+	"r_self_disk": {
+		Desc: "控制端数据目录所在磁盘剩余低于 10% 持续 10 分钟即告警。写满后快照与审计无法落盘，" +
+			"历史与告警记录会先于被监控的机器出问题，且清理必须登录控制端操作。",
+		ControlOnly: true,
+	},
+	"r_self_save": {
+		Desc: "状态快照超过 5 分钟没有成功落盘即告警。快照每 60 秒一次，连续失败（磁盘只读、" +
+			"目录权限被改、空间耗尽）时，重启会丢失节点与令牌的最新状态。",
+		ControlOnly: true,
+	},
+	"r_self_backup": {
+		Desc: "自动备份最近一次失败（本地写入失败或已配置的异地备份上传失败）即告警。" +
+			"备份未启用时该项不触发；阈值固定为 0（失败时值为 1）。",
+		ControlOnly: true,
+	},
+	"r_self_notify": {
+		Desc: "通知队列里「重试耗尽仍未送达」的任务数大于 0 即告警。它意味着有告警已经产生" +
+			"但没有任何通道收到——通常是通道凭据过期或被平台限流，需要到告警页查看投递记录。",
+		ControlOnly: true,
+	},
 }
 
 // RuleTemplates 返回内置规则模板。
@@ -82,6 +106,7 @@ func RuleTemplates() []RuleTemplate {
 			Duration:    r.Duration,
 			Severity:    r.Severity,
 			ServiceOnly: meta.ServiceOnly,
+			ControlOnly: meta.ControlOnly,
 		})
 	}
 	return out

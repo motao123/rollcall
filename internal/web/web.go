@@ -222,6 +222,7 @@ func (s *Server) applyNotifyConfig(cfg *notify.Config) {
 	}
 	s.engine.SetRepeat(cfg.RepeatInterval)
 	s.engine.SetOfflineGrace(cfg.OfflineGraceSec)
+	s.engine.SetEscalation(cfg.EscalateMins*60, cfg.EscalateChannels)
 	s.engine.SetLink(s.PanelLink())
 	if s.outbox != nil {
 		s.engine.SetNotifier(func(m notify.Message) { s.outbox.Enqueue(m) })
@@ -360,6 +361,8 @@ func (s *Server) routes(static http.Handler) []route {
 		// v1 分页接口：老路由原样保留（"取最近 N 条"，兼容旧前端与外部脚本），
 		// v1 提供 offset 分页 + 统一信封。两者数据源与排序一致。
 		{"/api/v1/alerts", authReadonly, http.HandlerFunc(s.handleV1Alerts)},
+		// 告警历史归档（滚动 JSONL 文件，内存 500 条上限之外的可查历史）
+		{"/api/v1/alerts/archive", authReadonly, http.HandlerFunc(s.handleV1AlertsArchive)},
 		{"/api/v1/admin/audit", authAdmin, http.HandlerFunc(s.handleV1Audit)},
 		{"/api/v1/admin/notify/jobs", authAdmin, http.HandlerFunc(s.handleV1NotifyJobs)},
 		{"/api/rules", authReadonly, http.HandlerFunc(s.handleRules)},
@@ -399,6 +402,14 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/backup", authAdmin, http.HandlerFunc(s.handleBackup)},
 		{"/api/admin/backup/auto", authAdmin, http.HandlerFunc(s.handleAutoBackup)},
 		{"/api/admin/backup/auto/run", authAdmin, http.HandlerFunc(s.handleAutoBackupRun)},
+		// 异地备份：配置（WebDAV / S3 兼容）、连通性测试、立即上传、远端列表与远端恢复
+		{"/api/admin/backup/remote", authAdmin, http.HandlerFunc(s.handleBackupRemote)},
+		{"/api/admin/backup/remote/test", authAdmin, http.HandlerFunc(s.handleBackupRemoteTest)},
+		{"/api/admin/backup/remote/run", authAdmin, http.HandlerFunc(s.handleBackupRemoteRun)},
+		{"/api/admin/backup/remote/list", authAdmin, http.HandlerFunc(s.handleBackupRemoteList)},
+		{"/api/admin/backup/remote/restore", authAdmin, http.HandlerFunc(s.handleBackupRemoteRestore)},
+		// 告警确认（POST /api/admin/alerts/{id}/ack）
+		{"/api/admin/alerts/", authAdmin, http.HandlerFunc(s.handleAdminAlertByID)},
 		{"/api/admin/restore", authAdmin, http.HandlerFunc(s.handleRestore)},
 		{"/api/admin/audit", authAdmin, http.HandlerFunc(s.handleAdminAudit)},
 		{"/api/admin/storage", authAdmin, http.HandlerFunc(s.handleAdminStorage)},
@@ -1496,6 +1507,10 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			default:
 				continue
 			}
+			// 控制面自检事件不进入公开活动流。
+			if ev.NodeID == model.SelfNodeID {
+				continue
+			}
 			feed = append(feed, map[string]any{
 				"ts": ev.TS, "kind": ev.Kind, "level": ev.Level, "text": ev.Text,
 			})
@@ -2420,6 +2435,15 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 				Hint: "最近 1 小时相邻成功探测的延迟差均值"},
 			{Value: "cert_days", Label: "证书剩余天数", Unit: "天", Op: "lt", Min: 1, Max: 3650, Step: 1,
 				Hint: "仅作用于 HTTPS 服务；常用阈值 7–30"},
+			// 控制面自检指标（self_*）：不作用于节点或服务，由控制端自身状态评估。
+			{Value: "self_disk_free", Label: "控制面数据盘剩余", Unit: "%", Op: "lt", Min: 1, Max: 100, Step: 1,
+				Hint: "控制端数据目录所在磁盘的剩余空间百分比；常用阈值 10–15"},
+			{Value: "self_save_age", Label: "控制面快照停滞秒数", Unit: "秒", Op: "gt", Min: 1, Max: 86400, Step: 1,
+				Hint: "距上一次状态快照成功落盘的秒数；常用阈值 300"},
+			{Value: "self_backup_failed", Label: "控制面自动备份失败", Unit: "", Op: "gt", Min: 0, Max: 1, Step: 1,
+				Hint: "最近一次自动备份失败（本地或异地）时为 1；阈值填 0 表示大于 0 即触发；未启用自动备份时不参与评估"},
+			{Value: "self_notify_failed", Label: "通知队列失败任务数", Unit: "条", Op: "gt", Min: 0, Max: 100000, Step: 1,
+				Hint: "重试耗尽仍未送达的通知任务数；阈值填 0 表示大于 0 即触发"},
 		},
 		"services": svcOpts,
 		// 规则可以限定通知渠道；这里给出可选项（不含 channel 的 options 凭据）。
@@ -2532,6 +2556,10 @@ func (s *Server) handleAdminRules(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Enabled != nil {
 			rule.Enabled = *req.Enabled
+		}
+		if isControlMetric(rule.Metric) {
+			// 控制面自检规则不作用于任何节点/服务：定向字段一律忽略。
+			rule.NodeIDs, rule.Groups, rule.ServiceIDs = nil, nil, nil
 		}
 		if rule.ID == "" {
 			rule.ID = store.NewID("r")
@@ -2680,6 +2708,9 @@ func (s *Server) handleAdminRuleByID(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		if isControlMetric(updated.Metric) {
+			updated.NodeIDs, updated.Groups, updated.ServiceIDs = nil, nil, nil
+		}
 		metricChanged := updated.Metric != existing.Metric
 		s.st.UpsertRule(&updated)
 		if metricChanged && s.engine != nil {
@@ -2805,11 +2836,15 @@ func normalizeScope(values []string) []string {
 	return out
 }
 
+// isControlMetric 判断是否控制面自检指标（不作用于节点/服务）。
+func isControlMetric(m string) bool { return strings.HasPrefix(m, "self_") }
+
 func validMetric(m string) bool {
 	switch m {
 	case "offline", "cpu", "mem", "disk", "swap", "load", "load5", "load15",
 		"tcp_conn", "procs", "traffic_quota", "temp",
-		"service_down", "latency", "loss", "jitter", "cert_days":
+		"service_down", "latency", "loss", "jitter", "cert_days",
+		"self_disk_free", "self_save_age", "self_backup_failed", "self_notify_failed":
 		return true
 	}
 	return false
@@ -2843,6 +2878,14 @@ func thresholdRange(metric string) (float64, float64) {
 	case "temp":
 		// hwmon 的合理区间：30 以下几乎不存在，150 以上必然是读数错误
 		return 30, 150
+	case "self_disk_free":
+		return 1, 100
+	case "self_save_age":
+		return 1, 86400
+	case "self_backup_failed":
+		return 0, 1
+	case "self_notify_failed":
+		return 0, 100000
 	case "offline", "service_down":
 		return 0, 0
 	}
@@ -2857,7 +2900,7 @@ func normalizeOp(op, metric string) string {
 	if op == "lt" || op == "gt" {
 		return op
 	}
-	if metric == "cert_days" {
+	if metric == "cert_days" || metric == "self_disk_free" {
 		return "lt"
 	}
 	return "gt"
