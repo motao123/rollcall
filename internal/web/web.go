@@ -334,6 +334,8 @@ func (s *Server) routes(static http.Handler) []route {
 		// 状态页骨架/首屏兜底样式：从 HTML 内联 <style> 拆出为同源文件，
 		// 让 CSP style-src 可以去掉 'unsafe-inline'。
 		{"/status-boot.css", authPublic, s.publicGate(static)},
+		// 共享设计令牌：管理台 / 公开状态页 / 监控页三端唯一色板与字体源
+		{"/tokens.css", authPublic, s.publicGate(static)},
 		{"/status.css", authPublic, s.publicGate(static)},
 		{"/theme-boot.js", authPublic, s.publicGate(static)},
 		// 公开状态页主题包资源：只提供 status.css / status.js 两个固定文件名。

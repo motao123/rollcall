@@ -98,6 +98,66 @@ func TestEchoReplyStripsIPHeader(t *testing.T) {
 	}
 }
 
+// TestBuildEcho6 验证 ICMPv6 echo request 头部：type 128、code 0、seq 正确、
+// 校验和留 0 由内核填写（RFC 3542）。
+func TestBuildEcho6(t *testing.T) {
+	pkt := buildEcho6(0x1234, []byte("rollcall-ping\x00\x00"))
+	if pkt[0] != icmpv6EchoRequest || pkt[1] != 0 {
+		t.Fatalf("ICMPv6 echo 头不对: type=%d code=%d", pkt[0], pkt[1])
+	}
+	if got := binary.BigEndian.Uint16(pkt[6:8]); got != 0x1234 {
+		t.Fatalf("seq 应为 0x1234，实际 %#x", got)
+	}
+	if binary.BigEndian.Uint16(pkt[2:4]) != 0 {
+		t.Fatalf("校验和字段应留 0 由内核计算，实际 %#x", binary.BigEndian.Uint16(pkt[2:4]))
+	}
+}
+
+// TestEchoReply6 覆盖 ICMPv6 的三种收包形态：dgram 不带 IPv6 头、
+// raw 带 40 字节 IPv6 头、以及带逐跳扩展头（Next Header=0）的 raw 包。
+func TestEchoReply6(t *testing.T) {
+	msg := buildEcho6(7, []byte("1234567890abcdef"))
+
+	// 1) dgram：直接从 ICMPv6 头开始
+	got, ok := echoReply6(msg, len(msg))
+	if !ok || len(got) != len(msg) || got[0] != icmpv6EchoRequest {
+		t.Fatalf("dgram 形态解析失败: ok=%v", ok)
+	}
+
+	// 2) raw：前面是 40 字节 IPv6 头，Next Header = 58 (ICMPv6)
+	raw := make([]byte, 40+len(msg))
+	raw[0] = 0x60
+	raw[6] = 58
+	copy(raw[40:], msg)
+	got, ok = echoReply6(raw, len(raw))
+	if !ok || len(got) != len(msg) || binary.BigEndian.Uint16(got[6:8]) != 7 {
+		t.Fatalf("raw IPv6 头剥离失败: ok=%v len=%d", ok, len(got))
+	}
+
+	// 3) raw + 逐跳扩展头（8 字节，Next Header 指向 58 = ICMPv6）
+	ext := make([]byte, 40+8+len(msg))
+	ext[0] = 0x60
+	ext[6] = 0   // IPv6 下一头：Hop-by-Hop
+	ext[40] = 58 // 逐跳扩展头之后是 ICMPv6
+	ext[41] = 0  // (0+1)*8 = 8 字节
+	copy(ext[48:], msg)
+	got, ok = echoReply6(ext, len(ext))
+	if !ok || len(got) != len(msg) || got[0] != icmpv6EchoRequest {
+		t.Fatalf("扩展头解析失败: ok=%v", ok)
+	}
+
+	// 4) 拒绝：不足 40 字节的 IPv6 头、IPv4 头、以及截断的 ICMPv6 消息
+	if _, ok := echoReply6([]byte{0x60, 0, 0, 0}, 4); ok {
+		t.Fatal("截断的 IPv6 头应拒绝")
+	}
+	if _, ok := echoReply6([]byte{0x45, 0, 0, 20, 0, 0, 0, 0}, 8); ok {
+		t.Fatal("IPv4 头不应被当成 ICMPv6")
+	}
+	if _, ok := echoReply6(msg[:5], 5); ok {
+		t.Fatal("不足 8 字节的 ICMPv6 消息应拒绝")
+	}
+}
+
 // TestValidateServiceICMP 确认 icmp 类型能入库，且沿用同一套 SSRF 限制。
 func TestValidateServiceICMP(t *testing.T) {
 	r := NewRunner(Config{})
@@ -128,6 +188,22 @@ func TestDoICMPLoopback(t *testing.T) {
 	res := r.Do(model.Service{ID: "s1", Type: "icmp", Target: "127.0.0.1"})
 	if !res.OK {
 		t.Fatalf("回环 ping 应成功，实际 %+v", res)
+	}
+	if res.LatencyMs < 0 {
+		t.Fatalf("延迟不应为负: %d", res.LatencyMs)
+	}
+}
+
+// TestDoICMPLoopbackV6 真发一个 ICMPv6 echo（仅 Linux 且内核允许 ping socket 时有效）。
+// 环境不支持时跳过并说明原因：与 IPv4 回环测试相同，是能力探测而非功能断言。
+func TestDoICMPLoopbackV6(t *testing.T) {
+	if _, err := pingOnce(net.IPv6loopback, icmpTimeout); err != nil {
+		t.Skipf("当前环境不支持 ICMPv6（%v），跳过", err)
+	}
+	r := NewRunner(Config{AllowPrivate: true})
+	res := r.Do(model.Service{ID: "s6", Type: "icmp", Target: "::1"})
+	if !res.OK {
+		t.Fatalf("IPv6 回环 ping 应成功，实际 %+v", res)
 	}
 	if res.LatencyMs < 0 {
 		t.Fatalf("延迟不应为负: %d", res.LatencyMs)

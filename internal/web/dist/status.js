@@ -206,6 +206,9 @@
     theme: { mode: 'auto', accent: '#2f5d8a', accentDark: '#6ea8d8', radius: 10, compact: false },
     localMode: readLocalMode(),
     sysDark: !!(mq && mq.matches),
+    // 窄屏节点折叠（v1.59.0）：≤720px 默认先展示 6 张卡片，点「显示更多」每次 +6；
+    // 桌面端保持 0（全部展示，不改变既有信息密度）。
+    nodeLimit: (window.innerWidth || 1280) <= 720 ? 6 : 0,
     order: []
   });
 
@@ -342,6 +345,13 @@
       var hay = [n.name, n.group, n.region, n.provider, n.os, n.arch, n.country, (n.tags || []).join(' ')].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
     });
+  });
+
+  var visibleNodes = computed(function () {
+    var list = filteredNodes.value;
+    var lim = S.nodeLimit;
+    if (!lim || lim <= 0 || list.length <= lim) return list;
+    return list.slice(0, lim);
   });
 
   var groups = computed(function () {
@@ -1368,19 +1378,35 @@
         }
       })];
     }
-    var groupsInView = groupsOf(nodes);
+    var shown = visibleNodes.value;
+    var groupsInView = groupsOf(shown);
     var grid = [];
     groupsInView.forEach(function (g) {
-      var list = nodes.filter(function (n) { return (n.group || '未分组') === g; });
+      var list = shown.filter(function (n) { return (n.group || '未分组') === g; });
       if (groupsInView.length > 1) {
+        // 组头显示该组完整台数（折叠时也准确，不因只展示前几张而少报）
+        var totalInGroup = 0;
+        nodes.forEach(function (n) { if ((n.group || '未分组') === g) totalInGroup++; });
         grid.push(h('div', { class: 'group-head', key: 'g-' + g }, [
           h('span', null, g),
-          h('em', null, list.length + ' 台')
+          h('em', null, totalInGroup + ' 台')
         ]));
       }
       list.forEach(function (n) { grid.push(nodeCard(n)); });
     });
-    return [renderToolbar(), h('div', { class: 'node-grid' }, grid)];
+    var out = [renderToolbar(), h('div', { class: 'node-grid' }, grid)];
+    var remain = nodes.length - shown.length;
+    if (remain > 0) {
+      out.push(h('div', { class: 'node-more-wrap' }, [
+        h(EP.ElButton, {
+          type: 'primary',
+          plain: true,
+          size: 'small',
+          onClick: function () { S.nodeLimit = (S.nodeLimit || 0) + 6; }
+        }, { default: function () { return '显示更多节点（剩余 ' + remain + ' 台）'; } })
+      ]));
+    }
+    return out;
   }
 
   /* ---------------- 各区块 ---------------- */

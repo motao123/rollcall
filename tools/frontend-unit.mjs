@@ -143,31 +143,63 @@ async function testRuntime() {
 /* ---------------- 2. 跨界面主题一致性（管理台 / 公开状态页 / 监控面板） ---------------- */
 
 function testThemeConsistency() {
+  const tokens = fs.readFileSync(path.join(dist, 'tokens.css'), 'utf8');
   const css = fs.readFileSync(path.join(dist, 'style.css'), 'utf8');
   const statusCss = fs.readFileSync(path.join(dist, 'status.css'), 'utf8');
   const statusJs = fs.readFileSync(path.join(dist, 'status.js'), 'utf8');
+  const statusBoot = fs.readFileSync(path.join(dist, 'status-boot.css'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
   const monitorSrc = fs.readFileSync(path.join(root, 'monitor-panel', 'index.html'), 'utf8');
-  const hex = (text, re) => {
-    const m = text.match(re);
+  const monitorHtml = fs.readFileSync(path.join(dist, 'monitor.html'), 'utf8');
+  const statusGo = fs.readFileSync(path.join(root, 'internal', 'web', 'statuspage.go'), 'utf8');
+
+  // ---- 单一令牌源：tokens.css 定义唯一的色板与字体栈 ----
+  const rootBlock = (tokens.match(/:root\s*\{([\s\S]*?)\n\}/) || [])[1] || '';
+  const darkBlock = (tokens.match(/html\[data-theme="dark"\][^{]*\{([\s\S]*?)\n\}/) || [])[1] || '';
+  const hexIn = (text, name) => {
+    const m = text.match(new RegExp('--' + name + ':\\s*(#[0-9a-fA-F]{6})\\s*;'));
     return m ? m[1].toLowerCase() : '';
   };
-  // 取各自「浅色根块」与「深色块」里的第一个强调色（注释里的旧值不参与）
-  const adminLight = hex(css, /:root\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
-  const adminDark = hex(css, /html\[data-theme="dark"\]\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
-  const statusLight = hex(statusCss, /:root\s*\{[\s\S]*?--app-accent:\s*(#[0-9a-fA-F]{6})\s*;/);
-  const statusDark = hex(statusCss, /html\.dark\s*\{[\s\S]*?--app-accent:\s*(#[0-9a-fA-F]{6})\s*;/);
-  const monitorLight = hex(monitorSrc, /:root\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
-  const monitorDark = hex(monitorSrc, /html\[data-theme="dark"\]\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
-  ok('三个界面共用同一浅色强调色（钢蓝 #2f5d8a）',
-    adminLight === '#2f5d8a' && statusLight === adminLight && monitorLight === adminLight,
-    `admin=${adminLight} status=${statusLight} monitor=${monitorLight}`);
-  ok('三个界面共用同一深色强调色（#6ea8d8）',
-    adminDark === '#6ea8d8' && statusDark === adminDark && monitorDark === adminDark,
-    `admin=${adminDark} status=${statusDark} monitor=${monitorDark}`);
-  ok('公开页脚本默认色/兜底色与样式一致，且不再残留亮蓝 #2563eb',
+  ok('tokens.css 定义浅色钢蓝强调色与三档中性底色',
+    hexIn(rootBlock, 'rc-accent') === '#2f5d8a' && hexIn(rootBlock, 'rc-bg') === '#f5f6f8' &&
+    hexIn(rootBlock, 'rc-panel') === '#ffffff' && /--rc-font-sans:/.test(rootBlock),
+    `accent=${hexIn(rootBlock, 'rc-accent')} bg=${hexIn(rootBlock, 'rc-bg')}`);
+  ok('tokens.css 定义深色强调色与管理台/公开页/监控页一致',
+    hexIn(darkBlock, 'rc-accent') === '#6ea8d8' && hexIn(darkBlock, 'rc-bg') === '#0d1117' &&
+    hexIn(darkBlock, 'rc-panel') === '#141a22',
+    `accent=${hexIn(darkBlock, 'rc-accent')} bg=${hexIn(darkBlock, 'rc-bg')}`);
+
+  // ---- 三端样式都引用令牌，不再各自硬编码色板 ----
+  const uses = (text, alias, token) => new RegExp('--' + alias + ':\\s*var\\(--' + token + '\\)').test(text);
+  ok('管理台 style.css 的中性色与强调色全部引用 --rc-* 令牌',
+    uses(css, 'bg', 'rc-bg') && uses(css, 'panel', 'rc-panel') && uses(css, 'fg', 'rc-fg') &&
+    uses(css, 'accent', 'rc-accent') && uses(css, 'warn', 'rc-warn') && uses(css, 'crit', 'rc-crit') &&
+    !/:root\s*\{[\s\S]*?--bg:\s*#/.test(css),
+    'style.css 根块仍存在硬编码色值');
+  ok('公开页 status.css 引用 --rc-* 令牌',
+    uses(statusCss, 'app-bg', 'rc-bg') && uses(statusCss, 'app-panel', 'rc-panel') &&
+    uses(statusCss, 'app-fg', 'rc-fg') && uses(statusCss, 'app-accent', 'rc-accent') &&
+    !/--app-bg:\s*#/.test(statusCss),
+    'status.css 仍硬编码 --app-bg');
+  ok('监控页 monitor-panel 源引用 --rc-* 令牌',
+    uses(monitorSrc, 'bg', 'rc-bg') && uses(monitorSrc, 'accent', 'rc-accent') &&
+    uses(monitorSrc, 'ok', 'rc-ok') && !/\n\s*--accent:\s*#/.test(monitorSrc),
+    'monitor-panel/index.html 仍硬编码色板');
+
+  // ---- 三端页面外壳都加载 tokens.css ----
+  ok('三端 HTML 外壳都引入 tokens.css',
+    indexHtml.includes('href="/tokens.css"') && statusGo.includes('href="/tokens.css"') &&
+    monitorSrc.includes('tokens.css') && monitorHtml.includes('href="tokens.css"'),
+    'index/status/monitor 未全部引入 tokens.css');
+
+  // ---- 公开页脚本默认色与兜底色保持一致，不残留旧亮蓝 ----
+  ok('公开页脚本默认色与令牌一致，且三端不再残留亮蓝 #2563eb',
     statusJs.includes("accent: '#2f5d8a'") && statusJs.includes("accentDark: '#6ea8d8'") &&
     statusJs.includes("'#8bbce5' : '#3d76ab'") &&
-    !statusJs.includes('#2563eb') && !statusCss.includes('#2563eb') && !monitorSrc.includes('#2563eb'));
+    !statusJs.includes('#2563eb') && !statusCss.includes('#2563eb') &&
+    !monitorSrc.includes('#2563eb') && !tokens.includes('#2563eb') && !css.includes('#2563eb') &&
+    statusBoot.includes('#f5f6f8'),
+    '存在不一致的默认强调色或旧亮蓝');
 }
 
 /* ---------------- 3. 文档数字与代码事实保持一致 ---------------- */

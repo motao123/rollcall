@@ -159,7 +159,7 @@ async function viewServices() {
     b.onclick = async () => {
       const svc = svcs.find((x) => x.id === b.dataset.svcToggle);
       if (!svc) return;
-      b.disabled = true;
+      setBusy(b, true);
       try {
         await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), {
           method: 'PUT',
@@ -172,7 +172,7 @@ async function viewServices() {
         viewServices();
       } catch (e) {
         toast('操作失败：' + e.message, 'err');
-        b.disabled = false;
+        setBusy(b, false);
       }
     };
   });
@@ -180,14 +180,14 @@ async function viewServices() {
     b.onclick = async () => {
       if (!(await modalConfirm('删除探测目标', '确认删除该探测目标？其历史探测数据会一并删除。',
         { danger: true, okText: '删除' }))) return;
-      b.disabled = true;
+      setBusy(b, true);
       try {
         await adminApi('/api/admin/services/' + encodeURIComponent(b.dataset.svcDel), { method: 'DELETE' });
         toast('探测目标已删除');
         viewServices();
       } catch (e) {
         toast('删除失败：' + e.message, 'err');
-        b.disabled = false;
+        setBusy(b, false);
       }
     };
   });

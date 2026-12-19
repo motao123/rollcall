@@ -8,6 +8,8 @@
 <!-- 内联 SVG 图标：避免浏览器请求 /favicon.ico 造成 404；
      CSP 的 img-src 允许 data:，所以这种写法在严格策略下也可用。 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f5d8a'/%3E%3Cpath d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- 共享设计令牌：源文件预览用同级相对路径，build.mjs 产出时改写为 tokens.css -->
+<link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="monitor.css">
 </head>
 <body>

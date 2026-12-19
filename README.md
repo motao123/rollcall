@@ -2,7 +2,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.58.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.59.0**（`./rollcall-server -version` 可查）。
 
 > **最短路径（5 步，约 3 分钟）**——细节见下文「五、快速开始」：
 >
@@ -23,7 +23,7 @@
 > # ⑤ 回面板确认节点在线、指标在动
 > ```
 >
-> 注意：Agent 目前**仅 Linux 有指标采集**（其他平台可连接但无数据）；对外提供服务请先配好
+> 注意：Linux Agent 采集完整指标，Windows Agent 采集核心指标（CPU / 内存 / 系统盘 / 提交内存 / 64 位网卡流量 / 最佳努力磁盘 IO）；其他平台可连接但无数据。对外提供服务请先配好
 > HTTPS（见「八、安全设计要点」的三种方式）。
 
 **目录**：[为什么做](#一为什么做这个项目) · [核心功能](#二核心功能) · [数据采集](#三数据采集与展示) ·
@@ -216,8 +216,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - **多视角探测**：独立 worker `cmd/vantage`（release 附带 `rollcall-vantage-linux-<arch>`），独立令牌 `X-Vantage-Token`：
   `GET /api/vantage/targets` 拉取启用服务、探测后 `POST /api/vantage/report` 上报；不复用 Agent 上报通道、不接收管理指令。
   服务探测页「外部视角」列显示各 worker 的汇总可达情况，鼠标悬停列出每个 worker 的结果
-- **Windows Agent（核心指标）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、负载近似、运行时长、
-  进程数、TCP 连接数与按网卡汇总的收发字节（不执行外部命令、不监听端口）。Swap/温度/磁盘 IO 不采集，自更新仅 Linux
+- **Windows Agent（核心指标）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、系统提交内存（Swap 近似）、
+  负载近似、运行时长、进程数、TCP 连接数、64 位网卡累计收发字节（`GetIfTable2` / `MIB_IF_ROW2`，不再有 4GB 回绕）与
+  最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）。不执行外部命令、不监听端口；温度与自更新仍仅 Linux
 - **API v1 扩展与 OpenAPI**：新增 `/api/v1/nodes`、`/api/v1/services`、`/api/v1/rules` 分页接口与公开的
   `/api/v1/openapi.json`（测试与路由表双向比对，新增 v1 路由漏写文档会失败）
 - **版本更新提示**：启动参数 `-update-check` 开启后，设置 → 实例状态显示是否有新版本（查询 GitHub Releases；只提示，
@@ -537,6 +538,10 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 | 运行时长 | `/proc/uptime` |
 | 主机信息 | `/etc/os-release`、`/proc/cpuinfo`、`/proc/sys/kernel/osrelease` |
 
+Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`GlobalMemoryStatusEx`、`GetDiskFreeSpaceExW`、
+`GetPerformanceInfo`（进程数与提交内存 = 物理内存 + 页面文件）、`GetTcpTable`、`GetIfTable2`（64 位网卡计数，旧系统回退 `GetIfTable`）、
+`IOCTL_DISK_PERFORMANCE`（磁盘 IO，需管理员/服务权限）。
+
 **上传协议**：`POST /api/report`，`X-Node-Token` 认证，JSON 体。服务端用**自身时间**校正时间戳，避免 Agent 时钟漂移污染时序。
 
 ### 存储：环形缓冲 + 分层历史 + JSON 快照
@@ -598,7 +603,8 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
   中性底色 / 文字层级 / 10px 圆角一致；不做渐变堆叠
 - 状态色严格语义化：绿=正常、琥珀=警告、红=严重
 - 1px 描边 + 极轻阴影，信息密度优先于装饰
-- **设计令牌**（间距 / 字号 / 控件高度 / 圆角 / 动效曲线 / 焦点环）集中在 `style.css` 的 `:root`，同类组件只引用令牌
+- **共享设计令牌** `/tokens.css`（色板 / 字体栈 / 圆角 / 动效曲线）是三端唯一来源，另在 `style.css` 的 `:root` 维护间距 / 字号 /
+  控件高度 / 焦点环等管理台令牌；同类组件只引用令牌
 - **数字全部用等宽字体 + `tabular-nums`**，纵向对齐（监控面板的刚需）
 - 无图标字体、无外部字体、无 CDN —— 全部内联 SVG 与系统字体栈
 - CSS 变量驱动主题，深浅色切换无闪烁
@@ -609,21 +615,25 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 |---|---|
 | > 1080px | 完整侧边栏（232px）+ 多列网格 |
 | ≤ 1080px | 侧边栏收成 66px 图标栏；详情页两栏转单栏 |
-| ≤ 720px | 侧边栏变**底部标签栏**（6 主入口 +「更多」）；KPI 两列；节点卡片单列；顶栏搜索收成图标，点开展开整行浮层 |
-| 1366 桌面 | 概览 / 节点 / 服务 / 对比主表整表可见，不出现末列被裁切 |
+| ≤ 720px | 侧边栏变**底部标签栏**（6 主入口 +「更多」）；KPI 两列；节点卡片单列；顶栏搜索收成图标，点开展开整行浮层；公开状态页节点默认展示 6 张 +「显示更多节点」 |
+| 1366 桌面 | 概览 / 节点 / 服务 / 对比主表整表可见，不出现末列被裁切；长表在容器内滚动且表头吸顶 |
 | 触屏 | 点击区域 ≥ 40px，禁用 hover-only 交互；≤640px 弹窗改为底部抽屉 |
 
 ### 交互细节
 
 - 骨架屏加载，避免布局跳动；`aria-busy` 标注渲染中；交互触发的请求超过 180ms 在顶栏显示 2px 进度条（后台轮询不触发）
 - 节点卡片 hover 微抬 + 边框提亮；按钮 hover / active / busy（提交中旋转指示）/ disabled 反馈齐全
-- 异步操作按钮统一 `withBusy` 锁定，避免弱网重复提交；Toast 位于弹窗之上，错误用 `role=alert` 长停留
+- 异步操作按钮统一走 `setBusy` / `withBusy`（全站手写 `disabled` 已替换），避免弱网重复提交；
+  Toast 为最多同时 3 条的队列（相同文案合并计时、悬停暂停、点击关闭），错误用 `role=alert` 长停留
+- 命令面板：`Ctrl / ⌘ + K` 或账号菜单打开，可跳转页面或执行切换主题 / 刷新 / 打开公开页与监控页 / 最近消息记录 / 运行诊断 / 快捷键说明
+- 运行诊断：展示服务端版本、连接与轮询状态、最近 20 条前端脚本错误 / 未处理 Promise 拒绝与最近通知，一键复制（不自动外发）
+- Toast 最近 40 条保留在内存，可在命令面板 →「最近消息记录」回看或清空
 - 表单行内校验：所有表单 `noValidate` 接管原生气泡，必填 / 格式 / 范围错误统一为中文 `.field-err`，修正后自动清除
 - 弹窗打开时锁定背景滚动；表格：排序表头保留字段口径说明；分页器带 `aria-label` 且翻页后焦点留在分页器内；勾选行高亮
-- 横向溢出的表格在下方显示「左右滑动查看全部列 →」；窄屏节点卡片分块加载（首批 12 张 + 显示更多）
+- 横向溢出的表格左右边缘渐隐，下方显示「左右滑动查看全部列 →」（滚到尽头消失）；桌面端表头吸顶；窄屏节点卡片分块加载（首批 12 张 + 显示更多）
 - 空状态统一为图标 + 标题 + 说明 + 操作；检索无结果可一键「清除检索」
-- 键盘快捷键：`/` 搜索、`T` 主题、`R` 刷新、`G` 回概览、`?` 快捷键说明、`Esc` 关弹窗 / 清搜索；
-  带 Ctrl / Cmd / Alt 的浏览器组合键不被拦截
+- 键盘快捷键：`Ctrl / ⌘ + K` 命令面板、`/` 搜索、`T` 主题、`R` 刷新、`G` 回概览、`?` 快捷键说明、`Esc` 关弹窗 / 清搜索；
+  除命令面板外，带 Ctrl / Cmd / Alt 的浏览器组合键不被拦截
 - 顶栏实时状态：SSE 断开显示「重连中」，轮询连续 2 次失败才标「离线」；加载失败页提供「重新加载 / 回到概览」
 - 主题选择持久化到 `localStorage`，首次跟随系统偏好
 - 遵守 `prefers-reduced-motion`，自动关闭动画
@@ -1467,6 +1477,7 @@ rollcall/
 │       ├── static.go        内嵌静态资源 gzip 与弱 ETag / 304
 │       └── dist/            go:embed 前端产物
 │           ├── index.html   管理后台外壳
+│           ├── tokens.css   三端共享设计令牌（颜色 / 字体栈 / 圆角 / 动效，v1.59.0）
 │           ├── app.js       管理后台 SPA（原生 JS）
 │           ├── style.css    管理后台样式
 │           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
@@ -1521,8 +1532,9 @@ rollcall/
 
 ## 九、已知限制
 
-1. ICMP 探测仅支持 IPv4，且依赖内核允许非特权 ping socket（`net.ipv4.ping_group_range` 覆盖服务用户组）；
-   内核不允许时探测结果会明确提示原因，不会静默失败
+1. ICMP 探测支持 IPv4 与 IPv6（IPv6 走 `AF_INET6 + IPPROTO_ICMPV6`，校验和由内核按 RFC 3542 计算）；依赖内核允许非特权
+   ping socket（`net.ipv4.ping_group_range` 覆盖服务用户组），不允许时回退 raw socket（需 `CAP_NET_RAW`），两者都失败时
+   探测结果会明确提示原因，不会静默失败
 2. 长历史依赖本地分层聚合（默认 1h 层 365 天）；更长期归档或多实例仍需外接 TSDB
 3. 单实例单进程，无水平扩展设计（40 台满环实测 RSS 约 361MB，建议 1.5–2GB 内存，容量数据见「十、容量基线」）
 4. 无多用户与权限体系（单一管理员账号 + 两种 API 令牌 scope，适合个人/小团队）
@@ -1530,8 +1542,9 @@ rollcall/
    可用 `deploy/rollcall-server-upgrade.sh` 一键完成，但**不支持**远程下发升级
 6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；
    通知插件是本机受信任扩展而非沙箱；两者都需要管理权限才能配置
-7. Windows Agent 不采集 Swap（页面文件）/温度/磁盘 IO；网卡计数来自 `GetIfTable`（32 位累计字节，单网卡每 4GB 回绕一次，
-   回绕点可能少计少量字节）。Windows 上与 `swap` 相关的规则不会触发；`load*` 为「CPU 使用率 × 核数」的近似值
+7. Windows Agent 的 Swap 指标用系统提交内存（Commit Charge = 物理内存 + 页面文件，`GetPerformanceInfo`）近似，并非页面文件单独
+   用量；磁盘 IO 需管理员/服务权限读取 `IOCTL_DISK_PERFORMANCE`，普通权限下留空（0）；温度不采集；`load*` 为「CPU 使用率 × 核数」
+   的近似值。网卡计数已改用 64 位 `GetIfTable2`（`MIB_IF_ROW2`），不再有 32 位 4GB 回绕；旧系统无 `GetIfTable2` 时回退 `GetIfTable`
 8. 心跳/多视角探测/更新提示的边界：心跳上报地址即凭据，泄露后只能伪造「还活着」；多视角 worker 只读（拉目标 + 报结果）；
    更新检查默认关闭，开启后只提示不自动升级
 
@@ -1651,6 +1664,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P13~~ | ~~控制端一键升级/回滚脚本（校验哈希 + 健康检查 + 自动回滚；v1.14 起支持 Ed25519 发行验签）~~ ✅ |
 | ~~P14~~ | ~~数据安全加固（数据目录单实例锁 + fsync）、无障碍与严格 CSP、管理台按功能拆分、公开页自研 13KB 运行时~~ ✅ |
 | ~~P15~~ | ~~控制面自监控、告警确认/升级/归档、异地备份、容量趋势预测、心跳、多视角探测、Windows Agent、v1 OpenAPI、更新提示~~ ✅ |
+| ~~P16~~ | ~~前端交互收尾（三端共享令牌 tokens.css、命令面板、Toast 队列与消息记录、运行诊断、表头吸顶与边缘渐隐、忙碌态统一、公开页窄屏折叠）、ICMPv6、Windows 64 位网卡 / 提交内存 / 磁盘 IO~~ ✅ |
 
 **P5 明细**：
 
@@ -1783,16 +1797,16 @@ certificate_days_remaining,uptime_percent_24h}`
 
 | 工具 | 用途 | 用法 |
 |---|---|---|
-| `tools/check-contrast.mjs` | **WCAG 2.1 对比度自检**：解析 `style.css` 的深浅两套变量，正文/语义色 ≥4.5（AA 硬闸），辅助文字与强调色 ≥3（提示）。已挂 CI | `node tools/check-contrast.mjs` |
+| `tools/check-contrast.mjs` | **WCAG 2.1 对比度自检**：解析 `tokens.css` 的深浅两套色板与 `style.css` 的语义别名，正文/语义色 ≥4.5（AA 硬闸），辅助文字与强调色 ≥3（提示）。已挂 CI | `node tools/check-contrast.mjs` |
 | `tools/audit-headers.mjs` | **线上安全头与 TLS 回归**：CSP 脚本白名单、HSTS 时长、nosniff、点击劫持防护、明文跳转、证书剩余天数与链可信度 | `node tools/audit-headers.mjs [url]` |
 | `tools/health-check.mjs` | **运行状态巡检**：端点可达性、**服务端时钟偏差**（>120s 会让上报签名整批被拒）、节点在线构成、**上报新鲜度**（单台超时=节点问题，全台超时=服务端停摆）、24h 可用率、活跃告警、历史层天数。不需要凭据 | `node tools/health-check.mjs [url] [--json]` |
 | `tools/ui-session.mjs` | **管理面板校验会话**：cookie 持久化到 `.auth/cookies.json`（登录一次复用），失败自动截图，统一 `goto/eval/shot/ok` 封装；`waitStableView({selector})` 等页面稳定（SSE 会触发整页重渲染，固定 sleep 会撞上中间态造成假失败） | 作为库使用：`openSession()` / `withSession()` |
-| `tools/ui-check.mjs` | **UI 关键不变量**：分页器生效、可见行 ≤10、「自定义列」按钮、详情页系统信息是否**真的可见**、公开页渲染与无横向溢出 | `RCP_PASSWORD=... node tools/ui-check.mjs` |
+| `tools/ui-check.mjs` | **UI 关键不变量**（64 条断言）：分页器生效、可见行 ≤10、「自定义列」按钮、详情页系统信息**真的可见**、公开页渲染与无横向溢出、共享令牌、Toast 队列与消息记录、命令面板与运行诊断、表头吸顶与边缘渐隐、公开页窄屏折叠 | `RCP_PASSWORD=... node tools/ui-check.mjs` |
 
 凭据约定：`RCP_PASSWORD` 环境变量，或 `.auth/password`（该目录已 gitignore）。
 `tools/` 与 `scripts/` 的区别：前者入库、可给 CI 与开源用户复跑；后者是个人的运维临时脚本（含真实主机与凭据，不入库）。
 
-当前基线（2026-10-28）：对比度 fail=0、安全头 12/12、UI 不变量 28/28、健康巡检 10/10。
+当前基线（2026-12-19）：对比度 fail=0、安全头 12/12、UI 不变量全绿（64 条断言定义，示例数据按情形命中 62–64 条）、健康巡检 10/10。
 巡检工具的分工：`health-check` 看「数据是否在动」，`audit-headers` 看「配置还对不对」，
 `ui-check` 看「界面关键不变量」——三者互补，任一为红都说明生产有问题。
 
@@ -1800,4 +1814,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.48.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.59.0）。

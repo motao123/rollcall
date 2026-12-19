@@ -92,14 +92,14 @@ function openNotifyJobsDialog() {
     });
     box.querySelectorAll('[data-qjob-retry]').forEach((b) => {
       b.onclick = async () => {
-        b.disabled = true;
+        setBusy(b, true);
         try {
           await adminApi('/api/admin/notify/jobs/' + encodeURIComponent(b.dataset.qjobRetry) + '/retry', { method: 'POST' });
           toast('已重新入队');
           render();
         } catch (e) {
           toast('重试失败：' + e.message, 'err');
-          b.disabled = false;
+          setBusy(b, false);
         }
       };
     });

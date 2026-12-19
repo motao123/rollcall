@@ -305,7 +305,7 @@ function openSilenceDialog(scope, label, current) {
   const removeBtn = $('#silenceRemove', dlg);
   if (removeBtn) {
     removeBtn.onclick = async () => {
-      removeBtn.disabled = true;
+      setBusy(removeBtn, true);
       try {
         await adminApi(path, { method: 'DELETE' });
         toast('静默已取消');
@@ -313,7 +313,7 @@ function openSilenceDialog(scope, label, current) {
         viewAlerts();
       } catch (e) {
         toast('取消失败：' + e.message, 'err');
-        removeBtn.disabled = false;
+        setBusy(removeBtn, false);
       }
     };
   }
@@ -322,7 +322,7 @@ function openSilenceDialog(scope, label, current) {
     e.preventDefault();
     const d = formData(e.target);
     const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       await adminApi(path, {
         method: 'PUT',
@@ -333,7 +333,7 @@ function openSilenceDialog(scope, label, current) {
       viewAlerts();
     } catch (err) {
       toast('设置失败：' + err.message, 'err');
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
 }
@@ -518,7 +518,7 @@ function openRuleDialog(rule, meta, nodes) {
     if (!noVal) payload.threshold = Number(d.threshold) || 0;
 
     const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       if (editing) {
         await adminApi('/api/admin/rules/' + rule.id, { method: 'PUT', body: JSON.stringify(payload) });
@@ -531,7 +531,7 @@ function openRuleDialog(rule, meta, nodes) {
       viewAlerts();
     } catch (err) {
       toast('保存失败：' + err.message, 'err');
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
 }
@@ -602,9 +602,9 @@ function openRuleTemplateDialog(meta, rules) {
       if (!state.authenticated) { toast('当前会话没有管理权限', 'err'); return; }
       const t = tpls.find((x) => x.id === b.dataset.tplCreate);
       if (!t) return;
-      b.disabled = true;
+      setBusy(b, true);
       const r = await createOne(t);
-      if (r === 'fail') { b.disabled = false; toast('创建失败：' + t.name, 'err'); return; }
+      if (r === 'fail') { setBusy(b, false); toast('创建失败：' + t.name, 'err'); return; }
       toast(r === 'exists' ? '该规则已存在' : '已创建：' + t.name);
       dlg.close();
       viewAlerts();
@@ -615,7 +615,7 @@ function openRuleTemplateDialog(meta, rules) {
   if (all) {
     all.onclick = async () => {
       if (!state.authenticated) { toast('当前会话没有管理权限', 'err'); return; }
-      all.disabled = true;
+      setBusy(all, true);
       let ok = 0, skip = 0, fail = 0;
       for (const t of tpls) {
         if (existing.has(t.id)) { skip++; continue; }

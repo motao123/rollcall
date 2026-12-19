@@ -76,6 +76,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | `index.html` + `app-*.js`（13 个） | 管理后台 SPA | 登录后的管理台，按顺序加载经典脚本（共享全局词法环境） |
 | `status.js` + `status-ui.js` + `ep-shim.js` | 公开状态页 | `/status`（自研轻量运行时 13KB：响应式 + vnode/就地 patch；`ep-shim.js` 为纯函数组件，无 Vue） |
 | `monitor-panel/index.html` → `dist/monitor.{html,css,js}` | 控制台式监控页 | `/monitor`；唯一源在 `monitor-panel/`，改动后必须重跑 `node monitor-panel/build.mjs` |
+| `tokens.css` | 三端共享设计令牌：色板 / 字体栈 / 圆角 / 动效曲线（v1.59.0 唯一来源） | 管理台、`/status`、`/monitor` 均先加载 |
 | `status-boot.css` | 状态页骨架屏 /「脚本未能加载」纯 CSS 兜底样式 | `/status`（从 HTML 内联 `<style>` 拆出） |
 | `theme-boot.js` | 样式生效前确定深浅色 | 公开页 head |
 
@@ -92,9 +93,9 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 |---|---|---|
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
-| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；跨界面强调色一致性；校验文档断言数、版本号、Go 版本与 index.html 脚本清单一致（共 26 项） |
-| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级、窄屏滚动提示与卡片分块（共 56 条断言，示例数据实测 54/54） |
-| 配色 | `node tools/check-contrast.mjs` | 深浅主题 WCAG 对比度 |
+| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；三端引用共享令牌且外壳加载 tokens.css；校验文档断言数、版本号、Go 版本与 index.html 脚本清单一致（共 30 项） |
+| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级、窄屏滚动提示与卡片分块、共享令牌、Toast 队列与消息记录、命令面板与运行诊断、表头吸顶与边缘渐隐、公开页窄屏折叠（共 64 条断言，示例数据按情形命中 62–64 条，全部通过） |
+| 配色 | `node tools/check-contrast.mjs` | 解析 tokens.css 深浅色板 + style.css 别名做 WCAG 对比度（fail=0） |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
 
 慢链路调试：`RCP_WAIT_SCALE=3 node tools/ui-check.mjs <base>` 放大导航与稳定性等待（断言不变）。
@@ -130,7 +131,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 心跳/被动监测 | `internal/heartbeat`、`GET/POST /api/ping/<token>`、规则 `heartbeat_missed` | 48 位十六进制 token；`hb_*` 虚拟节点告警；`r_heartbeat` 默认启用；公开过滤时间线与活动流；删除心跳项时关闭活跃告警；`pagehide` SSE 修复见 §6 |
 | 多视角探测 | `cmd/vantage`、`internal/vantage`、`/api/vantage/targets|report`、`/api/admin/vantages*` | worker 只拉启用服务并上报；`X-Vantage-Token` 独立鉴权；结果 24h 过期、最多 20 workers；服务页「外部视角」列 |
 | 通知通道扩充 | `notify/channels_extra.go` | Slack / Discord / ntfy / Pushover / 企业微信应用消息（token 缓存 7200s）；响应只取状态码/平台错误码；测试覆盖 5 个通道 |
-| Windows Agent | `internal/collect/collect_windows.go`（`//go:build windows`） | kernel32/psapi/iphlpapi 系统调用：CPU、内存、系统盘、负载近似、进程数、TCP 连接数、按网卡汇总收发（按计数器去重 NDIS 过滤驱动镜像；oper=5 才计入）；Swap 不采集（避免 100% 误报）；网卡 32 位计数回绕为已知限制 |
+| Windows Agent | `internal/collect/collect_windows.go`（`//go:build windows`） | kernel32/psapi/iphlpapi 系统调用：CPU、内存、系统盘、负载近似、进程数、TCP 连接数；网卡用 `GetIfTable2`（`MIB_IF_ROW2`，64 位计数；OperStatus=1 才计入，按计数器去重 NDIS 镜像），失败回退 `GetIfTable`；Swap 用 `CommitTotal/CommitLimit` 近似；磁盘 IO 用 `IOCTL_DISK_PERFORMANCE`（需管理员/服务权限，无权限留空） |
 | v1 API 与 OpenAPI | `web/apiv1_more.go`、`web/openapi.go` | `/api/v1/nodes|services|rules` 分页；`/api/v1/openapi.json` 公开；测试对路由表全部 `/api/v1/` 路由与文档 paths 双向比对 |
 | 版本更新提示 | `internal/updatecheck`、`GET /api/admin/update-check`、`-update-check` | 仅提示不替换；netguard 出站策略、不跟随 3xx；成功缓存 6h、失败 2min；要求正式 `vX.Y.Z` 且链接限 `https://github.com/` |
 
@@ -159,3 +160,18 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 卡片分块加载 | `app-views-overview.js`、`app-core.js` `state.nodeCardLimit` | 卡片视图首批 12 张 +「显示更多（剩余 N 台）」；筛选/检索变化重置 |
 | 监控页令牌对齐 | `monitor-panel/index.html` → `monitor.*` | 中性底色 / 文字层级 / 字体栈（13.5px/1.6、Noto Sans SC 回退）/ `--r-sm` 对齐管理台；`build.mjs --check` 守护 |
 | 公开页窄屏密度 | `status.css` `@media (max-width: 520px)` | 只收紧纵向间距与内边距；390px / 15 节点页高 7078 → 6805px |
+
+
+## 12. v1.59.0 前端交互收尾、ICMPv6 与 Windows 采集增强
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 共享设计令牌 | `dist/tokens.css`、`index.html`、`statuspage.go`、`monitor-panel/index.html`、`web.go` | 色板/字体栈/圆角/动效唯一来源 `--rc-*`；三端样式改为语义别名；`/tokens.css` 公开路由；`check-contrast.mjs` 沿别名解析；`frontend-unit` 校验三端引用 |
+| 命令面板 | `app.js` `openCommandPalette()`、`style.css` `.cmd-*` | `Ctrl/⌘+K` 或账号菜单；页面跳转 + 7 项操作；输入筛选、↑↓/Enter/Esc、焦点圈定复用 `enhanceDialog` |
+| Toast 队列与消息记录 | `app-admin.js` `toast()` / `openToastHistory()`、`style.css` `.toast-stack` | `#toast` 容器最多 3 条子项；相同文案合并计时、悬停暂停、点击关闭；最近 40 条内存记录可回看/清空（不落盘） |
+| 前端错误采集与运行诊断 | `app-core.js` `recordClientError()`、`app.js` `openDiagnosticsDialog()`、`auth.go` 会话 `serverVersion` | `error` / `unhandledrejection` 保留最近 20 条（3 秒合并）；诊断文本含版本、视口、连接/轮询状态、错误与最近通知；一键复制，不自动外发 |
+| 表头吸顶与边缘渐隐 | `style.css` `#view .table-wrap`、`app-tables.js` `syncTableScrollHintState()` | 桌面端容器限高 `calc(100vh - 176px)` + `thead th` sticky（冻结首列表头 z-index 5）；`.fade-l/.fade-r` 随 `scrollLeft` 切换 mask 渐隐 |
+| 忙碌态统一 | `app-core.js` `setBusy()` | `.busy`/`disabled`/`aria-busy` 单点管理；管理台 70+ 处手写禁用全部替换（保留登录 spinner 与 Passkey 注册文案提示） |
+| 公开页窄屏折叠 | `status.js` `visibleNodes` / `S.nodeLimit`、`status.css` `.node-more-wrap` | ≤720px 初始 6 张，每次 +6；桌面不折叠；组头按完整分组计数；390px / 15 节点 6805 → 4244px |
+| ICMPv6 | `probe/icmp.go` `buildEcho6`/`echoReply6`、`probe/icmp_linux.go` `pingOnce6`/`openICMPv6` | `AF_INET6+IPPROTO_ICMPV6` dgram 优先、raw 回退；扩展头解析；内核计算校验和；`doICMP` 不再跳过 v6；实测 `::1` 与公网 IPv6 |
+| Windows 采集 | `collect/collect_windows.go` | `mibIfRow2` 布局（sizeof 1352）读取 64 位 In/OutOctets；`aggregateNICs` 纯函数去重可测；`commitStatus()` 提交内存近似 Swap；`diskIOBytes()` 物理磁盘 IO（无权限留空） |

@@ -44,7 +44,9 @@ const cssOut = mediaCss + style;
 // HTML：内联段落换成外链（用相对路径，这样 file:// 直接打开也能预览）
 let htmlOut = src
   .replace(/<style>[\s\S]*?<\/style>\n?/, '<link rel="stylesheet" href="monitor.css">\n')
-  .replace(/<script>[\s\S]*?<\/script>/, '<script src="monitor.js" defer></script>');
+  .replace(/<script>[\s\S]*?<\/script>/, '<script src="monitor.js" defer></script>')
+  // 共享令牌：源文件用相对路径便于双击预览，产出与 tokens.css 同目录，改为同级引用
+  .replace('href="../internal/web/dist/tokens.css"', 'href="tokens.css"');
 
 if (/<style>|<script>/.test(htmlOut)) throw new Error('HTML 中仍有内联 style/script（CSP 会拦截）');
 

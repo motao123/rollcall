@@ -1,0 +1,94 @@
+/* ============================================================
+   Rollcall 共享设计令牌（三端唯一样式源，v1.59.0）
+   ------------------------------------------------------------
+   管理台（/style.css）、公开状态页（/status.css）、监控页（/monitor.css）
+   都先加载本文件，各自样式只保留语义别名（--bg / --app-bg / --bg ...）。
+   改这里的色值、字体栈、圆角或动效曲线，三端同时生效，不再各自维护一份。
+   守护：tools/frontend-unit.mjs 校验三端样式引用 --rc-* 且不再硬编码色值；
+        tools/check-contrast.mjs 解析本文件的浅色/深色色板做对比度门禁。
+   ============================================================ */
+
+:root {
+  color-scheme: light;
+
+  /* 字体栈：系统字体优先，中文显式落到苹方 / 雅黑 / Noto / 思源 */
+  --rc-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --rc-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* 中性色阶 */
+  --rc-bg: #f5f6f8;
+  --rc-panel: #ffffff;
+  --rc-panel-2: #fafbfc;
+  --rc-line: #e4e7ec;
+  --rc-line-2: #d3d8e0;
+  --rc-fg: #111827;
+  --rc-fg-2: #4b5563;
+  --rc-fg-3: #868f9c;
+
+  /* 语义色：单一钢蓝强调色 + 绿/琥珀/红状态色 */
+  --rc-accent: #2f5d8a;
+  --rc-accent-2: #3d76ab;
+  --rc-accent-soft: rgba(47, 93, 138, 0.09);
+  --rc-ok: #15803d;
+  --rc-ok-soft: rgba(21, 128, 61, 0.1);
+  --rc-warn: #b45309;
+  --rc-warn-soft: rgba(180, 83, 9, 0.1);
+  --rc-crit: #b91c1c;
+  --rc-crit-soft: rgba(185, 28, 28, 0.1);
+
+  /* 几何与动效 */
+  --rc-radius: 10px;
+  --rc-radius-sm: 7px;
+  --rc-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --rc-dur-1: 120ms;
+  --rc-dur-2: 180ms;
+}
+
+html[data-theme="dark"],
+html.dark {
+  color-scheme: dark;
+  --rc-bg: #0d1117;
+  --rc-panel: #141a22;
+  --rc-panel-2: #1a212b;
+  --rc-line: #232c38;
+  --rc-line-2: #2f3a49;
+  --rc-fg: #e6edf3;
+  --rc-fg-2: #9ba7b4;
+  --rc-fg-3: #6b7785;
+  --rc-accent: #6ea8d8;
+  --rc-accent-2: #8bbce5;
+  --rc-accent-soft: rgba(110, 168, 216, 0.12);
+  --rc-ok: #3fb950;
+  --rc-ok-soft: rgba(63, 185, 80, 0.12);
+  --rc-warn: #d29922;
+  --rc-warn-soft: rgba(210, 153, 34, 0.12);
+  --rc-crit: #f85149;
+  --rc-crit-soft: rgba(248, 81, 73, 0.12);
+}
+
+/* 监控页没有首屏内联脚本（严格 CSP），系统暗色且用户尚未显式选择主题时
+   直接切入暗色令牌，避免首屏一闪白。管理台首屏 <html data-theme="light">、
+   公开页 theme-boot.js 都会先写 data-theme，因此不受此媒体查询影响。 */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) {
+    color-scheme: dark;
+    --rc-bg: #0d1117;
+    --rc-panel: #141a22;
+    --rc-panel-2: #1a212b;
+    --rc-line: #232c38;
+    --rc-line-2: #2f3a49;
+    --rc-fg: #e6edf3;
+    --rc-fg-2: #9ba7b4;
+    --rc-fg-3: #6b7785;
+    --rc-accent: #6ea8d8;
+    --rc-accent-2: #8bbce5;
+    --rc-accent-soft: rgba(110, 168, 216, 0.12);
+    --rc-ok: #3fb950;
+    --rc-ok-soft: rgba(63, 185, 80, 0.12);
+    --rc-warn: #d29922;
+    --rc-warn-soft: rgba(210, 153, 34, 0.12);
+    --rc-crit: #f85149;
+    --rc-crit-soft: rgba(248, 81, 73, 0.12);
+  }
+}

@@ -75,26 +75,118 @@ async function adminApi(path, opts = {}) {
   }
 }
 
-let toastTimer = null;
-// toast 统一反馈：默认成功（深底），err 红底并持续更久，info 强调色。
-function toast(msg, kind = 'ok') {
+/* ---------------- 通知（Toast 队列 + 消息记录） ----------------
+   v1.59.0 起从「单条覆盖」改为最多同时显示 3 条的堆叠队列：
+   - 连续相同的文案只重置计时，不重复堆叠；
+   - 错误停留 4.6s、提示 3.2s，鼠标悬停暂停倒计时，点击立即关闭；
+   - #toast 仍是容器（保留 id 兼容既有断言与样式钩子），每条是 .toast 子项；
+   - 最近 40 条只留在本页内存，可在「命令面板 → 最近消息记录」查看。 */
+const toastLog = [];
+const TOAST_MAX_VISIBLE = 3;
+let toastSeq = 0;
+
+function toastStackEl() {
   let el = document.getElementById('toast');
   if (!el) {
     el = document.createElement('div');
     el.id = 'toast';
-    el.className = 'toast';
+    el.className = 'toast-stack';
+    el.setAttribute('aria-live', 'polite');
+    el.setAttribute('aria-atomic', 'false');
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', '操作通知');
     document.body.appendChild(el);
   }
+  return el;
+}
+
+function dismissToast(el) {
+  if (!el || el.dataset.leaving === '1') return;
+  el.dataset.leaving = '1';
+  clearTimeout(Number(el.dataset.timer) || 0);
+  el.classList.remove('show');
+  el.classList.add('out');
+  setTimeout(() => {
+    if (el.parentNode) el.parentNode.removeChild(el);
+    const stack = document.getElementById('toast');
+    if (stack && !stack.querySelector('.toast')) stack.classList.remove('show');
+  }, 180);
+}
+
+// toast 统一反馈：默认成功（深底），err 红底并持续更久，info 强调色。
+function toast(msg, kind = 'ok') {
+  const text = String(msg ?? '');
+  const ts = Date.now();
+  toastLog.push({ id: ++toastSeq, ts, msg: text, kind });
+  if (toastLog.length > 40) toastLog.shift();
+
+  const stack = toastStackEl();
+  // 连续触发同一文案：重置已有项的计时并重新播放入场动效，避免堆叠重复。
+  const same = Array.from(stack.querySelectorAll('.toast')).find(
+    (x) => x.dataset.msg === text && x.dataset.kind === kind && x.dataset.leaving !== '1');
+  if (same) {
+    clearTimeout(Number(same.dataset.timer) || 0);
+    same.classList.remove('show');
+    void same.offsetWidth;
+    same.classList.add('show');
+    const ttlSame = kind === 'err' ? 4600 : 3200;
+    same.dataset.timer = String(setTimeout(() => dismissToast(same), ttlSame));
+    return;
+  }
+
+  const visible = Array.from(stack.querySelectorAll('.toast')).filter((x) => x.dataset.leaving !== '1');
+  if (visible.length >= TOAST_MAX_VISIBLE) dismissToast(visible[0]);
+
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.dataset.msg = text;
+  el.dataset.kind = kind;
+  el.textContent = text;
   // 读屏播报：错误用 alert 立即播报，其余用 status 礼貌播报。
   el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
   el.setAttribute('aria-live', kind === 'err' ? 'assertive' : 'polite');
-  // 连续触发同一文案时也重新播放入场动效，避免用户误以为没有响应。
-  el.classList.remove('show');
+  el.title = '点击关闭';
+  el.addEventListener('click', () => dismissToast(el));
+  // 悬停时暂停自动消失（用户正在阅读错误信息，不应该被计时器抢走）
+  el.addEventListener('mouseenter', () => { clearTimeout(Number(el.dataset.timer) || 0); });
+  el.addEventListener('mouseleave', () => {
+    el.dataset.timer = String(setTimeout(() => dismissToast(el), 1600));
+  });
+  stack.appendChild(el);
+  stack.classList.add('show');
   void el.offsetWidth;
-  el.textContent = msg;
-  el.className = 'toast show ' + kind;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = 'toast'; }, kind === 'err' ? 4600 : 3200);
+  el.classList.add('show');
+  const ttl = kind === 'err' ? 4600 : 3200;
+  el.dataset.timer = String(setTimeout(() => dismissToast(el), ttl));
+}
+
+function toastClock(ts) {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+// openToastHistory：查看本页最近的通知记录（错误 / 提示 / 完成）。
+function openToastHistory() {
+  const renderRows = () => (toastLog.length
+    ? toastLog.slice().reverse().map((t) => `<li class="toast-log-item ${esc(t.kind)}">
+        <span class="toast-log-time mono">${toastClock(t.ts)}</span>
+        <span class="toast-log-kind">${t.kind === 'err' ? '错误' : t.kind === 'info' ? '提示' : '完成'}</span>
+        <span class="toast-log-msg">${esc(t.msg)}</span>
+      </li>`).join('')
+    : '<li class="empty compact">本页还没有操作通知</li>');
+  const d = openDialog('最近消息记录', `
+    <p class="modal-sub">只保留当前页面最近 40 条操作反馈，刷新页面后清空；不会写入服务器。</p>
+    <ul class="toast-log" id="toastLogList">${renderRows()}</ul>
+    <div class="form-actions">
+      <button class="btn" type="button" id="toastLogClear">清空记录</button>
+      <button class="btn primary" type="button" data-close>关闭</button>
+    </div>`);
+  d.querySelector('#toastLogClear').onclick = () => {
+    toastLog.length = 0;
+    const list = d.querySelector('#toastLogList');
+    if (list) list.innerHTML = renderRows();
+  };
 }
 
 function field(label, name, value, opts = {}) {
@@ -195,7 +287,7 @@ function showAccountDialog() {
     e.preventDefault();
     const d = formData(form);
     const btn = form.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     btn.textContent = '保存中…';
     try {
       const res = await adminApi('/api/admin/account', {
@@ -209,7 +301,7 @@ function showAccountDialog() {
       dlg.close();
       toast('账号已更新');
     } catch (err) {
-      btn.disabled = false;
+      setBusy(btn, false);
       btn.textContent = '保存账号';
       toast('保存失败：' + err.message, 'err');
     }
@@ -255,7 +347,7 @@ function showPasswordDialog() {
       return;
     }
     const btn = form.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     btn.textContent = '提交中…';
     try {
       const res = await adminApi('/api/admin/account/password', {
@@ -268,7 +360,7 @@ function showPasswordDialog() {
       dlg.close();
       toast('密码已修改，其他设备需重新登录');
     } catch (err) {
-      btn.disabled = false;
+      setBusy(btn, false);
       btn.textContent = '修改密码';
       toast('修改失败：' + err.message, 'err');
     }
@@ -318,7 +410,7 @@ function showTOTPSetupDialog() {
   dlg.querySelector('#totpGen').onclick = async (e) => {
     const pwd = form.password.value;
     if (!pwd) { toast('请输入当前密码', 'err'); return; }
-    e.target.disabled = true;
+    setBusy(e.target, true);
     try {
       const r = await adminApi('/api/admin/account/totp', {
         method: 'POST', body: JSON.stringify({ action: 'setup', currentPassword: pwd }),
@@ -331,14 +423,14 @@ function showTOTPSetupDialog() {
       dlg.querySelector('#totpEnableForm [name=code]').focus();
     } catch (err) {
       toast('生成失败：' + err.message, 'err');
-      e.target.disabled = false;
+      setBusy(e.target, false);
     }
   };
   dlg.querySelector('#totpEnableForm').onsubmit = async (e) => {
     e.preventDefault();
     const code = e.target.code.value.trim();
     const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/account/totp', {
         method: 'POST', body: JSON.stringify({ action: 'enable', currentPassword: password, code }),
@@ -349,7 +441,7 @@ function showTOTPSetupDialog() {
       viewSettings();
     } catch (err) {
       toast('启用失败：' + err.message, 'err');
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
 }
@@ -376,7 +468,7 @@ function showTOTPDisableDialog() {
     e.preventDefault();
     const v = formData(form);
     const btn = form.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/account/totp', {
         method: 'POST', body: JSON.stringify({ action: 'disable', currentPassword: v.password, code: v.code }),
@@ -387,7 +479,7 @@ function showTOTPDisableDialog() {
       viewSettings();
     } catch (err) {
       toast('停用失败：' + err.message, 'err');
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
 }

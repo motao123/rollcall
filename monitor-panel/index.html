@@ -8,6 +8,8 @@
 <!-- 内联 SVG 图标：避免浏览器请求 /favicon.ico 造成 404；
      CSP 的 img-src 允许 data:，所以这种写法在严格策略下也可用。 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f5d8a'/%3E%3Cpath d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- 共享设计令牌：源文件预览用同级相对路径，build.mjs 产出时改写为 tokens.css -->
+<link rel="stylesheet" href="../internal/web/dist/tokens.css">
 <style>
 /* ============================================================
    设计说明
@@ -19,33 +21,31 @@
    ============================================================ */
 
 :root {
-  /* 底色与线条：浅灰底 + 纯白卡片，靠 1px 边框分层而不是投影 */
-  /* 中性底色 / 文字层级与管理台 style.css 对齐（v1.58.0，同一套设计语言） */
-  --bg: #f5f6f8;
-  --panel: #ffffff;
-  --line: #e4e7ec;
+  /* 底色 / 文字层级 / 语义色 / 圆角来自 /tokens.css（三端唯一令牌源，v1.59.0） */
+  --bg: var(--rc-bg);
+  --panel: var(--rc-panel);
+  --line: var(--rc-line);
   --line-2: #eef1f6;
-  --line-3: #d3d8e0;
+  --line-3: var(--rc-line-2);
 
   /* 文字层级：fg 正文 / fg-2 次级 / fg-3 辅助（仅用于大字号或非文本） */
-  --fg: #111827;
-  --fg-2: #4b5563;
-  --fg-3: #6b7787;
+  --fg: var(--rc-fg);
+  --fg-2: var(--rc-fg-2);
+  --fg-3: var(--rc-fg-3);
 
   /* 语义色：accent 主色、ok 正常、warn 注意、crit 危险 */
-  /* 强调色与管理台 / 公开状态页统一为钢蓝（v1.57.0），不再单独使用亮蓝 */
-  --accent: #2f5d8a;
-  --accent-soft: #eaf0f6;
+  --accent: var(--rc-accent);
+  --accent-soft: var(--rc-accent-soft);
   --accent-line: #c3d3e2;
-  --ok: #15803d;
-  --warn: #b45309;
-  --crit: #b91c1c;
-  --ok-soft: #eefaf1;
-  --warn-soft: #fff8ec;
-  --crit-soft: #fef2f2;
+  --ok: var(--rc-ok);
+  --warn: var(--rc-warn);
+  --crit: var(--rc-crit);
+  --ok-soft: var(--rc-ok-soft);
+  --warn-soft: var(--rc-warn-soft);
+  --crit-soft: var(--rc-crit-soft);
 
-  --r: 10px;
-  --r-sm: 7px;
+  --r: var(--rc-radius);
+  --r-sm: var(--rc-radius-sm);
   --shadow: 0 1px 2px rgba(15, 23, 41, .04), 0 2px 6px rgba(15, 23, 41, .045);
 
   /* 面层与交互色：单独抽出来，暗色主题只需覆盖这一组 */
@@ -58,31 +58,15 @@
   --skel-2: #f6f8fb;
   --overlay: #101828;   /* toast / 图表提示的深色底 */
 
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --mono: var(--rc-font-mono);
 }
 
-/* 暗色主题：只覆盖色彩变量，不改任何布局 —— 两种主题共用同一套几何 */
+/* 暗色主题：色板（bg/panel/line/fg/accent/状态色）由 tokens.css 统一切换，
+   这里只覆盖监控页面层与线条变量 —— 两种主题共用同一套几何 */
 html[data-theme="dark"] {
-  --bg: #0d1117;
-  --panel: #141a22;
-  --line: #232c38;
   --line-2: #1c242e;
   --line-3: #2f3a49;
-
-  --fg: #e6edf3;
-  --fg-2: #9ba7b4;
-  --fg-3: #7e8b99;
-
-  --accent: #6ea8d8;
-  --accent-soft: #15212e;
   --accent-line: #2b4057;
-  --ok: #46b45c;
-  --warn: #d99b28;
-  --crit: #f06a63;
-  --ok-soft: #12271a;
-  --warn-soft: #2b2213;
-  --crit-soft: #2e1917;
-
   --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 8px rgba(0, 0, 0, .28);
 
   --panel-2: #1a212b;
@@ -105,9 +89,7 @@ html, body {
 body {
   background: var(--bg);
   color: var(--fg);
-  font: 13.5px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-        "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-        "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  font: 13.5px/1.6 var(--rc-font-sans);
   -webkit-font-smoothing: antialiased;
   padding-bottom: 40px;
 }

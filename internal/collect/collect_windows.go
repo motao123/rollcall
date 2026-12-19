@@ -6,19 +6,26 @@
 //	不读取用户数据、不监听端口——与 Linux 采集相同的只读边界。
 //
 // 已覆盖：CPU、内存、系统盘（SystemDrive）、负载近似
-// （CPU 使用率 × 核数）、运行时长、进程数、TCP 连接数、按网卡汇总的收发字节。
-// 未覆盖（Windows 上留空/0）：Swap（页面文件）、温度、磁盘 IO 字节、steal/iowait。
-// （Swap 留 0 是有意的：AvailPageFile 是进程可提交上限而非系统可用提交量，
-// 按它推算会误报 100%，宁可沉默也不制造假告警。）
+// （CPU 使用率 × 核数）、运行时长、进程数、TCP 连接数、按网卡汇总的收发字节、
+// 提交内存（Swap 近似）、最佳努力的磁盘 IO 字节。
+// 未覆盖：温度、steal/iowait（Windows 没有稳定的标准库友好接口）。
 //
-// 已知取舍：网卡计数使用 GetIfTable（32 位累计字节，单网卡每 4GB 回绕一次），
-// 控制端对计数器回退按「重置」处理，因此大流量机器在回绕点可能少计少量字节。
+// v1.59.0 改进：
+//   - 网卡计数改用 GetIfTable2 的 64 位累计字节（MIB_IF_ROW2），不再有 32 位
+//     计数器每 4GB 回绕的问题；GetIfTable 保留为旧系统回退。
+//   - Swap 用 GetPerformanceInfo 的 CommitTotal/CommitLimit（物理内存 + 页面文件
+//     的系统提交上限）作为近似：它是「系统已提交虚拟内存」，比此前用进程可提交
+//     上限 AvailPageFile 推算准确得多，不会误报 100%。
+//   - 磁盘 IO 通过 IOCTL_DISK_PERFORMANCE 读取物理磁盘的累计读写字节；
+//     普通权限下打开物理磁盘会被拒绝（Access denied），此时静默留空（0），
+//     以管理员/服务身份运行 Agent 时可正常采集。
 package collect
 
 import (
 	"fmt"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -42,8 +49,14 @@ var (
 	procGetPerformanceInfo = modPsapi.NewProc("GetPerformanceInfo")
 	procGetTcpTable        = modIphlpapi.NewProc("GetTcpTable")
 	procGetIfTable         = modIphlpapi.NewProc("GetIfTable")
+	procGetIfTable2        = modIphlpapi.NewProc("GetIfTable2")
+	procFreeMibTable       = modIphlpapi.NewProc("FreeMibTable")
 	procRtlGetVersion      = modNtdll.NewProc("RtlGetVersion")
 )
+
+// ioctlDiskPerformance 是 IOCTL_DISK_PERFORMANCE：查询物理磁盘累计读写字节/计数。
+// CTL_CODE(IOCTL_DISK_BASE=0x07, 0x0008, METHOD_BUFFERED=0, FILE_ANY_ACCESS=0)
+const ioctlDiskPerformance = 0x00070020
 
 type filetime struct {
 	Low, High uint32
@@ -112,6 +125,57 @@ type mibIfRow struct {
 	OutQLen         uint32
 	DescrLen        uint32
 	Descr           [256]byte
+}
+
+// mibIfRow2 对应 MIB_IF_ROW2（Windows SDK 布局，sizeof = 1352）：
+// 64 位累计字节（InOctets/OutOctets）与单播/组播/广播细分计数，取代 32 位 MIB_IFROW。
+// 字段偏移在 Windows 11 实机上与系统网卡统计 API 对照校验：
+// Mtu@1124、Type@1128、flags@1152、OperStatus@1156、链路速率@1192/1200、
+// InOctets@1208、OutOctets@1280；GetIfTable2 的表行从字节偏移 8 开始（8 字节对齐）。
+type mibIfRow2 struct {
+	InterfaceLuid               uint64
+	InterfaceIndex              uint32
+	InterfaceGuid               [16]byte
+	Alias                       [257]uint16
+	Description                 [257]uint16
+	PhysicalAddressLength       uint32
+	PhysicalAddress             [32]byte
+	PermanentPhysicalAddress    [32]byte
+	Mtu                         uint32
+	Type                        uint32
+	TunnelType                  uint32
+	MediaType                   uint32
+	PhysicalMediumType          uint32
+	AccessType                  uint32
+	DirectionType               uint32
+	InterfaceAndOperStatusFlags byte
+	_                           [3]byte
+	OperStatus                  uint32
+	AdminStatus                 uint32
+	MediaConnectState           uint32
+	NetworkGuid                 [16]byte
+	ConnectionType              uint32
+	_                           [4]byte
+	TransmitLinkSpeed           uint64
+	ReceiveLinkSpeed            uint64
+	InOctets                    uint64
+	InUcastPkts                 uint64
+	InNUcastPkts                uint64
+	InDiscards                  uint64
+	InErrors                    uint64
+	InUnknownProtos             uint64
+	InUcastOctets               uint64
+	InMulticastOctets           uint64
+	InBroadcastOctets           uint64
+	OutOctets                   uint64
+	OutUcastPkts                uint64
+	OutNUcastPkts               uint64
+	OutDiscards                 uint64
+	OutErrors                   uint64
+	OutUcastOctets              uint64
+	OutMulticastOctets          uint64
+	OutBroadcastOctets          uint64
+	OutQLen                     uint64
 }
 
 // Collector 持有上一次 CPU 采样，用于计算区间使用率。
@@ -243,14 +307,67 @@ func memStatus() (ms memoryStatusEx, ok bool) {
 	return ms, r1 != 0
 }
 
-func procCount() int {
-	var pi perfInfo
+func perfInfoGet() (pi perfInfo, ok bool) {
 	pi.Cb = uint32(unsafe.Sizeof(pi))
 	r1, _, _ := procGetPerformanceInfo.Call(uintptr(unsafe.Pointer(&pi)), uintptr(pi.Cb))
-	if r1 == 0 {
+	return pi, r1 != 0
+}
+
+func procCount() int {
+	pi, ok := perfInfoGet()
+	if !ok {
 		return 0
 	}
 	return int(pi.ProcessCount)
+}
+
+// commitStatus 返回系统提交内存（物理内存 + 页面文件）的已用量与上限（字节）。
+// Windows 没有稳定导出的「页面文件已用字节」API；CommitTotal/CommitLimit 是
+// 系统级提交量（GetPerformanceInfo），作为 swap 指标比进程可提交上限准确。
+func commitStatus() (used, total uint64, ok bool) {
+	pi, ok := perfInfoGet()
+	if !ok || pi.PageSize == 0 || pi.CommitLimit == 0 {
+		return 0, 0, false
+	}
+	total = uint64(pi.CommitLimit) * uint64(pi.PageSize)
+	used = uint64(pi.CommitTotal) * uint64(pi.PageSize)
+	if used > total {
+		used = total
+	}
+	return used, total, true
+}
+
+// diskIOBytes 读取各物理磁盘的累计读写字节（IOCTL_DISK_PERFORMANCE）。
+// 以普通权限运行时 CreateFile 会被拒绝，此时返回 0/0（不报错、不中断采集）；
+// 以管理员或服务身份运行 Agent 时可采集到真实值。
+func diskIOBytes() (read, write uint64) {
+	for n := 0; n < 8; n++ {
+		path, err := syscall.UTF16PtrFromString(fmt.Sprintf("\\\\.\\PhysicalDrive%d", n))
+		if err != nil {
+			continue
+		}
+		h, err := syscall.CreateFile(path, syscall.GENERIC_READ,
+			syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			continue
+		}
+		var out [128]byte
+		var ret uint32
+		ioErr := syscall.DeviceIoControl(h, ioctlDiskPerformance, nil, 0, &out[0], uint32(len(out)), &ret, nil)
+		syscall.CloseHandle(h)
+		if ioErr != nil || ret < 16 {
+			continue
+		}
+		rd := *(*int64)(unsafe.Pointer(&out[0]))
+		wr := *(*int64)(unsafe.Pointer(&out[8]))
+		if rd > 0 {
+			read += uint64(rd)
+		}
+		if wr > 0 {
+			write += uint64(wr)
+		}
+	}
+	return read, write
 }
 
 func tcpConnCount() int {
@@ -267,14 +384,120 @@ func tcpConnCount() int {
 	return int(*(*uint32)(unsafe.Pointer(&buf[0])))
 }
 
-// netStats 汇总活动网卡的累计收发字节并给出每块物理/虚拟网卡的明细。
+// netRow 是归并前的一条网卡计数（来自 MIB_IF_ROW2 或回退路径 MIB_IFROW）。
+type netRow struct {
+	descr string
+	index uint32
+	rx    uint64
+	tx    uint64
+}
+
+// aggregateNICs 按 (收/发字节) 归组去重并汇总。
 //
 // Windows 的 NDIS 过滤驱动（WFP、QoS、抓包驱动…）会给每块网卡派生多条
-// 「虚拟接口」，它们的计数器与底层网卡完全相同（同一网卡在本机最多见过
-// 12 条）；直接求和会把流量放大十倍。这里按 (收/发字节) 归组去重，
-// 每组取描述最短的一条（即底层网卡本身）作为代表；同时排除回环（type 24）、
-// 隧道（type 131）与全零计数的未使用适配器（WAN Miniport 等）。
+// 「虚拟接口」，它们的计数器与底层网卡完全相同（同一网卡在本机最多见过 12 条）；
+// 直接求和会把流量放大十倍。这里按计数器对归组，每组取描述最短的一条（即底层网卡本身）
+// 作为代表。排序规则确定：先按名称再按索引，保证多次采集的 NICs 顺序稳定。
+func aggregateNICs(rows []netRow) (rx, tx uint64, nics []model.NICInfo) {
+	type pick struct {
+		name  string
+		index uint32
+		rx    uint64
+		tx    uint64
+	}
+	byCounters := map[string]pick{}
+	for _, r := range rows {
+		if r.rx == 0 && r.tx == 0 {
+			continue
+		}
+		name := r.descr
+		if strings.HasPrefix(name, "WAN Miniport") {
+			continue
+		}
+		if name == "" {
+			name = fmt.Sprintf("nic%d", r.index)
+		}
+		key := fmt.Sprintf("%d/%d", r.rx, r.tx)
+		cur, ok := byCounters[key]
+		if ok && (len(cur.name) < len(name) || (len(cur.name) == len(name) && cur.index <= r.index)) {
+			continue
+		}
+		byCounters[key] = pick{name: name, index: r.index, rx: r.rx, tx: r.tx}
+	}
+	picks := make([]pick, 0, len(byCounters))
+	for _, p := range byCounters {
+		picks = append(picks, p)
+	}
+	sort.Slice(picks, func(i, j int) bool {
+		if picks[i].name != picks[j].name {
+			return picks[i].name < picks[j].name
+		}
+		return picks[i].index < picks[j].index
+	})
+	for _, p := range picks {
+		rx += p.rx
+		tx += p.tx
+		nics = append(nics, model.NICInfo{Name: p.name, Rx: p.rx, Tx: p.tx})
+	}
+	return rx, tx, nics
+}
+
+// utf16String 把 NUL 结尾的 UTF-16 定长数组转成 Go 字符串。
+func utf16String(b []uint16) string {
+	n := len(b)
+	for i, c := range b {
+		if c == 0 {
+			n = i
+			break
+		}
+	}
+	return strings.TrimSpace(syscall.UTF16ToString(b[:n]))
+}
+
+// netStats 优先用 GetIfTable2 的 64 位计数器汇总网卡流量，失败时回退 GetIfTable（32 位）。
+//
+// 在线判断：MIB_IF_ROW2.OperStatus 为 IF_OPER_STATUS 枚举，1=IfOperStatusUp
+// （注意与旧 MIB_IFROW 的 INTERNAL_IF_OPER_STATUS 5=Operational 不同，不能混用）。
+// 排除回环（type 24）、隧道（type 131）与计数全零的未使用适配器（WAN Miniport 等）。
 func netStats() (rx, tx uint64, nics []model.NICInfo) {
+	if rx, tx, nics, ok := netStats64(); ok {
+		return rx, tx, nics
+	}
+	return netStats32()
+}
+
+func netStats64() (rx, tx uint64, nics []model.NICInfo, ok bool) {
+	var base unsafe.Pointer
+	r1, _, _ := procGetIfTable2.Call(uintptr(unsafe.Pointer(&base)))
+	if r1 != 0 || base == nil {
+		return 0, 0, nil, false
+	}
+	defer procFreeMibTable.Call(uintptr(base))
+	n := *(*uint32)(base)
+	rowSize := int(unsafe.Sizeof(mibIfRow2{}))
+	if n == 0 || n > 1<<16 || rowSize != 1352 {
+		return 0, 0, nil, false
+	}
+	rows := make([]netRow, 0, n)
+	for i := 0; i < int(n); i++ {
+		// MIB_IF_TABLE2 的 Table 因 8 字节对齐从偏移 8 开始
+		row := (*mibIfRow2)(unsafe.Add(base, 8+i*rowSize))
+		if row.OperStatus != 1 || row.Type == 24 || row.Type == 131 {
+			continue
+		}
+		rows = append(rows, netRow{
+			descr: utf16String(row.Description[:]),
+			index: row.InterfaceIndex,
+			rx:    row.InOctets,
+			tx:    row.OutOctets,
+		})
+	}
+	rx, tx, nics = aggregateNICs(rows)
+	return rx, tx, nics, true
+}
+
+// netStats32 是旧系统（GetIfTable2 不可用）的 32 位回退路径。
+func netStats32() (rx, tx uint64, nics []model.NICInfo) {
 	var size uint32
 	procGetIfTable.Call(0, uintptr(unsafe.Pointer(&size)), 0)
 	if size < 4 || size > 8<<20 {
@@ -290,41 +513,21 @@ func netStats() (rx, tx uint64, nics []model.NICInfo) {
 	if rowSize == 0 || 4+count*rowSize > len(buf) {
 		return 0, 0, nil
 	}
-	type pick struct {
-		name string
-		rx   uint64
-		tx   uint64
-		len  int
-	}
-	byCounters := map[string]pick{}
+	rows := make([]netRow, 0, count)
 	for i := 0; i < count; i++ {
 		row := (*mibIfRow)(unsafe.Pointer(&buf[4+i*rowSize]))
 		// MIB_IFROW 的 dwOperStatus 是 INTERNAL_IF_OPER_STATUS：5=OPERATIONAL。
 		if row.OperStatus != 5 || row.Type == 24 || row.Type == 131 {
 			continue
 		}
-		if row.InOctets == 0 && row.OutOctets == 0 {
-			continue
-		}
-		descr := ifDescr(row)
-		if strings.HasPrefix(descr, "WAN Miniport") {
-			continue
-		}
-		if descr == "" {
-			descr = fmt.Sprintf("nic%d", row.Index)
-		}
-		key := fmt.Sprintf("%d/%d", row.InOctets, row.OutOctets)
-		if cur, ok := byCounters[key]; ok && cur.len <= len(descr) {
-			continue
-		}
-		byCounters[key] = pick{name: descr, rx: uint64(row.InOctets), tx: uint64(row.OutOctets), len: len(descr)}
+		rows = append(rows, netRow{
+			descr: ifDescr(row),
+			index: row.Index,
+			rx:    uint64(row.InOctets),
+			tx:    uint64(row.OutOctets),
+		})
 	}
-	for _, p := range byCounters {
-		rx += p.rx
-		tx += p.tx
-		nics = append(nics, model.NICInfo{Name: p.name, Rx: p.rx, Tx: p.tx})
-	}
-	return rx, tx, nics
+	return aggregateNICs(rows)
 }
 
 // ifDescr 取 MIB_IFROW 的描述字符串（按 dwDescrLen 截断并去掉尾随 NUL）。
@@ -351,11 +554,11 @@ func (c *Collector) Collect() model.Metrics {
 		if ms.AvailPhys < ms.TotalPhys {
 			m.MemUsed = ms.TotalPhys - ms.AvailPhys
 		}
-		// 不估算页面文件使用量：GlobalMemoryStatusEx.AvailPageFile 是「当前进程
-		// 可提交上限」而非系统可用提交量，按它相减会把本机误报成 swap 100%
-		// （实测 12.4GB 页面文件报满）。页面文件由 Windows 自动管理，
-		// 需要时请按 Commit Charge 另行监控；这里保持 Swap 为 0/0，
-		// swap 规则在 Windows 上因此不触发（已知限制，见 README）。
+	}
+	// Swap 近似：系统提交内存（物理内存 + 页面文件）使用量/上限。
+	// 不使用 GlobalMemoryStatusEx.AvailPageFile（进程可提交上限，会误报 100%）。
+	if used, total, ok := commitStatus(); ok {
+		m.SwapUsed, m.SwapTotal = used, total
 	}
 
 	drive := systemDrive()
@@ -370,6 +573,7 @@ func (c *Collector) Collect() model.Metrics {
 	m.Procs = procCount()
 	m.TCPConn = tcpConnCount()
 	m.NetRx, m.NetTx, m.NICs = netStats()
+	m.DiskReadBytes, m.DiskWriteBytes = diskIOBytes()
 	// Windows 没有 POSIX load average：用「CPU 使用率 × 核数」作为可比较的近似，
 	// 让 load/load5/load15 规则至少不会因为恒为 0 而永远沉默。
 	load := m.CPUPct / 100 * float64(runtime.NumCPU())

@@ -10,22 +10,22 @@
    --el-color-success/warning/danger/info 需要在这里显式定义，
    否则进度条/状态点/迷你条/KPI 配色会解析为透明（v1.35.1 修复）。 */
 :root {
-  --app-bg: #f5f6f8;
-  --app-panel: #ffffff;
-  --app-panel-2: #fafbfc;
-  --app-line: #e4e7ec;
+  /* 色板 / 字体栈 / 圆角来自 /tokens.css（三端唯一令牌源，v1.59.0） */
+  --app-bg: var(--rc-bg);
+  --app-panel: var(--rc-panel);
+  --app-panel-2: var(--rc-panel-2);
+  --app-line: var(--rc-line);
   --app-line-soft: #edeff3;
-  --app-fg: #111827;
-  --app-fg-2: #4b5563;
-  --app-fg-3: #868f9c;
-  --app-accent: #2f5d8a;
-  --app-accent-2: #3d76ab;
-  --app-radius: 10px;
+  --app-fg: var(--rc-fg);
+  --app-fg-2: var(--rc-fg-2);
+  --app-fg-3: var(--rc-fg-3);
+  --app-accent: var(--rc-accent);
+  --app-accent-2: var(--rc-accent-2);
+  --app-radius: var(--rc-radius);
   --app-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 10px 28px rgba(16, 24, 40, .05);
   --app-shadow-hover: 0 2px 4px rgba(16, 24, 40, .05), 0 18px 44px rgba(16, 24, 40, .10);
-  --app-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --el-font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --app-mono: var(--rc-font-mono);
+  --el-font-family: var(--rc-font-sans);
   --el-color-success: #67c23a;
   --el-color-warning: #e6a23c;
   --el-color-danger: #f56c6c;
@@ -33,16 +33,8 @@
 }
 
 html.dark {
-  --app-bg: #0d1117;
-  --app-panel: #141a22;
-  --app-panel-2: #1a212b;
-  --app-line: #232c38;
+  /* 色板由 tokens.css 的 html[data-theme="dark"], html.dark 统一切换；这里只覆盖本页阴影与浅色分割线 */
   --app-line-soft: #202834;
-  --app-fg: #e6edf3;
-  --app-fg-2: #9ba7b4;
-  --app-fg-3: #6b7785;
-  --app-accent: #6ea8d8;
-  --app-accent-2: #8bbce5;
   --app-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 14px 34px rgba(0, 0, 0, .30);
   --app-shadow-hover: 0 2px 4px rgba(0, 0, 0, .4), 0 22px 52px rgba(0, 0, 0, .42);
 }
@@ -58,6 +50,7 @@ body {
     radial-gradient(900px 460px at 8% -12%, color-mix(in srgb, var(--app-accent) 9%, transparent), transparent 62%),
     var(--app-bg);
   color: var(--app-fg);
+  font-family: var(--rc-font-sans);
   font-size: 14px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -721,3 +714,9 @@ html.dark .ep-tag--danger, html.dark .ep-tag--error { color: #f87171; }
   .panel .el-card__header { padding: 11px 13px !important; }
   .panel .el-card__body { padding: 12px 13px !important; }
 }
+
+
+/* ---------------- 窄屏节点折叠（v1.59.0） ----------------
+   ≤720px 时 status.js 默认只渲染前 6 张节点卡片，避免 390px 宽下长列表要滚几千像素；
+   点「显示更多节点（剩余 N 台）」每次追加 6 张，桌面端不折叠。 */
+.node-more-wrap { display: flex; justify-content: center; padding: 12px 0 2px; }

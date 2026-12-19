@@ -32,6 +32,8 @@ const state = {
   authRequired: false,
   authenticated: false,
   user: null,
+  // 登录会话返回的服务端版本，供「运行诊断」展示（未登录时为空）
+  serverVersion: '',
   rendering: false,
   renderPending: false,
   livePending: false,
@@ -74,6 +76,38 @@ async function copyText(text) {
   ta.remove();
   return ok;
 }
+
+/* ---------------- 前端错误采集（运行诊断用） ----------------
+   不主动外发任何数据：只在本页内存保留最近 20 条脚本错误 / 未处理的 Promise 拒绝，
+   在「运行诊断」弹窗里展示并可一键复制，便于排查或提交缺陷。 */
+const clientErrorLog = [];
+function recordClientError(kind, message, extra) {
+  const msg = String(message == null ? '' : message).replace(/\s+/g, ' ').trim().slice(0, 240);
+  if (!msg) return;
+  const last = clientErrorLog[clientErrorLog.length - 1];
+  if (last && last.kind === kind && last.message === msg && Date.now() - last.ts < 3000) {
+    last.count = (last.count || 1) + 1;
+    last.ts = Date.now();
+    return;
+  }
+  clientErrorLog.push({ ts: Date.now(), kind, message: msg, count: 1, ...(extra || {}) });
+  if (clientErrorLog.length > 20) clientErrorLog.shift();
+}
+window.addEventListener('error', (e) => {
+  if (!e || !e.message) return; // 资源加载错误的 message 为空，不纳入脚本错误
+  recordClientError('error', e.message, {
+    source: String(e.filename || '').replace(location.origin, ''),
+    line: e.lineno || 0,
+    col: e.colno || 0,
+  });
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e && e.reason;
+  if (r && r.status === 401) return; // 会话失效由 authLost 统一引导登录
+  const msg = (r && (r.message || r.error)) || (typeof r === 'string' ? r : '') || 'Promise 拒绝（无说明）';
+  recordClientError('rejection', msg);
+});
+window.__rcClientErrors = () => clientErrorLog.slice();
 
 function pct(used, total) {
   if (!total) return 0;
@@ -335,20 +369,31 @@ async function api(path, opts = {}) {
 
 /* ---------------- 交互辅助 ---------------- */
 
+// setBusy：切换按钮的忙碌态（旋转指示 + 禁用 + aria-busy）。
+// 管理台所有异步按钮统一走这里：手写 btn.disabled 的地方被替换成 setBusy，
+// 视觉上才有一致的「正在处理」反馈。withBusy 是它的 Promise 包装。
+function setBusy(btn, on) {
+  if (!btn) return;
+  btn.classList.toggle('busy', !!on);
+  if (on) {
+    btn.setAttribute('aria-busy', 'true');
+    btn.disabled = true;
+  } else {
+    btn.removeAttribute('aria-busy');
+    btn.disabled = false;
+  }
+}
+
 // withBusy：异步操作期间锁定按钮并显示旋转指示（.btn.busy），结束后恢复。
 // 防止弱网下重复提交，也让用户知道「点击已生效、正在处理」。
 async function withBusy(btn, task) {
   if (!btn) return task();
   if (btn.classList.contains('busy')) return undefined;
-  btn.classList.add('busy');
-  btn.setAttribute('aria-busy', 'true');
-  btn.disabled = true;
+  setBusy(btn, true);
   try {
     return await task();
   } finally {
-    btn.classList.remove('busy');
-    btn.removeAttribute('aria-busy');
-    btn.disabled = false;
+    setBusy(btn, false);
   }
 }
 

@@ -3,6 +3,41 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.59.0（2026-12-19，前端交互收尾 + ICMPv6 + Windows 采集增强）
+
+**三端共享设计令牌（tokens.css）**：
+- 新增 `internal/web/dist/tokens.css`：中性色阶、语义色、钢蓝强调色、字体栈、圆角与动效曲线的唯一来源；
+  管理台 `/style.css`、公开状态页 `/status.css`、监控页 `/monitor.css` 都先加载它，各自只保留语义别名（`--bg` / `--app-bg` …），不再各自硬编码色值
+- 深色色板由 `html[data-theme="dark"], html.dark` 统一切换，`prefers-color-scheme` 兜底监控页首屏不闪白；`/tokens.css` 登记为公开资源（`-auth` 下同样可访问）
+- `tools/check-contrast.mjs` 改为解析 tokens.css 并沿 `var(--rc-*)` 别名解析；`tools/frontend-unit.mjs` 主题一致性护栏改为校验三端引用令牌、外壳加载 tokens.css 且不残留旧亮蓝
+
+**管理台交互收尾（二类遗留项）**：
+- 命令面板：`Ctrl / ⌘ + K` 或账号菜单 → 「命令面板」，支持页面跳转与操作（切换主题、刷新、打开公开页/监控页、最近消息记录、运行诊断、快捷键说明）；输入筛选、↑↓ 选择、Enter 执行、Esc 关闭
+- Toast 队列：最多同时 3 条，连续相同文案合并计时、悬停暂停、点击立即关闭；最近 40 条留在内存，可在命令面板 →「查看最近消息记录」回看（不写服务器）
+- 运行诊断：采集最近 20 条前端脚本错误 / 未处理 Promise 拒绝（3 秒内相同错误合并计数），弹窗展示服务端版本（`/api/auth/session` 新增 `serverVersion`）、视口、在线/实时通道/轮询失败状态与最近通知，一键复制诊断文本（不自动外发）
+- 表头吸顶：桌面端 `#view .table-wrap` 限高 `calc(100vh - 176px)` 内滚动、`thead th` 吸顶（首列冻结的表头同时吸顶吸左）；横向溢出时左右边缘渐隐随滚动位置切换（`.fade-l/.fade-r`）
+- 忙碌态统一：`setBusy(btn, on)` 集中管理 `.busy` / `disabled` / `aria-busy`，全站 70+ 处手写 `btn.disabled = true/false` 改走它（登录按钮自带 spinner、Passkey 注册「等待认证器…」文案提示按原样保留）
+
+**公开状态页窄屏折叠（二类遗留项）**：
+- ≤720px 默认展示前 6 张节点卡片，底部「显示更多节点（剩余 N 台）」每次追加 6 张；桌面端不折叠；组头台数按完整分组计数
+- 390px / 15 节点页高 6805 → 4244px（首屏 6 张），无横向溢出
+
+**ICMP IPv6（三类已知限制 1）**：
+- `internal/probe` 新增 ICMPv6 echo：`AF_INET6 + SOCK_DGRAM + IPPROTO_ICMPV6` 优先，失败回退 `SOCK_RAW`；`buildEcho6` / `echoReply6` 支持 dgram 直接消息、raw 的 40 字节 IPv6 头与逐跳/路由/分片/目的选项扩展头；校验和由内核按 RFC 3542 计算
+- `doICMP` 对双栈解析结果按顺序尝试 v4/v6 地址；单测覆盖 echo6 报文/解析/扩展头与 `::1` 回环（不支持的环境自动跳过）
+- Linux 生产机实测：`::1` 与公网 IPv6 均收到 echo reply
+
+**Windows Agent 采集增强（三类已知限制 7）**：
+- 网卡计数改用 `GetIfTable2`（`MIB_IF_ROW2`，sizeof 1352、表行偏移 8）的 64 位累计字节，消除 32 位计数器每 4GB 回绕；`GetIfTable` 保留为旧系统回退；NDIS 过滤驱动镜像仍按计数器对去重并取最短描述；字段偏移经本机 64 位计数对照核验
+- Swap 改用 `GetPerformanceInfo` 的 CommitTotal / CommitLimit（物理内存 + 页面文件提交上限）近似，不再恒为 0/0；不再使用会误报 100% 的 AvailPageFile
+- 磁盘 IO 通过 `IOCTL_DISK_PERFORMANCE` 读取物理磁盘累计读写字节（管理员/服务权限下生效；无权限时静默留空 0，不中断采集）
+- 新增 Windows 单测：结构体大小 860/1352、提交内存合理区间、聚合去重（>4GB 计数不截断）
+
+**测试与文档**：
+- `ui-check` 56 → 64 条（新增 8 条：tokens.css 生效、Toast 队列与消息记录、命令面板 + 运行诊断、前端错误采集、setBusy、桌面表头吸顶、边缘渐隐、公开页窄屏折叠），示例数据按情形命中 62–64 条全部通过
+- `frontend-unit` 30/30；`check-contrast` fail=0；`go test ./...` 全绿
+- README / docs/architecture.md / docs/release-checklist.md / docs/design-audit-2026-12-19.md / .impeccable.md 同步
+
 ### v1.58.0（2026-12-19，交互反馈收尾：校验接管 + 全局进度条 + 窄屏细节 + 监控页令牌对齐）
 
 **表单校验与弹窗**：

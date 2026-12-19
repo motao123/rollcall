@@ -31,6 +31,7 @@ const statusPageHTML = `<!DOCTYPE html>
 <title>服务状态</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5d8a'/><path d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <script src="/theme-boot.js"></script>
+<link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/status-boot.css">
 <link rel="stylesheet" href="/status.css">
 </head>

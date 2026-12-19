@@ -22,13 +22,16 @@ import (
 // 或 CAP_NET_RAW。这也是不给服务端加 capability 的原因：能用非特权路径
 // 解决的事，不要用提权解决。
 //
-// 限制：目前只做 IPv4。ICMPv6 的校验和计算由内核在 raw socket 上代劳的
-// 行为与 IPv4 不同，两条路径的差异没有实机验证过的东西不写进来 ——
-// 遇到 IPv6 目标会明确报错，而不是假装探测过。
+// 版本支持（v1.59.0）：IPv4 与 IPv6 均可探测。ICMPv6 走 AF_INET6 + IPPROTO_ICMPV6
+// （非特权 dgram 优先，raw 回退）；ICMPv6 校验和由 Linux 内核为 ICMPv6 socket
+// 自动计算（RFC 3542），用户态填 0 即可。非 Linux 平台仍明确报错。
 
 const (
 	icmpEchoRequest = 8
 	icmpEchoReply   = 0
+	// ICMPv6（RFC 4443）echo request/reply 类型号
+	icmpv6EchoRequest = 128
+	icmpv6EchoReply   = 129
 	// icmpPayload 是echo 载荷长度。只用来自证"这个回复是我发的"，
 	// 16 字节足够且不会让包超过常见 MTU。
 	icmpPayload = 16
@@ -36,8 +39,6 @@ const (
 	// 2 秒既能容忍一次重传，又不会让一轮探测长时间挂住。
 	icmpTimeout = 2 * time.Second
 )
-
-var errICMPv6 = errors.New("ICMP 探测目前只支持 IPv4 目标")
 
 // parseICMPTarget 解析 ICMP 目标：主机名或 IP 字面量，不带协议与端口。
 func parseICMPTarget(target string) (string, error) {
@@ -121,6 +122,64 @@ func buildEcho(id, seq uint16, payload []byte) []byte {
 	return pkt
 }
 
+// buildEcho6 构造 ICMPv6 echo request（type 128、code 0）。
+// 校验和字段填 0：Linux 对 ICMPv6 socket 会在发送时按 RFC 3542 自动计算并写入。
+func buildEcho6(seq uint16, payload []byte) []byte {
+	pkt := make([]byte, 8+len(payload))
+	pkt[0] = icmpv6EchoRequest
+	pkt[1] = 0
+	binary.BigEndian.PutUint16(pkt[4:6], 0)
+	binary.BigEndian.PutUint16(pkt[6:8], seq)
+	copy(pkt[8:], payload)
+	return pkt
+}
+
+// echoReply6 从收到的原始字节里找出 ICMPv6 消息体。
+//
+// 形态与 IPv4 对称：非特权 dgram socket 直接从 ICMPv6 头开始；
+// raw socket 前面带 40 字节 IPv6 头（可能还有逐跳/路由/分片/目的选项等扩展头）。
+// 用首字节高 4 位区分：6 = IPv6 头，否则按 ICMPv6 消息处理。
+func echoReply6(buf []byte, n int) (msg []byte, ok bool) {
+	if n < 8 {
+		return nil, false
+	}
+	buf = buf[:n]
+	if buf[0]>>4 == 6 {
+		if n < 40 {
+			return nil, false
+		}
+		next := buf[6]
+		off := 40
+		// 跳过常见 IPv6 扩展头（逐跳 0、路由 43、分片 44、目的选项 60）
+		for next != 58 { // 58 = IPPROTO_ICMPV6
+			if next != 0 && next != 43 && next != 44 && next != 60 {
+				return nil, false
+			}
+			if off+8 > n {
+				return nil, false
+			}
+			var hlen int
+			if next == 44 {
+				hlen = 8
+			} else {
+				hlen = (int(buf[off+1]) + 1) * 8
+			}
+			if hlen < 8 || off+hlen+8 > n {
+				return nil, false
+			}
+			next = buf[off]
+			off += hlen
+		}
+		buf = buf[off:]
+	} else if buf[0]>>4 == 4 {
+		return nil, false // IPv4 头：不属于 ICMPv6 路径
+	}
+	if len(buf) < 8 {
+		return nil, false
+	}
+	return buf, true
+}
+
 // echoReply 从收到的原始字节里找出 ICMP 消息体。
 //
 // 非特权 socket 收到的数据从 ICMP 头开始；raw socket 则带 IP 头。
@@ -156,15 +215,11 @@ func (r *Runner) doICMP(sv model.Service, res *model.ServiceResult) {
 		res.Detail = "blocked: " + trimErr(err)
 		return
 	}
-	// 依次试解析出来的地址：双栈目标里 v4 可能只是其中一条记录，
-	// 而本实现只做 v4，遇到 v6 先跳过而不是直接判失败。
+	// 依次试解析出来的地址：双栈目标（A + AAAA）按解析顺序逐个尝试，
+	// 任一地址收到 echo reply 即判成功。
 	var lastErr error
 	tried := 0
 	for _, ip := range ips {
-		if ip.To4() == nil {
-			lastErr = errICMPv6
-			continue
-		}
 		tried++
 		rtt, perr := pingOnce(ip, icmpTimeout)
 		if perr == nil {
@@ -181,7 +236,7 @@ func (r *Runner) doICMP(sv model.Service, res *model.ServiceResult) {
 		lastErr = perr
 	}
 	if tried == 0 && lastErr == nil {
-		lastErr = errors.New("没有可用的 IPv4 地址")
+		lastErr = errors.New("没有可用的 IP 地址")
 	}
 	if lastErr != nil {
 		res.Detail = trimErr(lastErr)

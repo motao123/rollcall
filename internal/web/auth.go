@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/motao123/rollcall/internal/auth"
+	"github.com/motao123/rollcall/internal/version"
 )
 
 const sessionCookieName = "rollcall_session"
@@ -39,6 +40,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 			"authenticated": true,
 			"user":          u.PublicInfo(),
 			"expiresAt":     sess.Expires.Unix(),
+			"serverVersion": version.Version,
 		})
 		return
 	}

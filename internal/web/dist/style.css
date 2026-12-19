@@ -5,30 +5,28 @@
    ============================================================ */
 
 :root {
-  --bg: #f5f6f8;
-  --panel: #ffffff;
-  --panel-2: #fafbfc;
-  --line: #e4e7ec;
-  --line-2: #d3d8e0;
-  --fg: #111827;
-  --fg-2: #4b5563;
-  /* 辅助文字（占位符/表头/图注）。原 #9aa3af 在 #f5f6f8 上仅 2.36:1，
-     低于 WCAG 小字 3:1 —— 浅色屏上提示文字确实偏虚。
-     #868f9c 保持同一色相，对比度 3.02（页面底）/3.27（卡片）。由
-     tools/check-contrast.mjs 守护，CI 会拦截回退。 */
-  --fg-3: #868f9c;
-  --accent: #2f5d8a;
-  --accent-2: #3d76ab;
-  --accent-soft: rgba(47, 93, 138, 0.09);
-  --ok: #15803d;
-  --ok-soft: rgba(21, 128, 61, 0.1);
-  --warn: #b45309;
-  --warn-soft: rgba(180, 83, 9, 0.1);
-  --crit: #b91c1c;
-  --crit-soft: rgba(185, 28, 28, 0.1);
+  /* 颜色 / 字体 / 圆角 / 动效曲线来自 /tokens.css（三端唯一令牌源，v1.59.0），
+     这里只保留管理台自己的语义别名与形状令牌。 */
+  --bg: var(--rc-bg);
+  --panel: var(--rc-panel);
+  --panel-2: var(--rc-panel-2);
+  --line: var(--rc-line);
+  --line-2: var(--rc-line-2);
+  --fg: var(--rc-fg);
+  --fg-2: var(--rc-fg-2);
+  --fg-3: var(--rc-fg-3);
+  --accent: var(--rc-accent);
+  --accent-2: var(--rc-accent-2);
+  --accent-soft: var(--rc-accent-soft);
+  --ok: var(--rc-ok);
+  --ok-soft: var(--rc-ok-soft);
+  --warn: var(--rc-warn);
+  --warn-soft: var(--rc-warn-soft);
+  --crit: var(--rc-crit);
+  --crit-soft: var(--rc-crit-soft);
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
   --shadow-lg: 0 8px 24px rgba(16, 24, 40, 0.08);
-  --r: 10px;
+  --r: var(--rc-radius);
   --sidebar-w: 232px;
 
   /* ---- 设计令牌（v1.57.0）----
@@ -50,39 +48,23 @@
   --fs-2xl: 16px;
   --fs-kpi: 23px;
   --r-xs: 5px;
-  --r-sm: 7px;
+  --r-sm: var(--rc-radius-sm);
   --r-md: 9px;
   --r-lg: 12px;
   --r-pill: 999px;
   --ctl-h: 32px;
   --ctl-h-sm: 28px;
   --ctl-h-xs: 26px;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-1: 120ms;
-  --dur-2: 180ms;
+  --ease-out: var(--rc-ease-out);
+  --dur-1: var(--rc-dur-1);
+  --dur-2: var(--rc-dur-2);
   --focus-ring: 0 0 0 3px var(--accent-soft);
   --shadow-pop: 0 10px 30px rgba(16, 24, 40, 0.14);
   --toast-err-bg: #b91c1c;
 }
 
 html[data-theme="dark"] {
-  --bg: #0d1117;
-  --panel: #141a22;
-  --panel-2: #1a212b;
-  --line: #232c38;
-  --line-2: #2f3a49;
-  --fg: #e6edf3;
-  --fg-2: #9ba7b4;
-  --fg-3: #6b7785;
-  --accent: #6ea8d8;
-  --accent-2: #8bbce5;
-  --accent-soft: rgba(110, 168, 216, 0.12);
-  --ok: #3fb950;
-  --ok-soft: rgba(63, 185, 80, 0.12);
-  --warn: #d29922;
-  --warn-soft: rgba(210, 153, 34, 0.12);
-  --crit: #f85149;
-  --crit-soft: rgba(248, 81, 73, 0.12);
+  /* 色板由 tokens.css 的 html[data-theme="dark"] 统一切换，这里只留管理台专属阴影 */
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.45);
   --shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.55);
@@ -109,10 +91,7 @@ body {
   overflow-x: clip;
   /* 与公开状态页保持同一套中文回退顺序：Linux 上没有雅黑/苹方，
    * 需要显式落到 Noto/思源黑体，避免中文使用替代字形。 */
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-               "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-               "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC",
-               sans-serif;
+  font-family: var(--rc-font-sans);
   font-size: 13.5px;
   line-height: 1.6;
   color: var(--fg);
@@ -122,7 +101,7 @@ body {
 }
 
 .mono {
-  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  font-family: var(--rc-font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
@@ -1332,28 +1311,45 @@ details.panel > form { padding: 16px; }
   border-bottom: 1px solid var(--line);
 }
 
-/* Toast */
-.toast {
+/* Toast 队列（v1.59.0）：#toast 是底部居中的容器，最多同时显示 3 条 .toast 子项。
+   层级 400 高于弹窗（300），全局进度条 500 位于最上层。 */
+.toast-stack {
   position: fixed;
   left: 50%;
   bottom: 28px;
-  z-index: 70;
-  transform: translate(-50%, 16px);
-  max-width: min(560px, calc(100vw - 32px));
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(560px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-2) ease;
+}
+.toast-stack.show { opacity: 1; }
+.toast {
+  max-width: 100%;
   padding: 10px 16px;
-  border-radius: 9px;
+  border-radius: var(--r-md);
   background: var(--fg);
   color: var(--panel);
   font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.5;
+  word-break: break-word;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+  pointer-events: auto;
+  cursor: pointer;
   opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s ease;
-  z-index: 200;
+  transform: translateY(10px) scale(0.98);
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
 }
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
-.toast.err { background: var(--crit); color: #fff; }
+.toast.show { opacity: 1; transform: none; }
+.toast.out { opacity: 0; transform: translateY(6px) scale(0.98); }
+.toast.err { background: var(--toast-err-bg); color: #fff; }
+.toast.info { background: var(--accent); color: #fff; }
 
 /* Modal */
 .modal-mask {
@@ -2400,24 +2396,7 @@ textarea[aria-invalid="true"] {
 .live.reconnecting { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); }
 .live.reconnecting .live-dot { background: var(--warn); animation: none; box-shadow: none; }
 
-/* ---------- Toast：位于弹窗之上，错误/信息分色 ---------- */
-
-.toast {
-  z-index: 400;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: min(560px, calc(100vw - 32px));
-  padding: 10px 16px;
-  border-radius: var(--r-md);
-  font-weight: 500;
-  word-break: break-word;
-  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
-}
-.toast.err { background: var(--toast-err-bg); color: #fff; }
-.toast.info { background: var(--accent); color: #fff; }
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
-
+/* ---------- Toast 细节见文件上方 .toast-stack 区块（v1.59.0） ---------- */
 /* ---------- 空状态：可带图标、标题、说明与操作 ---------- */
 
 .empty { padding: 44px 20px; line-height: 1.7; }
@@ -2618,3 +2597,167 @@ body.modal-open { overflow: hidden; }
 
 /* 窄屏节点卡片分块加载 */
 .node-cards-more { text-align: center; padding: 2px 0 4px; }
+
+
+/* ============================================================
+   v1.59.0 组件补充：表头吸顶 / 边缘渐隐 / 命令面板 / 消息记录 / 诊断
+   ============================================================ */
+
+/* ---------- 表格：桌面端限定高度内滚动 + 表头吸顶（v1.59.0） ----------
+   .table-wrap 为了横向滚动设置了 overflow-x:auto，按规范 overflow-y 也会计算为 auto，
+   因此 thead 的 sticky 只在滚动容器内部生效。桌面端给容器一个视口上限，
+   行数多的长表在容器内纵向滚动、表头始终可见；≤720px 保持整页滚动（窄屏手感更自然）。 */
+@media (min-width: 721px) {
+  #view .table-wrap {
+    max-height: calc(100vh - 176px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #view .table-wrap thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--panel-2);
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
+  /* 首列冻结表格（台账 / 维护窗口）的左上角表头同时吸顶与吸左 */
+  #view .assets-table thead th:first-child,
+  #view .maint-table thead th:first-child { z-index: 5; }
+}
+
+/* 横向滚动边缘渐隐：由 app-tables.js 在真的溢出时切换 fade-l / fade-r */
+#view .table-wrap.fade-r {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+#view .table-wrap.fade-l {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent);
+}
+#view .table-wrap.fade-l.fade-r {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+
+/* ---------- 命令面板（Ctrl / Cmd + K） ---------- */
+.cmd-modal {
+  max-width: 540px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cmd-modal .modal-title {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.cmd-head > svg { flex: none; color: var(--fg-3); }
+.cmd-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13.5px;
+  padding: 4px 0;
+}
+.cmd-input::placeholder { color: var(--fg-3); }
+.cmd-list {
+  max-height: min(52vh, 380px);
+  overflow-y: auto;
+  padding: 6px;
+  overscroll-behavior: contain;
+}
+.cmd-group {
+  padding: 8px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--fg-3);
+}
+.cmd-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-item:hover, .cmd-item.active { background: var(--accent-soft); }
+.cmd-item .cmd-label { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd-item .cmd-hint { color: var(--fg-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd-item .cmd-key { margin-left: auto; flex: none; }
+.cmd-empty { padding: 26px 12px; text-align: center; color: var(--fg-3); font-size: 12px; }
+.cmd-foot {
+  display: flex;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--fg-3);
+  font-size: 11px;
+}
+
+/* ---------- 消息记录 / 运行诊断 ---------- */
+.toast-log {
+  list-style: none;
+  margin: 10px 0 14px;
+  padding: 0;
+  max-height: min(48vh, 320px);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+}
+.toast-log-item {
+  display: grid;
+  grid-template-columns: 62px 44px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.toast-log-item:last-child { border-bottom: 0; }
+.toast-log-time { color: var(--fg-3); font-size: 11px; }
+.toast-log-kind { font-size: 11px; font-weight: 600; color: var(--fg-2); }
+.toast-log-item.err .toast-log-kind { color: var(--crit); }
+.toast-log-item.info .toast-log-kind { color: var(--accent); }
+.toast-log-msg { min-width: 0; word-break: break-word; }
+.toast-log .empty { grid-column: 1 / -1; margin: 0; }
+.diag-pre {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  max-height: min(46vh, 300px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  color: var(--fg-2);
+  font-family: var(--rc-font-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}

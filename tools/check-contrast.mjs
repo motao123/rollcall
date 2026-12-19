@@ -49,14 +49,34 @@ export const contrast = (a, b) => {
 
 /* ---------------- 变量抽取 ---------------- */
 
-/** 从一段 CSS 文本里抽出 --name: #hex 形式的变量 */
-function varsIn(blockText) {
+/** 从一段 CSS 文本里抽出 --name 的原始定义（十六进制色值或 var(--rc-*) 引用）。
+ *  v1.59.0 起色板集中在 tokens.css，style.css 只保留 --bg: var(--rc-bg) 这类别名，
+ *  因此这里区分「原始定义」与下面的「按主题解析」。 */
+function rawVars(blockText) {
   const out = {};
-  const re = /--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\s*;/g;
+  const re = /--([a-z0-9-]+)\s*:\s*([^;]+);/g;
   let m;
-  while ((m = re.exec(blockText))) {
-    const rgb = parseHex(m[2]);
-    if (rgb) out[m[1]] = { hex: m[2], rgb };
+  while ((m = re.exec(blockText))) out[m[1]] = m[2].trim();
+  return out;
+}
+
+/** 解析某个主题下的语义变量：别名 var(--x) 顺着令牌表追到十六进制色值。
+ *  tokenMap 是该主题的 --rc-* 色板（浅色或深色），aliases 是样式表 :root 里的别名。 */
+function resolveTheme(tokenMap, aliases) {
+  const out = {};
+  const lookup = (name, depth = 0) => {
+    if (depth > 8) return null;
+    const raw = aliases[name] != null ? aliases[name] : tokenMap[name];
+    if (raw == null) return null;
+    const ref = /^var\(--([a-z0-9-]+)\)$/.exec(raw);
+    if (ref) return lookup(ref[1], depth + 1);
+    const hexMatch = /^#[0-9a-fA-F]{3,8}$/.exec(raw);
+    if (hexMatch) return { hex: raw, rgb: parseHex(raw) };
+    return null;
+  };
+  for (const name of Object.keys(aliases)) {
+    const v = lookup(name);
+    if (v && v.rgb) out[name] = v;
   }
   return out;
 }
@@ -103,9 +123,21 @@ const WARN_RULES = [
 
 function run(cssPath) {
   const css = fs.readFileSync(cssPath, 'utf8');
+  const tokensPath = path.join(path.dirname(cssPath), 'tokens.css');
+  if (!fs.existsSync(tokensPath)) {
+    console.error(`找不到共享令牌文件：${tokensPath}（三者样式均依赖 tokens.css）`);
+    return 1;
+  }
+  const tokensCss = fs.readFileSync(tokensPath, 'utf8');
+  const tokensLight = rawVars(ruleBody(tokensCss, ':root'));
+  const tokensDark = rawVars(ruleBody(tokensCss, 'html[data-theme="dark"]'));
+  const aliasesLight = rawVars(ruleBody(css, ':root'));
+  const aliasesDark = rawVars(ruleBody(css, 'html[data-theme="dark"]'));
+  // 深色主题沿用 :root 的别名，只把令牌表换成深色一套
+  const aliases = { ...aliasesLight, ...aliasesDark };
   const themes = [
-    { name: 'light', vars: varsIn(ruleBody(css, ':root')) },
-    { name: 'dark', vars: varsIn(ruleBody(css, 'html[data-theme="dark"]')) },
+    { name: 'light', vars: resolveTheme(tokensLight, aliases) },
+    { name: 'dark', vars: resolveTheme(tokensDark, aliases) },
   ];
 
   let fails = 0;

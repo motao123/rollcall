@@ -535,9 +535,11 @@ async function initSession() {
     const d = await r.json();
     state.authenticated = !!d.authenticated;
     state.user = d.user || null;
+    state.serverVersion = d.serverVersion || '';
   } catch (e) {
     state.authenticated = false;
     state.user = null;
+    state.serverVersion = '';
   }
   state.authRequired = !state.authenticated;
   updateUserMenu();
@@ -606,6 +608,8 @@ async function boot() {
   if (topLogout) topLogout.onclick = doLogout;
   const shortcutsBtn = $('#userShortcutsBtn');
   if (shortcutsBtn) shortcutsBtn.onclick = () => { closeUserPop(); openShortcutsHelp(); };
+  const cmdMenuBtn = $('#userCommandBtn');
+  if (cmdMenuBtn) cmdMenuBtn.onclick = () => { closeUserPop(); openCommandPalette(); };
 
   let st;
   const searchInput = $('#searchInput');
@@ -668,6 +672,19 @@ async function boot() {
   });
 
   document.addEventListener('keydown', (e) => {
+    // Ctrl / Cmd + K：命令面板（页面跳转 / 常用操作）。已打开时再按一次关闭；
+    // 其它弹窗打开期间不叠加，避免焦点被抢。
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      const openCmd = document.querySelector('.cmd-modal');
+      if (openCmd) {
+        const mask = openCmd.closest('.modal-mask');
+        if (mask && typeof mask.onclick === 'function') mask.click();
+      } else if (!dialogStack.length) {
+        openCommandPalette();
+      }
+      return;
+    }
     // 弹窗打开时优先服务弹窗：Esc 关闭最上层、Tab 圈定在弹窗内；
     // 其余快捷键与全局导航一律不触发（否则在弹窗按钮上按 g 会跳回概览）。
     if (dialogStack.length) {
@@ -941,6 +958,7 @@ new MutationObserver(() => {
 // openShortcutsHelp 键盘快捷键说明（按 ? 或账号菜单打开）。
 function openShortcutsHelp() {
   const rows = [
+    ['Ctrl / ⌘ + K', '打开命令面板（页面跳转与常用操作）'],
     ['/', '聚焦顶栏搜索框（当前页面支持检索时）'],
     ['T', '切换浅色 / 深色主题'],
     ['R', '立即刷新当前页面数据'],
@@ -950,9 +968,165 @@ function openShortcutsHelp() {
     ['Tab', '在弹窗内循环移动焦点'],
   ];
   return openDialog('键盘快捷键', `
-    <p class="modal-sub">输入框获得焦点时不会触发单键快捷键；带 Ctrl / Cmd / Alt 的浏览器组合键不受影响。</p>
+    <p class="modal-sub">输入框获得焦点时不会触发单键快捷键；Ctrl / Cmd / Alt 组合键中只有命令面板（Ctrl/⌘ + K）会被接管，其余交给浏览器。</p>
     <dl class="shortcut-list">${rows.map(([k, v]) => `<dt><span class="kbd">${esc(k)}</span></dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <div class="form-actions"><button class="btn primary" type="button" data-close>知道了</button></div>`);
+}
+
+// buildDiagnosticsText 汇总运行诊断信息：只在当前页面生成，不自动上报任何服务器。
+function buildDiagnosticsText() {
+  const errs = (typeof clientErrorLog !== 'undefined' ? clientErrorLog : []);
+  const recentErrs = errs.slice(-10).map((e) => {
+    const t = typeof toastClock === 'function' ? toastClock(e.ts) : '';
+    const kind = e.kind === 'rejection' ? 'Promise 拒绝' : '脚本错误';
+    return `- [${t}] ${kind}: ${e.message}` +
+      (e.source ? ` @ ${e.source}:${e.line || 0}` : '') + (e.count > 1 ? ` ×${e.count}` : '');
+  });
+  const recentToasts = (typeof toastLog !== 'undefined' ? toastLog : []).slice(-8).map((t) => {
+    const time = typeof toastClock === 'function' ? toastClock(t.ts) : '';
+    const kind = t.kind === 'err' ? '错误' : t.kind === 'info' ? '提示' : '完成';
+    return `- [${time}] ${kind}: ${t.msg}`;
+  });
+  return [
+    'Rollcall 前端诊断信息',
+    `生成时间: ${new Date().toISOString()}`,
+    `服务端版本: ${state.serverVersion || '未知'}`,
+    `页面: ${location.pathname}${location.hash}`,
+    `视口: ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio || 1}x`,
+    `浏览器: ${navigator.userAgent}`,
+    `在线: ${navigator.onLine ? '是' : '否'} · 实时通道: ${state.streamAlive ? '已连接' : '未连接'} · 连续轮询失败: ${state.liveFails || 0}`,
+    `渲染状态: ${state.rendering ? '渲染中' : '空闲'} · 弹窗数: ${document.querySelectorAll('.modal-mask').length}`,
+    '',
+    `最近前端错误（${recentErrs.length}）：`,
+    ...(recentErrs.length ? recentErrs : ['- 无']),
+    '',
+    `最近操作通知（${recentToasts.length}）：`,
+    ...(recentToasts.length ? recentToasts : ['- 无']),
+  ].join('\n');
+}
+
+// openDiagnosticsDialog 运行诊断弹窗：版本/连接状态/最近前端错误，一键复制。
+function openDiagnosticsDialog() {
+  const text = buildDiagnosticsText();
+  const d = openDialog('运行诊断', `
+    <p class="modal-sub">汇总服务端版本、连接状态与最近的前端错误，便于排查问题或反馈缺陷；
+      诊断内容只在本页生成，不会自动上传。</p>
+    <pre class="diag-pre" id="diagText" tabindex="0">${esc(text)}</pre>
+    <div class="form-actions">
+      <button class="btn" type="button" data-close>关闭</button>
+      <button class="btn primary" type="button" id="diagCopy">复制诊断信息</button>
+    </div>`);
+  const btn = d.querySelector('#diagCopy');
+  if (btn) btn.onclick = () => withBusy(btn, async () => {
+    const okCopy = await copyText(text);
+    toast(okCopy ? '诊断信息已复制到剪贴板' : '复制失败，请手动选中文本复制', okCopy ? 'ok' : 'err');
+  });
+}
+
+// openCommandPalette 命令面板（Ctrl / Cmd + K）：页面跳转 + 常用操作，支持筛选与键盘选择。
+function openCommandPalette() {
+  if (document.querySelector('.cmd-modal')) return;
+  const entries = Object.keys(ROUTES).map((k) => {
+    const r = ROUTES[k];
+    return {
+      group: '页面',
+      label: '前往' + r.title,
+      hint: r.sub || '',
+      key: '',
+      run: () => {
+        const h = '#/' + k;
+        if (location.hash === h) render();
+        else location.hash = h;
+      },
+    };
+  });
+  entries.push(
+    { group: '操作', label: '切换深浅色主题', hint: '当前为' + (document.documentElement.dataset.theme === 'dark' ? '深色' : '浅色') + '主题', key: 'T',
+      run: () => { const b = $('#themeBtn'); if (b) b.click(); } },
+    { group: '操作', label: '刷新当前页面数据', hint: '重新拉取当前页接口', key: 'R',
+      run: () => { const b = $('#refreshBtn'); if (b) b.click(); } },
+    { group: '操作', label: '打开公开状态页', hint: '/status · 新标签页', key: '↗',
+      run: () => { window.open('/status', '_blank', 'noopener'); } },
+    { group: '操作', label: '打开监控面板', hint: '/monitor 大屏 · 新标签页', key: '↗',
+      run: () => { window.open('/monitor', '_blank', 'noopener'); } },
+    { group: '操作', label: '查看最近消息记录', hint: '本页最近 40 条操作反馈', key: '',
+      run: () => { openToastHistory(); } },
+    { group: '操作', label: '运行诊断', hint: '版本、连接状态与最近前端错误', key: '',
+      run: () => { openDiagnosticsDialog(); } },
+    { group: '操作', label: '键盘快捷键', hint: '查看全部单键快捷键', key: '?',
+      run: () => { openShortcutsHelp(); } },
+  );
+  let filtered = entries.slice();
+  let sel = 0;
+  const d = openDialog('命令面板', `
+    <div class="cmd-head">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input class="cmd-input" id="cmdInput" type="text" placeholder="搜索页面或操作…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="cmdList" aria-autocomplete="list" aria-label="搜索页面或操作">
+      <span class="kbd">Esc</span>
+    </div>
+    <div class="cmd-list" id="cmdList" role="listbox" aria-label="可用命令"></div>
+    <div class="cmd-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>`);
+  const modal = d.querySelector('.modal');
+  if (modal) modal.classList.add('cmd-modal');
+  const input = d.querySelector('#cmdInput');
+  const list = d.querySelector('#cmdList');
+  const paint = () => {
+    if (!filtered.length) {
+      list.innerHTML = '<div class="cmd-empty">没有匹配的页面或操作</div>';
+      return;
+    }
+    let html = '';
+    let lastGroup = '';
+    filtered.forEach((it, i) => {
+      if (it.group !== lastGroup) {
+        html += `<div class="cmd-group">${esc(it.group)}</div>`;
+        lastGroup = it.group;
+      }
+      html += `<button class="cmd-item${i === sel ? ' active' : ''}" type="button" role="option" aria-selected="${i === sel}" data-cmd-idx="${i}">
+        <span class="cmd-label">${esc(it.label)}</span>
+        <span class="cmd-hint">${esc(it.hint)}</span>
+        ${it.key ? `<span class="kbd cmd-key">${esc(it.key)}</span>` : ''}
+      </button>`;
+    });
+    list.innerHTML = html;
+  };
+  const setSel = (n) => {
+    if (!filtered.length) return;
+    sel = (n + filtered.length) % filtered.length;
+    paint();
+    const active = list.querySelector('.cmd-item.active');
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
+  };
+  const runAt = (i) => {
+    const it = filtered[i];
+    if (!it) return;
+    d.close();
+    try { it.run(); } catch (e) { toast('操作失败：' + e.message, 'err'); }
+  };
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    filtered = entries.filter((it) => (it.label + ' ' + it.hint).toLowerCase().includes(q));
+    sel = 0;
+    paint();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSel(sel + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(sel - 1); }
+    else if (e.key === 'Enter') { e.preventDefault(); runAt(sel); }
+  });
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-cmd-idx]');
+    if (!b) return;
+    runAt(Number(b.dataset.cmdIdx));
+  });
+  list.addEventListener('mousemove', (e) => {
+    const b = e.target.closest && e.target.closest('[data-cmd-idx]');
+    if (!b) return;
+    const i = Number(b.dataset.cmdIdx);
+    if (i !== sel) { sel = i; paint(); }
+  });
+  paint();
+  input.focus();
 }
 
 // showNezhaImport 从 Nezha 一键迁移：服务端拉取清单并批量建档，
@@ -985,7 +1159,7 @@ function showNezhaImport() {
   d.querySelector('#nezhaImportForm').onsubmit = async (e) => {
     e.preventDefault();
     const btn = d.querySelector('#nezhaGo');
-    btn.disabled = true;
+    setBusy(btn, true);
     btn.textContent = '拉取中…';
     try {
       const r = await adminApi('/api/admin/nodes/import/nezha', {
@@ -997,7 +1171,7 @@ function showNezhaImport() {
       showImportResult(r);
       viewNodes();
     } catch (err) {
-      btn.disabled = false;
+      setBusy(btn, false);
       btn.textContent = '拉取并导入';
       toast('导入失败：' + err.message, 'err');
     }
@@ -1080,7 +1254,7 @@ function showPasskeyRegisterDialog() {
       toast(`Passkey 已注册（共 ${fin.passkeys} 把）`);
       viewSettings();
     } catch (ex) {
-      btn.disabled = false;
+      setBusy(btn, false);
       btn.textContent = '开始注册';
       if (ex && /NotAllowedError/.test(ex.message || String(ex))) {
         toast('认证器操作被取消或超时', 'err');
@@ -1147,7 +1321,7 @@ function showAgentWizard() {
     e.preventDefault();
     const d = formData(e.target);
     const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/nodes', { method: 'POST', body: JSON.stringify({
         name: d.name, provider: d.provider, region: d.region, group: d.group,
@@ -1158,7 +1332,7 @@ function showAgentWizard() {
       // 刷新当前视图，让新节点立刻出现在列表
       if (typeof render === 'function') render();
     } catch (err) {
-      btn.disabled = false;
+      setBusy(btn, false);
       toast('创建失败：' + err.message, 'err');
     }
   };

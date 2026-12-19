@@ -1084,7 +1084,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
           { danger: true, okText: '仍然开启' });
         if (!ok) return;
       }
-      repSigBtn.disabled = true;
+      setBusy(repSigBtn, true);
       try {
         await adminApi('/api/admin/report-security', {
           method: 'PUT', body: JSON.stringify({ requireSignature: on }),
@@ -1094,7 +1094,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
       } catch (e) {
         toast('保存失败：' + e.message, 'err');
       } finally {
-        repSigBtn.disabled = false;
+        setBusy(repSigBtn, false);
       }
     };
   }
@@ -1104,7 +1104,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     const name = $('#tokenName').value.trim();
     if (!name) { toast('请填写令牌名称', 'err'); return; }
     const btn = $('#createTokenBtn');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/tokens', {
         method: 'POST',
@@ -1120,7 +1120,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     } catch (e) {
       toast('创建失败：' + e.message, 'err');
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
   $$('[data-del-token]').forEach((b) => {
@@ -1140,7 +1140,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     const pwd = $('#view [name="backupPwd"]').value;
     if (pwd.length < 8) { toast('备份密码至少 8 个字符', 'err'); return; }
     const btn = $('#backupBtn');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/backup', { method: 'POST', body: JSON.stringify({ password: pwd }) });
       // 保存 base64 文本而不是原始字节：导入端按文本读取后原样回传，
@@ -1157,7 +1157,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     } catch (e) {
       toast('导出失败：' + e.message, 'err');
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
   $('#restoreBtn').onclick = async () => {
@@ -1171,7 +1171,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
       '导入会覆盖备份中的节点、探测、规则与设置（本机独有的设置项保留），且无法撤销。继续？',
       { danger: true, okText: '继续导入' }))) return;
     const btn = $('#restoreBtn');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const data = (await file.text()).trim();
       const r = await adminApi('/api/admin/restore', {
@@ -1183,7 +1183,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     } catch (e) {
       toast('导入失败：' + e.message, 'err');
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
 
@@ -1191,7 +1191,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
   const autoBkRun = $('#autoBackupRun');
   if (autoBkRun) {
     autoBkRun.onclick = async () => {
-      autoBkRun.disabled = true;
+      setBusy(autoBkRun, true);
       try {
         const r = await adminApi('/api/admin/backup/auto/run', { method: 'POST' });
         const res = (r && r.result) || {};
@@ -1199,7 +1199,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
         viewSettings();
       } catch (e) {
         toast('自动备份失败：' + e.message, 'err');
-        autoBkRun.disabled = false;
+        setBusy(autoBkRun, false);
       }
     };
   }
@@ -1238,28 +1238,28 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     rbForm.onsubmit = async (e) => {
       e.preventDefault();
       const btn = rbForm.querySelector('button[type=submit]');
-      if (btn) btn.disabled = true;
+      if (btn) setBusy(btn, true);
       try {
         await adminApi('/api/admin/backup/remote', { method: 'PUT', body: JSON.stringify(readCfg()) });
         toast('异地备份配置已保存');
         viewSettings();
       } catch (err) {
         toast('保存失败：' + err.message, 'err');
-        if (btn) btn.disabled = false;
+        if (btn) setBusy(btn, false);
       }
     };
     const rbTestBtn = $('#rbTestBtn');
     if (rbTestBtn) rbTestBtn.onclick = async () => {
       const cfg = readCfg();
       if (!cfg.kind) { toast('请先选择异地备份类型（WebDAV 或 S3 兼容）', 'err'); return; }
-      rbTestBtn.disabled = true;
+      setBusy(rbTestBtn, true);
       try {
         await adminApi('/api/admin/backup/remote/test', { method: 'POST', body: JSON.stringify(cfg) });
         toast('连接测试通过：远端可写');
       } catch (err) {
         toast('连接测试失败：' + err.message, 'err');
       }
-      rbTestBtn.disabled = false;
+      setBusy(rbTestBtn, false);
     };
     const rbClearBtn = $('#rbClearBtn');
     if (rbClearBtn) rbClearBtn.onclick = async () => {
@@ -1272,14 +1272,14 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     };
     const rbRunBtn = $('#rbRunBtn');
     if (rbRunBtn) rbRunBtn.onclick = async () => {
-      rbRunBtn.disabled = true;
+      setBusy(rbRunBtn, true);
       try {
         await adminApi('/api/admin/backup/remote/run', { method: 'POST' });
         toast('已上传最近一份自动备份到远端');
         viewSettings();
       } catch (err) {
         toast('上传失败：' + err.message, 'err');
-        rbRunBtn.disabled = false;
+        setBusy(rbRunBtn, false);
       }
     };
     const rbListBtn = $('#rbListBtn');
@@ -1342,14 +1342,14 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
   if (qJobsAllBtn) qJobsAllBtn.onclick = () => openNotifyJobsDialog();
   $$('[data-retry-job]').forEach((b) => {
     b.onclick = async () => {
-      b.disabled = true;
+      setBusy(b, true);
       try {
         await adminApi('/api/admin/notify/jobs/' + encodeURIComponent(b.dataset.retryJob) + '/retry', { method: 'POST' });
         toast('已重新入队');
         viewSettings();
       } catch (e) {
         toast('重试失败：' + e.message, 'err');
-        b.disabled = false;
+        setBusy(b, false);
       }
     };
   });
@@ -1367,7 +1367,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
         const rng = $('#expArchiveRange') ? $('#expArchiveRange').value : '24h';
         url += '?range=' + rng;
       }
-      b.disabled = true;
+      setBusy(b, true);
       try {
         const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/csv' } });
         if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1385,7 +1385,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
       } catch (e) {
         toast('导出失败：' + e.message, 'err');
       } finally {
-        b.disabled = false;
+        setBusy(b, false);
       }
     };
   });
@@ -1431,7 +1431,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     e.preventDefault();
     const input = e.target.querySelector('input[name=link]');
     const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/settings/panel-link', {
         method: 'POST',
@@ -1444,7 +1444,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
       // 后端会把「不支持子路径」「缺少 scheme」等原因原样返回，直接显示比笼统报错有用
       toast('保存失败：' + err.message, 'err');
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
 
@@ -1460,14 +1460,14 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
         country: (c[3] || '').toUpperCase(), group: c[4] || '' };
     });
     const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/nodes/import', { method: 'POST', body: JSON.stringify({ nodes }) });
       showImportResult(r);
     } catch (err) {
       toast('导入失败：' + err.message, 'err');
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   };
 
@@ -1522,7 +1522,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     b.onclick = async () => {
       const svc = services.find((x) => x.id === b.dataset.svcSettingToggle);
       if (!svc) return;
-      b.disabled = true;
+      setBusy(b, true);
       try {
         await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), {
           method: 'PUT',
@@ -1535,7 +1535,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
         viewSettings();
       } catch (e) {
         toast('操作失败：' + e.message, 'err');
-        b.disabled = false;
+        setBusy(b, false);
       }
     };
   });
@@ -1587,7 +1587,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
       };
       card.querySelector('[data-act=test]').onclick = async (ev) => {
         const btn = ev.target;
-        btn.disabled = true; btn.textContent = '发送中…';
+        setBusy(btn, true); btn.textContent = '发送中…';
         try {
           collectChannels();
           await apiSaveSettings(true); // 先保存再测，确保后端用的是最新配置
@@ -1602,7 +1602,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
         } catch (e) {
           toast('测试失败：' + e.message, 'err');
         } finally {
-          btn.disabled = false; btn.textContent = '测试';
+          setBusy(btn, false); btn.textContent = '测试';
         }
       };
     });
@@ -1693,7 +1693,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
 
   $('#testAll').onclick = async () => {
     const btn = $('#testAll');
-    btn.disabled = true; btn.textContent = '发送中…';
+    setBusy(btn, true); btn.textContent = '发送中…';
     try {
       await apiSaveSettings(true);
       const r = await adminApi('/api/admin/test-notify', { method: 'POST', body: '{}' });
@@ -1705,7 +1705,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     } catch (e) {
       toast('测试失败：' + e.message, 'err');
     } finally {
-      btn.disabled = false; btn.textContent = '测试全部';
+      setBusy(btn, false); btn.textContent = '测试全部';
     }
   };
 }
@@ -1927,14 +1927,14 @@ systemctl enable --now rollcall-agent`;
     if (!(await modalConfirm('轮换节点令牌',
       '确认轮换该节点的令牌？旧令牌会立即失效，现有 Agent 将停止上报，直到更新配置。',
       { danger: true, okText: '轮换' }))) return;
-    ev.target.disabled = true;
+    setBusy(ev.target, true);
     try {
       const updated = await adminApi('/api/admin/nodes/' + encodeURIComponent(node.id) + '/rotate-token', { method: 'POST' });
       close();
       showAgentConfig(updated);
       toast('令牌已轮换，请更新节点配置');
     } catch (err) {
-      ev.target.disabled = false;
+      setBusy(ev.target, false);
       toast('轮换失败：' + err.message, 'err');
     }
   };
@@ -1969,7 +1969,7 @@ function openRemoteRestoreDialog() {
       if (!ck || !ck.checked) { toast('请先勾选确认', 'err'); return; }
       const f = formData(e.target);
       const btn = e.target.querySelector('button[type=submit]');
-      btn.disabled = true;
+      setBusy(btn, true);
       try {
         const r = await adminApi('/api/admin/backup/remote/restore', {
           method: 'POST',
@@ -1980,7 +1980,7 @@ function openRemoteRestoreDialog() {
         viewSettings();
       } catch (err) {
         toast('恢复失败：' + err.message, 'err');
-        btn.disabled = false;
+        setBusy(btn, false);
       }
     };
   })();
@@ -2056,14 +2056,14 @@ function bindHeartbeatUI() {
       if (!Number.isInteger(payload.intervalSec) || payload.intervalSec < 1) { toast('间隔必须是正整数秒', 'err'); return; }
       if (!Number.isInteger(payload.graceSec) || payload.graceSec < 0) { toast('宽限必须是非负整数秒', 'err'); return; }
       const btn = e.target.querySelector('button[type=submit]');
-      btn.disabled = true;
+      setBusy(btn, true);
       try {
         if (isEdit) await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify(payload) });
         else await adminApi('/api/admin/heartbeats', { method: 'POST', body: JSON.stringify(payload) });
         dlg.close();
         toast(isEdit ? '心跳项已更新' : '心跳项已创建');
         load();
-      } catch (err) { toast((isEdit ? '更新' : '创建') + '失败：' + err.message, 'err'); btn.disabled = false; }
+      } catch (err) { toast((isEdit ? '更新' : '创建') + '失败：' + err.message, 'err'); setBusy(btn, false); }
     };
   };
   const addBtn = $('#hbAddBtn');
@@ -2084,12 +2084,12 @@ function bindHeartbeatUI() {
     if (el.dataset.hbToggle) {
       const it = items.find((x) => x.id === el.dataset.hbToggle);
       if (!it) return;
-      el.disabled = true;
+      setBusy(el, true);
       try {
         await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify({ enabled: !it.enabled }) });
         toast(it.enabled ? '已停用' : '已启用');
         load();
-      } catch (err) { toast('操作失败：' + err.message, 'err'); el.disabled = false; }
+      } catch (err) { toast('操作失败：' + err.message, 'err'); setBusy(el, false); }
       return;
     }
     if (el.dataset.hbDel) {
@@ -2161,7 +2161,7 @@ function bindVantageUI() {
       e.preventDefault();
       const f = formData(e.target);
       const btn = e.target.querySelector('button[type=submit]');
-      btn.disabled = true;
+      setBusy(btn, true);
       try {
         const wk = await adminApi('/api/admin/vantages', { method: 'POST', body: JSON.stringify({ name: String(f.name || '').trim(), region: String(f.region || '').trim() }) });
         dlg.close();
@@ -2180,7 +2180,7 @@ function bindVantageUI() {
           catch (_) { toast('复制失败，请手动选择复制', 'err'); }
         };
         load();
-      } catch (err) { toast('创建失败：' + err.message, 'err'); btn.disabled = false; }
+      } catch (err) { toast('创建失败：' + err.message, 'err'); setBusy(btn, false); }
     };
   };
   const addBtn = $('#vgAddBtn');
@@ -2199,12 +2199,12 @@ function bindVantageUI() {
     if (el.dataset.vgToggle) {
       const wk = workers.find((x) => x.id === el.dataset.vgToggle);
       if (!wk) return;
-      el.disabled = true;
+      setBusy(el, true);
       try {
         await adminApi('/api/admin/vantages/' + encodeURIComponent(wk.id), { method: 'PUT', body: JSON.stringify({ enabled: !wk.enabled }) });
         toast(wk.enabled ? '已停用' : '已启用');
         load();
-      } catch (err) { toast('操作失败：' + err.message, 'err'); el.disabled = false; }
+      } catch (err) { toast('操作失败：' + err.message, 'err'); setBusy(el, false); }
       return;
     }
     if (el.dataset.vgDel) {

@@ -246,6 +246,12 @@ try {
   // 公开页不需要登录态，但同一会话的 cookie 无碍
   await sess.ok('公开页已渲染', pub.mounted, `进度条 ${pub.bars} 个`);
   await sess.ok('公开页无横向溢出', pub.docW <= pub.vw + 2, `docW=${pub.docW} vw=${pub.vw}`);
+  // 三端共享设计令牌（v1.59.0）：tokens.css 可访问，公开页实测用到同一底色。
+  const tok = await sess.eval(`fetch('/tokens.css').then((r) => r.ok ? r.text() : '').then((t) => JSON.stringify({
+    hasAccent: t.includes('--rc-accent: #2f5d8a'), hasFont: t.includes('--rc-font-sans'),
+    bodyBg: getComputedStyle(document.body).backgroundColor,
+  }))`);
+  await sess.ok('三端共享令牌 tokens.css 生效且公开页底色一致', tok.hasAccent && tok.hasFont && tok.bodyBg === 'rgb(245, 246, 248)', JSON.stringify(tok));
 
   /* ---------- 5. /monitor 控制台式视图（v1.41.0） ---------- */
   // 直接针对 v1.41.1 修过的缺陷：详情页曾被自动刷新反复重建，
@@ -632,7 +638,77 @@ try {
     kbd.afterCtrl.refreshClicks === 0 && kbd.afterCtrl.themeSame, JSON.stringify(kbd));
   await sess.ok('错误 Toast 层级高于弹窗且出现在视口内', kbd.tz > kbd.mz && kbd.visible && kbd.reqBar, `toast z=${kbd.tz} modal z=${kbd.mz} visible=${kbd.visible} reqBar=${kbd.reqBar}`);
 
-  /* ---------- 10. 窄屏细节：横向滚动提示 / 卡片分块加载（v1.58.0） ---------- */
+  /* ---------- 9.1 Toast 队列 / 命令面板 / 运行诊断 / 忙碌态（v1.59.0） ---------- */
+  const toastQ = await sess.eval(`(async () => {
+    const stack = document.querySelector('#toast');
+    toast('ui-check 队列一');
+    toast('ui-check 队列二', 'info');
+    toast('ui-check 队列三', 'err');
+    toast('ui-check 队列四');
+    await new Promise((r) => setTimeout(r, 280));
+    const items = [...stack.querySelectorAll('.toast:not(.out)')].map((x) => x.textContent);
+    openToastHistory();
+    await new Promise((r) => setTimeout(r, 150));
+    const hist = document.querySelector('.modal-mask .modal');
+    const rows = hist ? hist.querySelectorAll('.toast-log-item').length : 0;
+    const hasNewest = hist ? hist.textContent.includes('ui-check 队列四') : false;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    return JSON.stringify({ count: items.length, newest: items.includes('ui-check 队列四'), oldestGone: !items.includes('ui-check 队列一'), rows, hasNewest });
+  })()`);
+  await sess.ok('Toast 队列最多同时 3 条并可在消息记录中回看', toastQ.count === 3 && toastQ.newest && toastQ.oldestGone && toastQ.rows >= 4 && toastQ.hasNewest, JSON.stringify(toastQ));
+
+  const cmd = await sess.eval(`(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 180));
+    const input = document.querySelector('#cmdInput');
+    const opened = !!input && document.activeElement === input;
+    const total = document.querySelectorAll('.cmd-item').length;
+    if (input) { input.value = '诊断'; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    await new Promise((r) => setTimeout(r, 100));
+    const filtered = [...document.querySelectorAll('.cmd-item')].map((b) => b.textContent.replace(/\s+/g, ' ').trim());
+    const probeErr = 'ui-check 诊断 ' + Date.now();
+    setTimeout(() => { throw new Error(probeErr); }, 0);
+    await new Promise((r) => setTimeout(r, 120));
+    if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 200));
+    const pre = document.querySelector('#diagText');
+    const txt = pre ? pre.textContent : '';
+    const res = { opened, total, onlyDiag: filtered.length >= 1 && filtered.every((x) => /诊断/.test(x)),
+      diagOpen: !!pre, hasVersion: /服务端版本/.test(txt), hasProbe: txt.includes(probeErr), hasToasts: /最近操作通知/.test(txt) };
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    res.closed = !document.querySelector('.modal-mask');
+    return JSON.stringify(res);
+  })()`);
+  await sess.ok('命令面板可筛选并执行操作（运行诊断）', cmd.opened && cmd.total >= 12 && cmd.onlyDiag && cmd.diagOpen && cmd.hasVersion && cmd.closed, JSON.stringify(cmd));
+  await sess.ok('前端脚本错误被采集并随诊断信息展示', cmd.hasProbe && cmd.hasToasts, JSON.stringify(cmd));
+
+  const busyState = await sess.eval(`JSON.stringify((() => {
+    const b = document.createElement('button');
+    b.className = 'btn'; b.type = 'button'; b.textContent = '临时';
+    document.body.appendChild(b);
+    setBusy(b, true);
+    const on = { busy: b.classList.contains('busy'), disabled: b.disabled, aria: b.getAttribute('aria-busy') };
+    setBusy(b, false);
+    const off = { busy: b.classList.contains('busy'), disabled: b.disabled, aria: b.getAttribute('aria-busy') };
+    b.remove();
+    return { on, off };
+  })())`);
+  await sess.ok('异步按钮忙碌态统一由 setBusy 控制（旋转/禁用/aria-busy）', busyState.on.busy && busyState.on.disabled && busyState.on.aria === 'true' && !busyState.off.busy && !busyState.off.disabled && !busyState.off.aria, JSON.stringify(busyState));
+
+  /* ---------- 10. 窄屏细节：横向滚动提示 / 边缘渐隐 / 卡片分块 / 公开页折叠 ---------- */
+  // 先验证 1366 桌面端的表头吸顶（.table-wrap 限高滚动 + thead sticky）
+  await sess.goto('#/nodes', 1800);
+  await sess.waitStableView({ selector: '#view .table-wrap' });
+  const stickyHead = await sess.eval(`JSON.stringify((() => {
+    const wrap = document.querySelector('#view .table-wrap');
+    const th = wrap ? wrap.querySelector('thead th') : null;
+    return { pos: th ? getComputedStyle(th).position : '', maxH: wrap ? getComputedStyle(wrap).maxHeight : '',
+      overflowY: wrap ? getComputedStyle(wrap).overflowY : '' };
+  })())`);
+  await sess.ok('桌面端表头吸顶（容器限高滚动 + thead sticky）', stickyHead.pos === 'sticky' && stickyHead.maxH !== 'none' && stickyHead.overflowY === 'auto', JSON.stringify(stickyHead));
+
   await sess.setViewport({ width: 390, height: 844, mobile: false });
   await sess.eval(`(()=>{ try { localStorage.setItem('rollcall-nodes-view','table'); } catch (e) {} return 1; })()`).catch(() => {});
   await sess.goto('#/nodes', 1800);
@@ -645,6 +721,17 @@ try {
       hintText: hint && hint.classList.contains('scroll-hint') ? hint.textContent : '', hintVisible: !!(hint && getComputedStyle(hint).display !== 'none') };
   })())`);
   await sess.ok('窄屏宽表出现横向滚动提示', narrowHint.over > 50 && narrowHint.scrollableClass && /左右滑动/.test(narrowHint.hintText) && narrowHint.hintVisible, JSON.stringify(narrowHint));
+  const fade = await sess.eval(`(async () => {
+    const wrap = document.querySelector('#view .table-wrap');
+    const before = { r: wrap.classList.contains('fade-r'), l: wrap.classList.contains('fade-l') };
+    wrap.scrollLeft = wrap.scrollWidth;
+    await new Promise((r) => setTimeout(r, 180));
+    const after = { r: wrap.classList.contains('fade-r'), l: wrap.classList.contains('fade-l') };
+    wrap.scrollLeft = 0;
+    await new Promise((r) => setTimeout(r, 100));
+    return JSON.stringify({ before, after });
+  })()`);
+  await sess.ok('宽表边缘渐隐随横向滚动位置切换', fade.before.r && !fade.before.l && fade.after.l && !fade.after.r, JSON.stringify(fade));
 
   await sess.eval(`(()=>{ try { localStorage.setItem('rollcall-nodes-view','cards'); } catch (e) {} return 1; })()`);
   await sess.goto('#/nodes', 1800);
@@ -660,6 +747,21 @@ try {
     return JSON.stringify({ first, moreText, after, btnGone });
   })()`);
   await sess.ok('节点卡片视图分块渲染并可加载更多', cardsChunk.first === 12 && /显示更多/.test(cardsChunk.moreText) && cardsChunk.after > cardsChunk.first && cardsChunk.btnGone, JSON.stringify(cardsChunk));
+
+  // 公开状态页窄屏折叠：390px 下默认 6 张，点「显示更多节点」追加
+  await sess.goto('/status', 2200);
+  await sess.waitStableView({ selector: '.node-card' });
+  const fold = await sess.eval(`(async () => {
+    const first = document.querySelectorAll('.node-card').length;
+    const more = document.querySelector('.node-more-wrap');
+    const beforeText = more ? more.textContent.trim() : '';
+    if (more) { more.querySelector('button').click(); await new Promise((r) => setTimeout(r, 600)); }
+    const after = document.querySelectorAll('.node-card').length;
+    const moreAfter = document.querySelector('.node-more-wrap');
+    return JSON.stringify({ first, beforeText, after, moreAfter: moreAfter ? moreAfter.textContent.trim() : '',
+      docW: document.documentElement.scrollWidth, vw: innerWidth });
+  })()`);
+  await sess.ok('公开页窄屏节点默认只展示 6 张并可显示更多', fold.first === 6 && /显示更多节点/.test(fold.beforeText) && fold.after > fold.first && fold.docW <= fold.vw + 2, JSON.stringify(fold));
   // 还原视口与视图偏好，避免影响后续步骤/截图
   await sess.eval(`(()=>{ try { localStorage.removeItem('rollcall-nodes-view'); } catch (e) {} return 1; })()`);
   await sess.setViewport({ width: 1366, height: 900, mobile: false });

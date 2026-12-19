@@ -20,11 +20,17 @@ import (
 //
 // 两条路的收包形态不同（raw 带 IP 头、dgram 不带），由 echoReply 统一处理。
 func pingOnce(ip net.IP, timeout time.Duration) (time.Duration, error) {
-	v4 := ip.To4()
-	if v4 == nil {
-		return 0, errICMPv6
+	if v4 := ip.To4(); v4 != nil {
+		return pingOnce4(v4, timeout)
 	}
+	v6 := ip.To16()
+	if v6 == nil {
+		return 0, errors.New("无效的 IP 地址")
+	}
+	return pingOnce6(v6, timeout)
+}
 
+func pingOnce4(v4 net.IP, timeout time.Duration) (time.Duration, error) {
 	fd, err := openICMPv4()
 	if err != nil {
 		return 0, err
@@ -79,6 +85,84 @@ func pingOnce(ip net.IP, timeout time.Duration) (time.Duration, error) {
 		return time.Since(start), nil
 	}
 	return 0, errors.New("等待 echo 回复超时（目标可能屏蔽了 ICMP）")
+}
+
+// pingOnce6 发一个 ICMPv6 echo request 并等回复，返回往返时间。
+// 与 IPv4 相同：优先非特权 dgram socket（AF_INET6 + IPPROTO_ICMPV6），
+// 失败时回退 raw。ICMPv6 校验和由内核负责，用户态填 0。
+func pingOnce6(ip net.IP, timeout time.Duration) (time.Duration, error) {
+	fd, err := openICMPv6()
+	if err != nil {
+		return 0, err
+	}
+	defer syscall.Close(fd)
+
+	tv := syscall.NsecToTimeval(timeout.Nanoseconds())
+	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
+		return 0, fmt.Errorf("设置接收超时失败: %w", err)
+	}
+
+	seq := uint16(time.Now().UnixNano() & 0xffff)
+	payload := make([]byte, icmpPayload)
+	copy(payload, "rollcall-ping")
+	binary.BigEndian.PutUint16(payload[8:10], seq)
+
+	pkt := buildEcho6(seq, payload)
+	sa := &syscall.SockaddrInet6{}
+	copy(sa.Addr[:], ip.To16())
+
+	start := time.Now()
+	if err := syscall.Sendto(fd, pkt, 0, sa); err != nil {
+		return 0, fmt.Errorf("发送 ICMPv6 echo 失败: %w", err)
+	}
+
+	deadline := start.Add(timeout)
+	buf := make([]byte, 2048)
+	for time.Now().Before(deadline) {
+		n, _, rerr := syscall.Recvfrom(fd, buf, 0)
+		if rerr != nil {
+			if errors.Is(rerr, syscall.EAGAIN) || errors.Is(rerr, syscall.EWOULDBLOCK) ||
+				errors.Is(rerr, syscall.EINTR) {
+				continue
+			}
+			return 0, fmt.Errorf("接收 ICMPv6 回复失败: %w", rerr)
+		}
+		msg, ok := echoReply6(buf, n)
+		if !ok {
+			continue
+		}
+		if msg[0] != icmpv6EchoReply || msg[1] != 0 {
+			continue
+		}
+		// id 在 dgram socket 上由内核改写，只能靠 seq 匹配（每次调用新建 socket）。
+		if binary.BigEndian.Uint16(msg[6:8]) != seq {
+			continue
+		}
+		return time.Since(start), nil
+	}
+	return 0, errors.New("等待 ICMPv6 echo 回复超时（目标可能屏蔽了 ICMPv6，或本机没有 IPv6 路由）")
+}
+
+// openICMPv6 打开一个可以收发 ICMPv6 echo 的 socket。
+func openICMPv6() (int, error) {
+	fd, err := syscall.Socket(syscall.AF_INET6, syscall.SOCK_DGRAM, syscall.IPPROTO_ICMPV6)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+		return fd, nil
+	}
+	dgramErr := err
+
+	fd, err = syscall.Socket(syscall.AF_INET6, syscall.SOCK_RAW, syscall.IPPROTO_ICMPV6)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+		return fd, nil
+	}
+	if errors.Is(dgramErr, syscall.EPERM) || errors.Is(dgramErr, syscall.EACCES) ||
+		errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+		return -1, fmt.Errorf("没有 ICMPv6 权限：请确认 sysctl net.ipv4.ping_group_range "+
+			"覆盖服务用户的组（dgram 失败: %v；raw 失败: %v）", dgramErr, err)
+	}
+	return -1, fmt.Errorf("创建 ICMPv6 socket 失败: dgram=%v raw=%v", dgramErr, err)
 }
 
 // openICMPv4 打开一个可以收发 ICMP echo 的 socket。
