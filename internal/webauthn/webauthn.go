@@ -312,10 +312,21 @@ func VerifyP256(cose, data, sigDER []byte) error {
 	}
 	x, _ := m[int64(-2)].([]byte)
 	y, _ := m[int64(-3)].([]byte)
-	if len(x) != 32 || len(y) != 32 {
+	// 注册路径（validateCOSEKey）已经接受「剥掉前导零的 31 字节坐标」并按规范
+	// 左填充回 32 字节；验签路径必须用同一口径，否则约 1/128 的密钥会
+	// 「注册成功但每次断言登录都报 COSE key 坐标无效」。空坐标/超长仍拒绝。
+	px, err := padCoordinate(x)
+	if err != nil {
 		return errors.New("COSE key 坐标无效")
 	}
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: bytesToBigInt(x), Y: bytesToBigInt(y)}
+	py, err := padCoordinate(y)
+	if err != nil {
+		return errors.New("COSE key 坐标无效")
+	}
+	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: bytesToBigInt(px), Y: bytesToBigInt(py)}
+	if !pub.Curve.IsOnCurve(pub.X, pub.Y) {
+		return errors.New("COSE key 坐标不在 P-256 曲线上")
+	}
 	digest := sha256.Sum256(data)
 	if !ecdsa.VerifyASN1(pub, digest[:], sigDER) {
 		return errors.New("签名验证失败")

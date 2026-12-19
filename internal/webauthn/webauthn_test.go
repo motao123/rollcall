@@ -211,6 +211,44 @@ func TestAssertionAcceptsZeroCounters(t *testing.T) {
 	}
 }
 
+// TestVerifyP256AcceptsPaddedCoordinate 注册路径接受的 31 字节坐标（剥前导零）
+// 在验签路径也必须放行：否则该凭据「注册成功却永远无法登录」。
+// 确定性构造：循环找一把 X 或 Y 不足 32 字节的密钥（概率约 1/64，几乎必然命中）。
+func TestVerifyP256AcceptsPaddedCoordinate(t *testing.T) {
+	var priv *ecdsa.PrivateKey
+	for i := 0; i < 5000; i++ {
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(k.PublicKey.X.Bytes()) < 32 || len(k.PublicKey.Y.Bytes()) < 32 {
+			priv = k
+			break
+		}
+	}
+	if priv == nil {
+		t.Fatal("未生成带前导零坐标的密钥")
+	}
+	cose := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), priv.PublicKey.Y.Bytes())
+	if err := validateCOSEKey(cose); err != nil {
+		t.Fatalf("注册路径应接受该 COSE 公钥: %v", err)
+	}
+	data := []byte("assertion-data-with-padded-coordinate")
+	digest := sha256SumBytes(data)
+	sig, err := priv.Sign(rand.Reader, digest, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyP256(cose, data, sig); err != nil {
+		t.Fatalf("验签路径应接受同一公钥: %v", err)
+	}
+	// 非法长度仍必须拒绝
+	bad := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), append(priv.PublicKey.Y.Bytes(), 0))
+	if err := VerifyP256(bad, data, sig); err == nil {
+		t.Fatal("超长坐标应拒绝")
+	}
+}
+
 // TestBase64URLRoundTrip base64url 无填充往返。
 func TestBase64URLRoundTrip(t *testing.T) {
 	raw := []byte{0xfb, 0xff, 0xbf, 0xfe, 0x01}

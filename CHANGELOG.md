@@ -25,6 +25,15 @@
   `aria-current="page"`；选完自动收起，点外部 / Esc / 路由切换 / 转横屏均收起
 - 桌面端三项仍为普通侧栏项，行为不变；390px 实测无横向溢出
 
+**Passkey 验签坐标兼容修复**（tag CI 抓到的偶发缺陷）：
+
+- `VerifyP256` 原来要求 COSE 公钥 X/Y 严格 32 字节，而注册路径 `validateCOSEKey`
+  已兼容「剥前导零的 31 字节坐标」并左填充。约 1/128 的 P-256 密钥会因此
+  「注册成功但断言登录永远报 COSE key 坐标无效」（tag 流水线 race 随机命中）
+- 验签路径改用同一 `padCoordinate` 口径并补曲线校验；新增确定性回归测试
+  `TestVerifyP256AcceptsPaddedCoordinate`（构造带前导零的密钥，验证注册与验签
+  两条路径都放行、超长坐标仍拒绝）
+
 **评估后保留项**（写入 `docs/architecture.md` §7 已知取舍）：
 
 - 公开状态页保留 Vue runtime（约 2.1k 行 `status.js` 基于 `h()`，重写风险大于 ~40KB 收益）
