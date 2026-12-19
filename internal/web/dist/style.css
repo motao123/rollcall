@@ -1591,6 +1591,24 @@ body.auth-gate .app { display: none; }
 /* 会话探测完成前不渲染骨架，避免未登录用户先看到一屏后台界面。 */
 body.auth-checking .app { visibility: hidden; }
 
+/* 首屏加载占位：仅在 auth-checking 阶段显示，样式不依赖主题变量，
+   inline 写在页面里的 .boot-* 也保持简单（CSP style-src 已含本文件）。 */
+#bootSplash { display: none; }
+body.auth-checking #bootSplash {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  background: var(--bg); color: var(--fg-3); font-size: 13px;
+}
+.boot-spin {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 2.5px solid var(--line); border-top-color: var(--accent);
+  animation: bootSpin .9s linear infinite;
+}
+@keyframes bootSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .boot-spin { animation: none; border-top-color: var(--line); }
+}
+
 /* ★ 必须显式写 [hidden]：下面 #loginLayer 的 display:flex 会覆盖 UA 样式表的
    [hidden]{display:none} —— 结果是"隐藏"的登录层仍然整屏绘制，把仪表盘盖成白屏。
    与 .batch-bar[hidden] 是同一类陷阱，这是本项目第二次踩到。 */

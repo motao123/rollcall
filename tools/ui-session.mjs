@@ -27,6 +27,9 @@ const PWD_FILE = path.join(AUTH_DIR, 'password');
 const SHOT_DIR = path.join(AUTH_DIR, 'shots');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 慢链路（跨境隧道/低带宽 VPS）下固定等待会假红：RCP_WAIT_SCALE=3 把导航等待、
+// 稳定性轮询的超时与轮询间隔按倍数放大，断言本身不变。
+const WAIT_SCALE = Math.max(1, Math.min(10, Number(process.env.RCP_WAIT_SCALE) || 1));
 
 function chromePath() {
   if (process.env.RCP_CHROME) return process.env.RCP_CHROME;
@@ -152,7 +155,7 @@ export async function openSession(opts = {}) {
       await send('Page.navigate', { url: 'about:blank' });
       await sleep(200);
       await send('Page.navigate', { url: base + '/' + route.replace(/^\/+/, '') });
-      await sleep(waitMs);
+      await sleep(waitMs * WAIT_SCALE);
     },
 
     /**
@@ -171,7 +174,7 @@ export async function openSession(opts = {}) {
      * 判据 = (选择器命中或未传) && 两次采样规模相同。
      */
     async waitStableView({ selector = '', timeoutMs = 20000, quietMs = 400 } = {}) {
-      const deadline = Date.now() + timeoutMs;
+      const deadline = Date.now() + timeoutMs * WAIT_SCALE;
       let prev = null;
       while (Date.now() < deadline) {
         const sig = await sess.eval(`JSON.stringify({
@@ -181,11 +184,11 @@ export async function openSession(opts = {}) {
                  document.querySelectorAll('*').length
         })`).catch(() => null);
         if (sig && sig.ready && prev === sig.shape) {
-          await sleep(quietMs);
+          await sleep(quietMs * WAIT_SCALE);
           return true;
         }
         prev = sig ? sig.shape : null;
-        await sleep(150);
+        await sleep(150 * WAIT_SCALE);
       }
       return false;
     },

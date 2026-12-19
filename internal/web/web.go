@@ -712,7 +712,10 @@ func withCommon(h http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		// 本项目无外部资源依赖，可直接上严格 CSP；同时禁止被第三方 iframe 嵌入。
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+			"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "+
+				"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+		// 不使用相机/麦克风/定位/支付等敏感能力：显式关闭，缩小被注入脚本后的可用面。
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 		// 明文 HTTP 下浏览器会忽略该头；反向代理终止 TLS 时同样能生效。
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
