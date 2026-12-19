@@ -1,22 +1,22 @@
-/* 公开状态页的 Element Plus 垫片（v1.28.0 起）。
+/* 公开状态页的 Element Plus 垫片（v1.28.0 起；v1.52.0 起纯函数组件，不再依赖 Vue）。
  *
  * 为什么存在：公开页此前加载 Element Plus 全量包（JS 1MB + CSS 361KB + dark.css），
- * 而实际用到的组件只有十几个、每个只用了两三个 props。这个文件以 Vue 函数式
- * 组件按**同名接口**补齐它们（填充 window.ElementPlus），status.js 不需要任何改动。
+ * 而实际用到的组件只有十几个、每个只用了两三个 props。这个文件以**纯函数组件**
+ * 按同名接口补齐它们（填充 window.ElementPlus），status.js 不需要任何改动。
  *
  * 设计约束：
+ *   - 组件是 (props, ctx) => vnode 的纯函数，由 status-ui.js 的 h() 立即求值；
+ *     slots 通过 ctx.slots.<name>() 取。没有组件实例状态，状态集中在 status.js 的 S。
  *   - 只实现 status.js 实际用到的 props/slots，未实现的显式忽略；
  *     组件全部基于 --app-* 变量取色，深浅色随 html.dark 自动切换。
- *   - ElRadioGroup/ElRadioButton 用 provide/inject 传递选中态；
- *     ElSelect/ElOption 退化为原生 <select>（对本页的分组筛选是更好的控件）。
- *   - install 为空操作：status.js 的 app.use(EP, {locale}) 只是注册入口。
+ *   - ElRadioGroup 在调用 children slot 期间把选中上下文放进模块变量（纯同步渲染，
+ *     ElRadioButton 读取它）；ElSelect/ElOption 直接渲染原生 <select>/<option>。
  */
 (function () {
   'use strict';
-  var Vue = window.Vue;
-  if (!Vue || window.ElementPlus) return; // Vue 缺失时保留 CSS 兜底提示；避免重复注入
-
-  var h = Vue.h;
+  var UI = window.RollcallUI;
+  if (!UI || window.ElementPlus) return; // 运行时缺失时保留 CSS 兜底提示；避免重复注入
+  var h = UI.h;
 
   function merge(props, attrs) {
     var out = {};
@@ -25,29 +25,41 @@
     for (k in (attrs || {})) if (!(k in out)) out[k] = attrs[k];
     return out;
   }
-  function slot(children, name) {
-    return children && children[name] ? children[name]() : (children && children.default ? children.default() : null);
+  function slot(slots, name) {
+    return slots && slots[name] ? slots[name]() : (slots && slots.default ? slots.default() : null);
   }
 
-  var ElCard = function (props, ctx) {
+  function ElCard(props, ctx) {
     var p = merge(props, ctx.attrs);
     var head = ctx.slots && ctx.slots.header ? ctx.slots.header() : null;
     var body = slot(ctx.slots, 'default');
-    return h('div', { class: 'ep-card' + (p.class ? ' ' + p.class : '') }, [
+    // Vue 版是单根函数组件，未声明的 attrs 会透传到根元素；
+    // 节点卡片依赖 onClick / onKeydown / role / tabindex / aria-label，必须显式转发。
+    return h('div', {
+      class: 'ep-card' + (p.class ? ' ' + p.class : ''),
+      id: p.id,
+      role: p.role,
+      tabindex: p.tabindex,
+      title: p.title,
+      style: p.style,
+      'aria-label': p['aria-label'],
+      onClick: p.onClick,
+      onKeydown: p.onKeydown
+    }, [
       head ? h('div', { class: 'ep-card__header' }, head) : null,
       h('div', { class: 'ep-card__body' }, body)
     ]);
-  };
+  }
 
-  var ElTag = function (props, ctx) {
+  function ElTag(props, ctx) {
     var p = merge(props, ctx.attrs);
     return h('span', {
       class: 'ep-tag ep-tag--' + (p.type || 'info') + (p.round ? ' ep-tag--round' : ''),
       onClick: p.onClick
     }, slot(ctx.slots, 'default'));
-  };
+  }
 
-  var ElButton = function (props, ctx) {
+  function ElButton(props, ctx) {
     var p = merge(props, ctx.attrs);
     return h(p.link ? 'a' : 'button', {
       class: 'ep-btn ep-btn--' + (p.type || 'default') + (p.link ? ' ep-btn--link' : '') +
@@ -57,12 +69,17 @@
       type: p.link ? null : 'button',
       title: p.title,
       'aria-label': p['aria-label'] || null,
-      onClick: p.onClick,
-      href: p.link ? 'javascript:void(0)' : null
+      // link 形态：href="#" + 阻止默认跳转。此前 href="javascript:void(0)" 在
+      // CSP script-src 'self' 下点击会被拦截（script-src-elem 违规且不触发 onClick）。
+      onClick: function (e) {
+        if (p.onClick) p.onClick(e);
+        if (p.link && e && e.preventDefault) e.preventDefault();
+      },
+      href: p.link ? '#' : null
     }, slot(ctx.slots, 'default'));
-  };
+  }
 
-  var ElAlert = function (props, ctx) {
+  function ElAlert(props, ctx) {
     var p = merge(props, ctx.attrs);
     return h('div', { class: 'ep-alert ep-alert--' + (p.type || 'info') + (p.class ? ' ' + p.class : ''), role: 'alert' }, [
       h('span', { class: 'ep-alert__icon', 'aria-hidden': 'true' },
@@ -72,9 +89,9 @@
         p.description ? h('div', { class: 'ep-alert__desc' }, p.description) : null
       ])
     ]);
-  };
+  }
 
-  var ElProgress = function (props, ctx) {
+  function ElProgress(props, ctx) {
     var p = merge(props, ctx.attrs);
     var pct = Math.max(0, Math.min(100, Number(p.percentage) || 0));
     var color = p.color || 'var(--app-accent)';
@@ -97,30 +114,30 @@
     return h('div', { class: 'ep-progress' }, [
       h('i', { style: 'width:' + pct + '%;background:' + color })
     ]);
-  };
+  }
 
-  var ElEmpty = function (props, ctx) {
+  function ElEmpty(props, ctx) {
     var p = merge(props, ctx.attrs);
     return h('div', { class: 'ep-empty' }, [
       h('div', { class: 'ep-empty__icon', 'aria-hidden': 'true' }, '·'),
       h('div', { class: 'ep-empty__text' }, p.description || '暂无数据')
     ]);
-  };
+  }
 
-  var ElDescriptions = function (props, ctx) {
+  function ElDescriptions(props, ctx) {
     return h('div', { class: 'ep-desc' + (props.class ? ' ' + props.class : '') }, slot(ctx.slots, 'default'));
-  };
-  var ElDescriptionsItem = function (props, ctx) {
+  }
+  function ElDescriptionsItem(props, ctx) {
     return h('div', { class: 'ep-desc-row' }, [
       h('span', { class: 'ep-desc-label' }, props.label),
       h('span', { class: 'ep-desc-value' }, slot(ctx.slots, 'default'))
     ]);
-  };
+  }
 
-  var ElTimeline = function (props, ctx) {
+  function ElTimeline(props, ctx) {
     return h('div', { class: 'ep-timeline' }, slot(ctx.slots, 'default'));
-  };
-  var ElTimelineItem = function (props, ctx) {
+  }
+  function ElTimelineItem(props, ctx) {
     var p = merge(props, ctx.attrs);
     return h('div', { class: 'ep-tl-item ep-tl--' + (p.type || 'info') + (p.hollow ? ' ep-tl--hollow' : '') }, [
       h('div', { class: 'ep-tl-side' }, [
@@ -129,9 +146,9 @@
       ]),
       h('div', { class: 'ep-tl-body' }, slot(ctx.slots, 'default'))
     ]);
-  };
+  }
 
-  var ElResult = function (props, ctx) {
+  function ElResult(props, ctx) {
     var p = merge(props, ctx.attrs);
     return h('div', { class: 'ep-result ep-result--' + (p.icon || 'info') }, [
       h('div', { class: 'ep-result__icon', 'aria-hidden': 'true' }, p.icon === 'success' ? '✓' : p.icon === 'warning' ? '!' : 'i'),
@@ -139,91 +156,83 @@
       p.subTitle ? h('div', { class: 'ep-result__sub' }, p.subTitle) : null,
       ctx.slots && ctx.slots.default ? h('div', { class: 'ep-result__extra' }, ctx.slots.default()) : null
     ]);
-  };
+  }
 
-  var ElPagination = function (props, ctx) {
+  function ElPagination(props, ctx) {
     var p = merge(props, ctx.attrs);
     var pages = Math.max(1, Math.ceil((Number(p.total) || 0) / (Number(p.pageSize) || 1)));
     var cur = Number(p.currentPage) || 1;
     var change = p['onCurrentChange'];
     return h('div', { class: 'ep-pager' }, [
-      h('button', { class: 'ep-pager__btn', disabled: cur <= 1, onClick: function () { change && change(cur - 1); } }, '‹'),
+      h('button', { class: 'ep-pager__btn', type: 'button', disabled: cur <= 1, onClick: function () { if (change) change(cur - 1); } }, '‹'),
       h('span', { class: 'ep-pager__cur' }, cur + ' / ' + pages),
-      h('button', { class: 'ep-pager__btn', disabled: cur >= pages, onClick: function () { change && change(cur + 1); } }, '›')
+      h('button', { class: 'ep-pager__btn', type: 'button', disabled: cur >= pages, onClick: function () { if (change) change(cur + 1); } }, '›')
     ]);
-  };
+  }
 
-  // 单选组：provide/inject 在组与按钮之间传递选中态与更新回调。
-  var RADIO_KEY = 'epRadio';
-  var ElRadioGroup = function (props, ctx) {
+  // 简化版单选组：渲染期间同步传递选中态（不再需要 provide/inject）
+  var radioCtx = null;
+  function ElRadioGroup(props, ctx) {
     var p = merge(props, ctx.attrs);
-    return h(Vue.defineComponent({
-      setup: function () {
-        Vue.provide(RADIO_KEY, {
-          value: function () { return p.modelValue; },
-          update: function (v) { p['onUpdate:modelValue'] && p['onUpdate:modelValue'](v); }
-        });
-        return function () { return h('div', { class: 'ep-radio' + (p.class ? ' ' + p.class : ''), role: 'radiogroup' }, slot(ctx.slots, 'default')); };
-      }
-    }));
-  };
-  var ElRadioButton = function (props, ctx) {
+    var prev = radioCtx;
+    radioCtx = {
+      value: p.modelValue,
+      update: function (v) { if (p['onUpdate:modelValue']) p['onUpdate:modelValue'](v); }
+    };
+    var kids;
+    try {
+      kids = ctx.slots && ctx.slots.default ? ctx.slots.default() : null;
+    } finally {
+      radioCtx = prev;
+    }
+    return h('div', { class: 'ep-radio' + (p.class ? ' ' + p.class : ''), role: 'radiogroup' }, kids);
+  }
+  function ElRadioButton(props, ctx) {
     var p = merge(props, ctx.attrs);
-    return h(Vue.defineComponent({
-      setup: function () {
-        var group = Vue.inject(RADIO_KEY, null);
-        return function () {
-          var on = group && String(group.value()) === String(p.value);
-          return h('button', {
-            class: 'ep-radio-btn' + (on ? ' on' : ''),
-            role: 'radio', 'aria-checked': on ? 'true' : 'false',
-            onClick: function () { group && group.update(p.value); }
-          }, slot(ctx.slots, 'default'));
-        };
-      }
-    }));
-  };
+    var group = radioCtx;
+    var on = group && String(group.value) === String(p.value);
+    return h('button', {
+      type: 'button',
+      class: 'ep-radio-btn' + (on ? ' on' : ''),
+      role: 'radio',
+      'aria-checked': on ? 'true' : 'false',
+      onClick: function () { if (group) group.update(p.value); }
+    }, slot(ctx.slots, 'default'));
+  }
 
-  var ElInput = function (props, ctx) {
+  function ElInput(props, ctx) {
     var p = merge(props, ctx.attrs);
-    return h(Vue.defineComponent({
-      setup: function () {
-        var v = Vue.ref(p.modelValue);
-        Vue.watch(function () { return p.modelValue; }, function (n) { v.value = n; });
-        return function () {
-          return h('span', { class: 'ep-input' + (p.class ? ' ' + p.class : '') }, [
-            ctx.slots && ctx.slots.prefix ? h('span', { class: 'ep-input__prefix' }, ctx.slots.prefix()) : null,
-            h('input', {
-              value: v.value,
-              placeholder: p.placeholder || '',
-              'aria-label': p['aria-label'] || null,
-              onInput: function (e) { v.value = e.target.value; p['onUpdate:modelValue'] && p['onUpdate:modelValue'](e.target.value); }
-            }),
-            p.clearable && v.value
-              ? h('span', {
-                  class: 'ep-input__clear', role: 'button', 'aria-label': '清空',
-                  onClick: function () { v.value = ''; p['onUpdate:modelValue'] && p['onUpdate:modelValue'](''); }
-                }, '×')
-              : null
-          ]);
-        };
-      }
-    }));
-  };
+    var clearable = p.clearable && p.modelValue;
+    return h('span', { class: 'ep-input' + (p.class ? ' ' + p.class : '') }, [
+      ctx.slots && ctx.slots.prefix ? h('span', { class: 'ep-input__prefix' }, ctx.slots.prefix()) : null,
+      h('input', {
+        value: p.modelValue === null || p.modelValue === undefined ? '' : p.modelValue,
+        placeholder: p.placeholder || '',
+        'aria-label': p['aria-label'] || null,
+        onInput: function (e) { if (p['onUpdate:modelValue']) p['onUpdate:modelValue'](e.target.value); }
+      }),
+      clearable
+        ? h('span', {
+            class: 'ep-input__clear', role: 'button', 'aria-label': '清空',
+            onClick: function () { if (p['onUpdate:modelValue']) p['onUpdate:modelValue'](''); }
+          }, '×')
+        : null
+    ]);
+  }
 
-  var ElSelect = function (props, ctx) {
+  function ElSelect(props, ctx) {
     var p = merge(props, ctx.attrs);
     return h('select', {
       class: 'ep-select' + (p.class ? ' ' + p.class : ''),
-      onChange: function (e) { p['onUpdate:modelValue'] && p['onUpdate:modelValue'](e.target.value); }
+      onChange: function (e) { if (p['onUpdate:modelValue']) p['onUpdate:modelValue'](e.target.value); }
     }, slot(ctx.slots, 'default'));
-  };
-  var ElOption = function (props, ctx) {
+  }
+  function ElOption(props, ctx) {
     var p = merge(props, ctx.attrs);
-    return h('option', { value: p.value }, p.label != null ? p.label : slot(ctx.slots, 'default'));
-  };
+    return h('option', { value: p.value }, p.label !== null && p.label !== undefined ? p.label : slot(ctx.slots, 'default'));
+  }
 
-  var ElConfigProvider = function (props, ctx) { return slot(ctx.slots, 'default'); };
+  function ElConfigProvider(props, ctx) { return slot(ctx.slots, 'default'); }
 
   var messageTimer = null;
   function ElMessage(opts) {

@@ -2,7 +2,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.51.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.52.0**（`./rollcall-server -version` 可查）。
 
 > **最短路径（5 步，约 3 分钟）**——细节见下文「五、快速开始」：
 >
@@ -1375,7 +1375,7 @@ rollcall/
 │           ├── index.html   管理后台外壳
 │           ├── app.js       管理后台 SPA（原生 JS）
 │           ├── style.css    管理后台样式
-│           ├── status.js    公开页渲染（Vue runtime + ep-shim）
+│           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
 │           └── monitor.{html,css,js}  控制台式监控页（由 monitor-panel/ 生成）
 ├── monitor-panel/           /monitor 页唯一源（node build.mjs 拆分生成 dist 产物）
 ├── deploy/                  systemd 单元、Docker Compose 与配置样例

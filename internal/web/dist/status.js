@@ -1,21 +1,20 @@
-/* 公开状态页：Vue 3 + Element Plus（runtime-only）
+/* 公开状态页：轻量运行时（status-ui.js）+ 纯函数组件（ep-shim.js）
  *
- * CSP 是 script-src 'self'，Vue 只能使用不带模板编译器的运行时版本，
- * 因此所有界面都用 h() 渲染函数描述，不出现 template / innerHTML 模板。
+ * 所有界面用 h() 渲染函数描述，不出现 template / innerHTML 模板。
  * 页面刷新策略：SSE 通知 + 10 秒轮询兜底；数据到达后由响应式状态局部更新。
  */
 (function () {
   'use strict';
 
   var mountEl = document.getElementById('app');
-  var Vue = window.Vue;
+  var UI = window.RollcallUI;
   var EP = window.ElementPlus;
-  if (!mountEl || !Vue || !EP) return; // 脚本被拦截时保留 CSS 兜底提示
+  if (!mountEl || !UI || !EP) return; // 脚本被拦截时保留 CSS 兜底提示
 
-  var h = Vue.h;
-  var reactive = Vue.reactive;
-  var computed = Vue.computed;
-  var watchEffect = Vue.watchEffect;
+  var h = UI.h;
+  var reactive = UI.reactive;
+  var computed = UI.computed;
+  var watchEffect = UI.watchEffect;
   var locale = window.ElementPlusLocaleZhCn;
 
   document.documentElement.classList.add('js-ok');
@@ -853,7 +852,7 @@
       var gy = y(gv);
       grid += '<line x1="0" y1="' + gy.toFixed(1) + '" x2="' + (w - padR) +
         '" y2="' + gy.toFixed(1) + '" stroke="var(--app-line)" stroke-width="1"/>';
-      axis += '<span style="top:' + (gy / hgt * 100).toFixed(2) + '%">' +
+      axis += '<span data-s="top:' + (gy / hgt * 100).toFixed(2) + '%">' +
         esc(fmt ? fmt(gv) : gv.toFixed(0)) + '</span>';
     }
     var svg = '<svg viewBox="0 0 ' + w + ' ' + hgt + '" preserveAspectRatio="none">' +
@@ -887,7 +886,7 @@
       var gy = y(gv);
       grid += '<line x1="0" y1="' + gy.toFixed(1) + '" x2="' + (w - padR) +
         '" y2="' + gy.toFixed(1) + '" stroke="var(--app-line)" stroke-width="1"/>';
-      axis += '<span style="top:' + (gy / hgt * 100).toFixed(2) + '%">' +
+      axis += '<span data-s="top:' + (gy / hgt * 100).toFixed(2) + '%">' +
         esc(fmt ? fmt(gv) : gv.toFixed(0)) + '</span>';
     }
     var defs = '<defs>';
@@ -2085,12 +2084,11 @@
 
   /* ---------------- 启动 ---------------- */
 
-  var app = Vue.createApp({ render: renderRoot });
-  if (locale) app.use(EP, { locale: locale });
-  else app.use(EP);
-  app.config.errorHandler = function (err) {
-    if (window.console && console.error) console.error(err);
-  };
+  var app = UI.createApp(renderRoot, {
+    onError: function (err) {
+      if (window.console && console.error) console.error(err);
+    }
+  });
   app.mount('#app');
   document.documentElement.classList.add('js-ok');
 

@@ -35,8 +35,8 @@
 
 | 级别 | 项 | 说明 |
 |---|---|---|
-| 记录 | 公开状态页保留 Vue runtime | 约 2.1k 行 `status.js` 基于 Vue 响应式 + `ep-shim` 组件；替换需完整重写渲染层，收益约 40KB gzip，见 §7 |
-| 记录 | `viewSettings` 单函数约 1.3k 行 | 继续拆需要数据准备 / 模板 / 绑定三层函数级重构，非机械搬移 |
+| 已关闭（v1.52.0） | 公开状态页 Vue runtime | 已替换为自研 13KB `status-ui.js` + 纯函数 `ep-shim.js`，Vue vendor 删除 |
+| 已关闭（v1.52.0） | `viewSettings` 单函数约 1.3k 行 | 已拆出 `settingsTemplate(ctx)` 与 `bindSettingsEvents(ctx)`，六页签结构与拆分前一致 |
 
 ## 自动化校验
 

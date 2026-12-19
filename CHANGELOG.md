@@ -3,6 +3,36 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.52.0（2026-12-19，公开页移除 Vue runtime + viewSettings 函数级拆分）
+
+**公开状态页自研轻量运行时**（删除 `vendor/vue/vue.global.prod.js` 111KB / gzip 42KB）：
+
+- 新增 `status-ui.js`（未压缩 13.3KB，gzip ≈4KB）：`reactive`（Proxy 深层追踪）、
+  `computed`、`watchEffect`（微任务合并调度）、`h()`（组件纯函数立即求值 +
+  SVG 命名空间）、`createApp().mount()`（vnode 就地 patch，复用 DOM 保留输入焦点与选区）
+- `ep-shim.js` 重写为纯函数组件（移除 Vue `defineComponent/provide/inject/ref/watch`）：
+  单选组渲染期同步上下文；`ElInput` 回退受控 props；`ElCard` 显式转发
+  `onClick/onKeydown/role/tabindex/aria-label/style/id/title`（节点卡片依赖）；
+  `ElButton` 的 `link` 形态改 `href="#"` + `preventDefault`，修复 `javascript:` 链接在
+  `script-src 'self'` 下被拦截（`script-src-elem` 违规且不触发点击）
+- `status.js` 仅替换顶部运行时引用与底部挂载；两个内联 style 的坐标轴标签改
+  `data-s`，由运行时在写入 innerHTML 后经 CSSOM 赋值（严格 CSP 下零违规）
+- 浏览器实测：列表 15 卡片/45 进度条、搜索过滤保留焦点、在线/非在线单选、
+  分组下拉、节点卡片键盘/点击进详情（4 图表 + 4 描述行）、返回、事件 5 条、
+  活动 4 条、深浅主题切换均正常，`window.onerror`/CSP 违规均为 0
+
+**viewSettings 函数级拆分**（1327 行 → 约 300 行编排 + 2 个函数）：
+
+- 数据准备保留在 `viewSettings`（鉴权/并发拉取/派生行数据）
+- 模板段落抽出 `settingsTemplate({ ...43 个局部值 })`（约 525 行）
+- 事件绑定段抽出 `bindSettingsEvents({ ...11 个局部值 })`（约 580 行）
+- 验证：拆分前后对同一 demo 数据采集六个页签（health/nodes/monitor/account/
+  appearance/storage）的 DOM 类名集合与元素数**逐项一致**（1323/1323 等），
+  `ui-check` 34/34 通过
+
+**文档**：`docs/architecture.md` §5/§7、`docs/design-audit-2026-12-19.md` 同步更新；
+此前列出的 5 项遗留（图表键盘、复选框命中盒、严格 CSP、Vue 运行时、viewSettings 拆分）已全部关闭。
+
 ### v1.51.0（2026-12-19，严格 CSP + 图表键盘读数 + 复选框触达目标）
 
 **CSP 去掉 `style-src 'unsafe-inline'`**（从请求头到模板全面收紧）：

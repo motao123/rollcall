@@ -309,12 +309,13 @@ func (s *Server) routes(static http.Handler) []route {
 		// 公开页的全部静态资源都必须显式登记：启用 -auth 时 "/" 受保护，
 		// 少登记一个就会让页面卡在骨架屏或裸样式。
 		{"/status.js", authPublic, s.publicGate(static)},
+		// 状态页渲染运行时（v1.52.0 起替代 Vue 3 runtime）：与 status.js 同为公开资源
+		{"/status-ui.js", authPublic, s.publicGate(static)},
 		// 状态页骨架/首屏兜底样式：从 HTML 内联 <style> 拆出为同源文件，
 		// 让 CSP style-src 可以去掉 'unsafe-inline'。
 		{"/status-boot.css", authPublic, s.publicGate(static)},
 		{"/status.css", authPublic, s.publicGate(static)},
 		{"/theme-boot.js", authPublic, s.publicGate(static)},
-		{"/vendor/", authPublic, s.publicGate(static)},
 		// 公开状态页主题包资源：只提供 status.css / status.js 两个固定文件名。
 		{"/themes/", authPublic, s.publicGate(http.HandlerFunc(s.handleStatusThemeAsset))},
 		{"/api/status", authPublic, s.publicGate(http.HandlerFunc(rejectNonGET(s.handleStatus)))},

@@ -388,7 +388,49 @@ async function viewSettings() {
   }
   if (!SETTINGS_TABS.includes(tabId)) tabId = 'health';
 
-  $('#view').innerHTML = `
+  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId });
+
+  // 实例健康轮询：每次进入设置页重置定时器，避免离开后堆积多个 interval。
+  if (healthTimer) clearInterval(healthTimer);
+  healthTimer = setInterval(refreshHealthCard, 5000);
+
+  // 从升级清单创建流程跳转过来：切到「节点管理」页签，滚到升级批次并短暂高亮。
+  if (state.scrollToAgentUpgrades) {
+    state.scrollToAgentUpgrades = false;
+    activateSettingsTab('nodes');
+    const sec = document.getElementById('agentUpgradesSection');
+    if (sec) {
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      sec.style.transition = 'background-color 1.6s';
+      sec.style.backgroundColor = 'var(--accent-soft)';
+      setTimeout(() => { sec.style.backgroundColor = ''; }, 1800);
+    }
+  }
+
+  // 分类页签：切页签只显隐板块，不重新请求（数据在进入设置页时已一次取全）。
+  const settingsTabs = $$('#settingsTabs .settings-tab');
+  settingsTabs.forEach((b, i) => {
+    b.onclick = () => activateSettingsTab(b.dataset.tab);
+    // 方向键在页签间移动（WAI-ARIA tabs 惯例）：左/右循环，Home/End 首尾
+    b.onkeydown = (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      let next = i;
+      if (e.key === 'ArrowRight') next = (i + 1) % settingsTabs.length;
+      else if (e.key === 'ArrowLeft') next = (i - 1 + settingsTabs.length) % settingsTabs.length;
+      else if (e.key === 'Home') next = 0;
+      else next = settingsTabs.length - 1;
+      settingsTabs[next].focus();
+      activateSettingsTab(settingsTabs[next].dataset.tab);
+    };
+  });
+  positionSettingsTabs();
+
+  bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd });
+}
+
+function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId }) {
+  return `
     <nav class="settings-tabs" id="settingsTabs" role="tablist" aria-label="设置分类">
       <button type="button" role="tab" id="stab-health" aria-controls="tp-health" aria-selected="${tabId === 'health'}" tabindex="${tabId === 'health' ? 0 : -1}" class="settings-tab${tabId === 'health' ? ' active' : ''}" data-tab="health">实例状态</button>
       <button type="button" role="tab" id="stab-nodes" aria-controls="tp-nodes" aria-selected="${tabId === 'nodes'}" tabindex="${tabId === 'nodes' ? 0 : -1}" class="settings-tab${tabId === 'nodes' ? ' active' : ''}" data-tab="nodes">节点管理</button>
@@ -913,43 +955,9 @@ async function viewSettings() {
       </div>
     </section>
     </div>`;
+}
 
-  // 实例健康轮询：每次进入设置页重置定时器，避免离开后堆积多个 interval。
-  if (healthTimer) clearInterval(healthTimer);
-  healthTimer = setInterval(refreshHealthCard, 5000);
-
-  // 从升级清单创建流程跳转过来：切到「节点管理」页签，滚到升级批次并短暂高亮。
-  if (state.scrollToAgentUpgrades) {
-    state.scrollToAgentUpgrades = false;
-    activateSettingsTab('nodes');
-    const sec = document.getElementById('agentUpgradesSection');
-    if (sec) {
-      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      sec.style.transition = 'background-color 1.6s';
-      sec.style.backgroundColor = 'var(--accent-soft)';
-      setTimeout(() => { sec.style.backgroundColor = ''; }, 1800);
-    }
-  }
-
-  // 分类页签：切页签只显隐板块，不重新请求（数据在进入设置页时已一次取全）。
-  const settingsTabs = $$('#settingsTabs .settings-tab');
-  settingsTabs.forEach((b, i) => {
-    b.onclick = () => activateSettingsTab(b.dataset.tab);
-    // 方向键在页签间移动（WAI-ARIA tabs 惯例）：左/右循环，Home/End 首尾
-    b.onkeydown = (e) => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
-      e.preventDefault();
-      let next = i;
-      if (e.key === 'ArrowRight') next = (i + 1) % settingsTabs.length;
-      else if (e.key === 'ArrowLeft') next = (i - 1 + settingsTabs.length) % settingsTabs.length;
-      else if (e.key === 'Home') next = 0;
-      else next = settingsTabs.length - 1;
-      settingsTabs[next].focus();
-      activateSettingsTab(settingsTabs[next].dataset.tab);
-    };
-  });
-  positionSettingsTabs();
-
+function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd }) {
   // 事件绑定
   $('#logoutBtn').onclick = doLogout;
   $('#editAccountBtn').onclick = showAccountDialog;
@@ -1529,6 +1537,7 @@ async function viewSettings() {
     }
   };
 }
+
 
 function isLoopbackHost(hostname) {
   return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]';

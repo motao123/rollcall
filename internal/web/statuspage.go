@@ -4,14 +4,14 @@ package web
 //
 // 设计约束：
 //
-//   - 只加载同源静态资源（Vue、ep-shim.js、status.css/js），不请求第三方 CDN
-//   - Element Plus 已由 ep-shim.js 的同名轻量组件替代（v1.28.0 起，
-//     页面负载从 ~1.5MB 降到 ~200KB），对外仍暴露 window.ElementPlus 接口
+//   - 只加载同源静态资源（status-ui.js、ep-shim.js、status.css/js），不请求第三方 CDN
+//   - v1.52.0 起用自研 status-ui.js（<12KB）替代 Vue 3 runtime（111KB）；
+//     Element Plus 由 ep-shim.js 的同名纯函数组件提供，对外仍是 window.ElementPlus 接口
 //   - 启用的主题包由 handleStatusPage 注入同源的 /themes/<name>/status.css|js
 //   - 只读，不暴露任何管理入口以外的后台链接
 //   - SSE 推送 + 10 秒轮询兜底，页面隐藏时暂停刷新
 //   - CSP 为 script-src 'self'：不允许内联 <script>，也不允许 eval/new Function，
-//     因此 Vue 使用 runtime-only 构建，模板全部由 status.js 的 h() 生成
+//     模板全部由 status.js 的 h() 生成
 //
 // 页面结构由 status.js 按 hash 路由渲染：
 // #/ （默认）是分组节点总览，#/n/<hid> 是单个节点详情，
@@ -43,7 +43,7 @@ const statusPageHTML = `<!DOCTYPE html>
     <div class="skel-row"><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div></div>
   </div>
 </div>
-<script src="/vendor/vue/vue.global.prod.js"></script>
+<script src="/status-ui.js"></script>
 <script src="/ep-shim.js"></script>
 <script src="/status.js"></script>
 </body>

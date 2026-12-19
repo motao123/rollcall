@@ -59,7 +59,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 文件 | 作用 | 加载方 |
 |---|---|---|
 | `index.html` + `app-*.js`（13 个） | 管理后台 SPA | 登录后的管理台，按顺序加载经典脚本（共享全局词法环境） |
-| `status.js` + `vendor/vue/vue.global.prod.js` + `ep-shim.js` | 公开状态页 | `/status`（Vue 3 runtime + 轻量组件垫片） |
+| `status.js` + `status-ui.js` + `ep-shim.js` | 公开状态页 | `/status`（自研轻量运行时 13KB：响应式 + vnode/就地 patch；`ep-shim.js` 为纯函数组件，无 Vue） |
 | `monitor-panel/index.html` → `dist/monitor.{html,css,js}` | 控制台式监控页 | `/monitor`；唯一源在 `monitor-panel/`，改动后必须重跑 `node monitor-panel/build.mjs` |
 | `status-boot.css` | 状态页骨架屏 /「脚本未能加载」纯 CSS 兜底样式 | `/status`（从 HTML 内联 `<style>` 拆出） |
 | `theme-boot.js` | 样式生效前确定深浅色 | 公开页 head |
@@ -83,9 +83,9 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 慢链路调试：`RCP_WAIT_SCALE=3 node tools/ui-check.mjs <base>` 放大导航与稳定性等待（断言不变）。
 
-## 7. 已知取舍（评估后暂不做）
+## 7. 关键重构记录（已评估并落地）
 
-| 项 | 现状 | 暂不做的原因 |
+| 项 | 现状 | 说明 |
 |---|---|---|
-| 公开状态页移除 Vue 3 runtime | `/status` 加载 `vue.global.prod.js`（111KB，gzip 42KB）+ 11KB `ep-shim.js`，`status.js` 约 2.1k 行全部基于 Vue `h()` | 重写为原生渲染是 2k 行级改动且公开页承担对外可用性，收益（约 40KB 传输）与回归风险不匹配；若后续上主题包/大屏再加页面再单独评估 |
-| 每视图再拆到独立文件 | 视图已按领域拆到 5 个 `app-views-*` 与设置/状态页/审计 4 个文件 | 单个 `viewSettings` 函数约 1.3k 行，继续拆需要先做函数级重构而非机械搬移，留作功能迭代时顺手处理 |
+| 公开状态页运行时 | v1.52.0 起 `/status` 加载自研 `status-ui.js`（约 13KB，gzip ~4KB）替代 Vue 3 runtime（111KB，gzip 42KB）+ 重写的纯函数 `ep-shim.js` | 已落地：响应式（Proxy）+ `h()` vnode + 就地 patch；列表/搜索/筛选/图表详情/事件/活动/主题切换回归通过，CSP 违规 0 |
+| `viewSettings` 函数级拆分 | v1.52.0 起：`viewSettings` 本体保留数据准备与编排（约 300 行），模板抽出 `settingsTemplate(ctx)`（约 525 行）、事件绑定抽出 `bindSettingsEvents(ctx)`（约 580 行） | 已落地：六页签 DOM 类名/元素数与拆分前逐项一致，`ui-check` 34/34 |
