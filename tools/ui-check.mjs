@@ -335,6 +335,65 @@ try {
   await sess.ok('排序表头键盘可用且声明 aria-sort', !sort.missing && sort.focusable && sort.before === 'none' && /ascending|descending/.test(sort.after || ''),
     JSON.stringify(sort));
 
+  /* ---------- 7. 控制面自检规则 / 告警归档 / 异地备份入口 ---------- */
+  await sess.goto('#/alerts', 1600);
+  await sess.waitStableView({ selector: '#view .alerts-table' });
+  const selfRules = await sess.eval(`JSON.stringify((()=>{
+    // 规则表有 data-page-size=10 的分页：第 11 行在 DOM 里但不可见，
+    // innerText 读不到它；用 textContent 统计全部规则行。
+    const rows = Array.from(document.querySelectorAll('#view .alerts-table tbody tr'));
+    const text = rows.map((tr) => tr.textContent || '').join('\\n');
+    const want = ['控制面数据盘空间不足', '控制面状态快照落盘停滞', '控制面自动备份失败', '通知队列失败积压'];
+    return { hit: want.filter((w) => text.includes(w)).length, rules: rows.length };
+  })())`);
+  await sess.ok('告警页含 4 条控制面自检规则', selfRules.hit === 4, `命中 ${selfRules.hit}/4 · 规则行 ${selfRules.rules}`);
+
+  // 新增规则弹窗：选择 self_disk_free 时隐藏节点/分组/服务定向，且比较方向默认 lt
+  await sess.eval(`document.querySelector('#addRuleBtn').click()`);
+  await new Promise((r) => setTimeout(r, 300));
+  const selfDlg = await sess.eval(`JSON.stringify((()=>{
+    const m = Array.from(document.querySelectorAll('.modal-mask')).pop();
+    if (!m) return { open: false };
+    const sel = m.querySelector('[name=metric]');
+    const vis = (id) => { const el = m.querySelector('#' + id); return el ? getComputedStyle(el).display : 'missing'; };
+    sel.value = 'self_disk_free'; sel.dispatchEvent(new Event('change'));
+    const r = { open: true, node: vis('nodeScope'), group: vis('groupScope'), svc: vis('svcScope'), op: m.querySelector('[name=op]').value };
+    sel.value = 'cpu'; sel.dispatchEvent(new Event('change'));
+    r.cpuNode = vis('nodeScope');
+    return r;
+  })())`);
+  await sess.ok('自检指标隐藏节点/服务定向', selfDlg.open && selfDlg.node === 'none' && selfDlg.group === 'none' &&
+    selfDlg.svc === 'none' && selfDlg.op === 'lt' && selfDlg.cpuNode !== 'none', JSON.stringify(selfDlg));
+  await sess.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await new Promise((r) => setTimeout(r, 250));
+
+  // 归档接口：始终可用（可能暂无记录，但信封字段必须完整）
+  const arch = await sess.eval(`fetch('/api/v1/alerts/archive?limit=5', { credentials: 'include' }).then(async (r) => JSON.stringify({ code: r.status, body: await r.json() }))`);
+  await sess.ok('告警归档接口可用', arch.code === 200 && Array.isArray(arch.body.items) && typeof arch.body.total === 'number',
+    `HTTP ${arch.code} · total=${arch.body && arch.body.total}`);
+
+  // 设置 → 存储备份：异地备份面板与类型切换
+  await sess.goto('#/settings?tab=storage', 1800);
+  await sess.waitStableView({ selector: '#rbForm' });
+  const rb = await sess.eval(`JSON.stringify((()=>{
+    const f = document.querySelector('#rbForm');
+    if (!f) return { missing: true };
+    const kind = f.querySelector('[name=rbKind]');
+    const opts = Array.from(kind.options).map((o) => o.value);
+    const vis = (id) => { const el = document.querySelector('#' + id); return el ? getComputedStyle(el).display : 'missing'; };
+    // 初始状态允许已配置任意类型；显式切到「关闭」应两类字段都收起。
+    kind.value = ''; kind.dispatchEvent(new Event('change'));
+    const init = { dav: vis('rbDavFields'), s3: vis('rbS3Fields') };
+    kind.value = 'webdav'; kind.dispatchEvent(new Event('change'));
+    const dav = vis('rbDavFields');
+    kind.value = 's3'; kind.dispatchEvent(new Event('change'));
+    const s3 = { dav: vis('rbDavFields'), s3: vis('rbS3Fields') };
+    return { hasForm: true, opts, init, dav, s3, test: !!document.querySelector('#rbTestBtn') };
+  })())`);
+  await sess.ok('设置页含异地备份配置面板', !rb.missing && rb.opts.includes('webdav') && rb.opts.includes('s3') &&
+    rb.init.dav === 'none' && rb.init.s3 === 'none' && rb.dav === 'contents' && rb.s3.dav === 'none' && rb.s3.s3 === 'contents' && rb.test,
+    JSON.stringify(rb));
+
   await sess.goto('/', 2000);
   await sess.shot('ui-check-final');
 } finally {

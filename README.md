@@ -2,7 +2,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.52.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.53.0**（`./rollcall-server -version` 可查）。
 
 > **最短路径（5 步，约 3 分钟）**——细节见下文「五、快速开始」：
 >
@@ -191,6 +191,19 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   发送测试通知时也会应用当前模板，便于先验证再启用
 - **运行报告**：可开启每日/每周/每月报告，在配置的小时（本地时区）汇总节点在线率、
   平均资源、活跃告警、服务异常、周期流量与成本；报告随同现有通知通道发送
+- **告警确认**：进行中的告警可在告警页点「确认」（可填备注，最多 200 字）。确认后不再按间隔重复提醒、
+  不再触发未确认升级；告警仍继续跟踪，指标恢复时照常自动关闭并发送恢复通知。已恢复告警再次确认返回 409
+- **未确认升级**：设置 → 告警通知可配置「未确认升级阈值（分钟，0=关闭）」与升级渠道。
+  告警持续超过阈值仍未被确认时，追加一次「未确认升级」提醒（发到升级渠道；留空沿用规则自己的渠道）；
+  同一告警只升级一次，与重复提醒相互独立（`repeatInterval=0` 时升级仍可生效）
+- **告警历史归档**：告警首次置为已恢复时追加一行到 `alerts-archive.jsonl`（4MiB 滚动、最多 5 份，
+  约 20MiB 容量），不受内存与快照 500 条上限影响；`GET /api/v1/alerts/archive?from=&to=&limit=&offset=`
+  可按开始时间窗分页查询已恢复历史（只读会话/令牌）
+- **控制面自检规则**：内置 4 条 `self_*` 规则（默认启用，可像普通规则一样启停、调阈值、选通知渠道）：
+  `self_disk_free` 数据盘剩余百分比（默认低于 10% 持续 10 分钟）、`self_save_age` 快照停滞秒数（默认超过 300 秒）、
+  `self_backup_failed` 最近一次自动备份失败（本地或异地，未启用自动备份时不参与评估）、
+  `self_notify_failed` 通知队列重试耗尽的任务数。自检规则不挂任何节点、不受节点维护窗口/告警豁免影响；
+  控制面告警在告警页显示节点「控制面」，不进入公开状态页时间线与活动流
 
 **通知插件（可选，显式开启）**
 
@@ -234,6 +247,28 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   `filename`、`size` 与 `sha256` 校验值
 - 恢复时必须显式提交 `confirm` 与备份密码，并校验摘要；恢复后会保留节点上报令牌，
   Agent 无需重新配置
+
+### 4.3 异地备份（WebDAV / S3 兼容，v1.53.0）
+
+本地备份目录与数据目录同机，VPS 故障或误删时一起消失。启用自动备份密码后可在
+「设置 → 存储备份 → 异地备份」配置远端目标：
+
+- **WebDAV**：地址、用户名、密码（Basic 认证；适配 Nextcloud、坚果云、Alist 等）
+- **S3 兼容**：Endpoint、Region、Bucket、前缀、Access Key、Secret Key、是否路径风格
+  （标准库手写 SigV4，支持 Cloudflare R2、OSS、COS、MinIO、B2 等；无第三方 SDK）
+- **保留策略**：远端只保留最近 N 份（1–365，默认 14），每次上传成功后按「时间戳 + 同秒序号」清理最旧文件
+- **触发**：自动备份本地成功后再上传；本地失败不影响上传，上传失败不回滚本地备份，
+  只在状态卡与自检规则 `self_backup_failed` 中体现（失败不会静默）
+- **测试连接**：保存前可用表单当前值上传一个探针对象并删除，验证地址、凭据与写权限
+- **立即上传 / 远端恢复**：可把最近一份本地备份立即上传；远端恢复先下载（≤32MB）、
+  用备份密码解密并校验通知配置，再走与本地导入完全相同的覆盖流程（恢复后重建异地备份运行态）
+- **安全**：凭据在接口响应中以 `********` 脱敏、按「类型 + 目标地址」一致才复用旧凭据
+  （换服务商/主机必须重填）；目标默认拒绝回环/私网/CGNAT/metadata，自建内网服务需
+  `-allow-private-offsite`；不跟随 3xx，避免 Basic 凭据与备份内容被转发；WebDAV 密码与 S3 Secret Key
+  保存在服务端配置（随加密配置备份一起导出，故备份文件与密码仍需妥善保管）
+- 接口：`GET/PUT /api/admin/backup/remote`、`POST /api/admin/backup/remote/test`、
+  `POST /api/admin/backup/remote/run`、`GET /api/admin/backup/remote/list`、
+  `POST /api/admin/backup/remote/restore`（均需管理会话/令牌；列表与恢复仅接受自动备份命名白名单）
 
 ### 5. 公开状态页（默认开启，可选令牌与逐台隐藏）
 
@@ -581,7 +616,7 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 > # 下次 ssh 进去（或 systemctl 拉起的构建任务）又会变成 "go: command not found"。
 > echo 'export PATH=$PATH:/usr/local/go/bin' | sudo tee /etc/profile.d/go.sh
 > export PATH=$PATH:/usr/local/go/bin
-> go version   # 确认 >= 1.24
+> go version   # 确认 >= 1.27.3
 > ```
 >
 > 不想装 Go 也可以直接用发布包里的预编译二进制，见下一节的「方式 0」。
@@ -948,6 +983,7 @@ server {
 | `-allow-insecure` | false | 允许非回环地址使用明文 HTTP |
 | `-allow-private-probes` | false | 允许 HTTP/TCP 探测内网与回环目标 |
 | `-allow-private-notify` | false | 允许通知通道访问内网/回环目标（自建 Gotify/Bark/Webhook） |
+| `-allow-private-offsite` | false | 允许异地备份目标访问回环/私网地址（自建内网 MinIO / Nextcloud / WebDAV） |
 | `-notify-plugins` | 空 | 通知插件目录；显式指定后加载顶层 `*.json` 清单 |
 | `-agent-dir` | 空 | Agent 二进制分发目录（内含 `rollcall-agent-linux-{amd64,arm64,arm,386}`），启用面板里的「一条命令接入」与 `/agent/download.sha256`；未配置时 `/agent/*` 返回 404 |
 | `-trusted-proxies` | 空 | 可信反向代理 CIDR（逗号分隔，如 `127.0.0.1/32,10.0.0.0/8`）；留空只信任回环。放在反代后面时必须配置，否则日志与限速会把所有访客当成同一个 IP |
@@ -991,6 +1027,7 @@ server {
 | GET/PUT | `/api/admin/theme` | 读取 / 保存外观主题（固定字段，未知字段拒绝） |
 | GET/PUT | `/api/admin/theme-packs` | 扫描 / 选择公开页主题包（`{"name":"aurora"}`，空串恢复内置；无效包当场 400） |
 | POST | `/api/admin/test-notify` | 发送测试通知，可带 `{"channelId":"..."}` 只测单个 |
+| POST | `/api/admin/alerts/{id}/ack` | 确认进行中的告警：`{"note":"可选备注"}`；确认后停止重复提醒与升级（恢复/不存在返回 409/404） |
 | GET/POST | `/api/admin/rules` | 列出 / 创建告警规则 |
 | GET/PUT/DELETE | `/api/admin/rules/{id}` | 查看 / 修改 / 删除单条规则 |
 | GET | `/api/admin/rule-meta` | 规则表单元数据（指标/级别/时长选项 + 内置规则模板及其「已应用」状态，需令牌） |
@@ -1648,6 +1685,7 @@ certificate_days_remaining,uptime_percent_24h}`
 | 端点 | 说明 | 主要参数 |
 |---|---|---|
 | `GET /api/v1/alerts` | 告警历史（附 `active` / `silences` / `notify` / `now`） | `limit` `offset` `state=all\|active\|resolved` `q` |
+| `GET /api/v1/alerts/archive` | 已恢复告警的滚动归档（含确认时间与备注） | `limit`（默认 50，上限 200） `offset` `from` `to`（Unix 秒，按 `startedAt` 过滤） |
 | `GET /api/v1/admin/notify/jobs` | 通知投递队列（附 `stats`） | `limit` `offset` `status=pending\|sent\|failed\|suppressed` |
 | `GET /api/v1/admin/audit` | 管理审计日志（附 `stats`） | `limit` `offset` `range=24h\|7d\|30d\|90d` `since` `until` `actor` `action` `q` |
 

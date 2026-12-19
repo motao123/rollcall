@@ -102,20 +102,26 @@ async function viewAlerts() {
       <div class="panel">
         ${pageItems.map((a) => {
           const active = !a.resolvedAt;
+          const acked = !!a.ackedAt;
+          // 控制面自检告警的节点 ID 是保留值 __control__，没有节点详情页可跳。
+          const isSelf = a.nodeId === '__control__';
           return `<div class="alert-item">
             <div class="alert-bar ${a.severity}"></div>
             <div class="alert-main">
               <div class="alert-title">
                 ${esc(a.ruleName)}
-                <span class="badge ${active ? (a.severity === 'critical' ? 'crit' : 'warn') : 'mute'}">${active ? '进行中' : '已恢复'}</span>
-                ${a.nodeId
+                <span class="badge ${active ? (acked ? 'ok' : (a.severity === 'critical' ? 'crit' : 'warn')) : 'mute'}">${active ? (acked ? '已确认' : '进行中') : '已恢复'}</span>
+                ${a.nodeId && !isSelf
                   ? `<a class="alert-link" href="#/nodes/${encodeURIComponent(a.nodeId)}">${esc(a.nodeName)}</a>`
                   : `<span class="alert-node">${esc(a.nodeName)}</span>`}
                 ${a.serviceName ? `<span class="alert-node">· ${esc(a.serviceName)}</span>` : ''}
               </div>
               <div class="alert-msg">${esc(a.message)}</div>
-              <div class="alert-time">${clock(a.startedAt)} 开始${a.resolvedAt ? ` · ${clock(a.resolvedAt)} 恢复` : ''}</div>
+              <div class="alert-time">${clock(a.startedAt)} 开始${a.resolvedAt ? ` · ${clock(a.resolvedAt)} 恢复` : ''}${acked ? ` · ${clock(a.ackedAt)} 已确认${a.ackNote ? '（' + esc(a.ackNote) + '）' : ''}` : ''}</div>
             </div>
+            ${active && !acked && canManage
+              ? `<div class="alert-act"><button class="btn tiny" type="button" data-ack-alert="${esc(a.id)}" title="确认后不再重复提醒与未确认升级">确认</button></div>`
+              : ''}
           </div>`;
         }).join('') || `<div class="empty">${state.search ? '没有匹配的告警记录' : '暂无告警记录'}</div>`}
         ${alertPages > 1 ? `<div class="table-pager" data-s="padding:0 14px 14px">
@@ -225,6 +231,43 @@ async function viewAlerts() {
       viewAlerts();
     };
   });
+  $$('[data-ack-alert]').forEach((b) => {
+    b.onclick = () => openAckDialog(b.dataset.ackAlert);
+  });
+}
+
+// openAckDialog 确认一条持续中的告警：可填备注。
+// 确认只停止重复提醒与升级，不关闭告警；指标恢复后仍会自动恢复并发恢复通知。
+function openAckDialog(alertId) {
+  const dlg = openDialog('确认告警', `
+    <p class="modal-sub">确认表示「已有人跟进」：该告警不再按间隔重复提醒，也不会触发未确认升级；告警本身继续跟踪，指标恢复时自动关闭并发送恢复通知。</p>
+    <form id="ackForm" class="form-grid">
+      <label class="field">
+        <span class="field-label">处理备注（可选，最多 200 字）</span>
+        <input name="note" maxlength="200" placeholder="例如：已登录排查 / 已知的备份任务导致">
+      </label>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">确认告警</button>
+        <button class="btn" type="button" data-close>取消</button>
+      </div>
+    </form>`);
+  dlg.querySelector('#ackForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    const d = formData(e.target);
+    btn.disabled = true;
+    try {
+      await adminApi('/api/admin/alerts/' + encodeURIComponent(alertId) + '/ack', {
+        method: 'POST', body: JSON.stringify({ note: String(d.note || '').trim() }),
+      });
+      toast('告警已确认');
+      dlg.close();
+      viewAlerts();
+    } catch (err) {
+      toast('确认失败：' + err.message, 'err');
+      btn.disabled = false;
+    }
+  };
 }
 
 // openSilenceDialog 设置或取消某个范围（global / 规则）的通知静默。
@@ -389,7 +432,7 @@ function openRuleDialog(rule, meta, nodes) {
         <input name="groups" value="${esc((r.groups || []).join(', '))}" placeholder="prod, test">
         <span class="field-hint">节点与分组建「或」关系；两者都留空表示全部节点</span>
       </label>
-      <label class="field" id="svcScope" data-s="display:none">
+      <label class="field" id="svcScope">
         <span class="field-label">定向服务（可多选，留空=全部服务）</span>
         <select name="serviceIds" multiple size="4">${svcOptions}</select>
         <span class="field-hint">仅服务类指标生效；服务未配置时保持为空</span>
@@ -427,11 +470,14 @@ function openRuleDialog(rule, meta, nodes) {
     const m = (meta.metrics || []).find((x) => x.value === metricSel.value);
     const noVal = !!(m && m.noVal);
     const isSvc = serviceMetrics.has(metricSel.value);
+    // 控制面自检指标（self_*）不作用于任何节点/服务：隐藏全部定向项，
+    // 避免用户选了"定向节点"却发现自检规则根本不看节点。
+    const isCtrl = String(metricSel.value || '').indexOf('self_') === 0;
     thWrap.style.display = noVal ? 'none' : '';
     opWrap.style.display = noVal ? 'none' : '';
     svcWrap.style.display = isSvc ? '' : 'none';
-    nodeWrap.style.display = isSvc ? 'none' : '';
-    groupWrap.style.display = isSvc ? 'none' : '';
+    nodeWrap.style.display = isSvc || isCtrl ? 'none' : '';
+    groupWrap.style.display = isSvc || isCtrl ? 'none' : '';
     if (m) {
       thUnit.textContent = m.unit ? '(' + m.unit + ')' : '';
       thHint.textContent = m.hint || '';
@@ -454,6 +500,7 @@ function openRuleDialog(rule, meta, nodes) {
     const noVal = isOffline || isSvcDown;
     const nodeSel = e.target.querySelector('[name=nodeIds]');
     const svcSel = e.target.querySelector('[name=serviceIds]');
+    const isCtrl = String(d.metric || '').indexOf('self_') === 0;
     const payload = {
       name: d.name,
       metric: d.metric,
@@ -461,9 +508,9 @@ function openRuleDialog(rule, meta, nodes) {
       duration: Number(d.duration) || 0,
       severity: d.severity,
       enabled: d.enabled,
-      nodeIds: nodeSel ? Array.from(nodeSel.selectedOptions).map((o) => o.value) : [],
-      groups: String(d.groups || '').split(',').map((s) => s.trim()).filter(Boolean),
-      serviceIds: svcSel ? Array.from(svcSel.selectedOptions).map((o) => o.value) : [],
+      nodeIds: isCtrl || !nodeSel ? [] : Array.from(nodeSel.selectedOptions).map((o) => o.value),
+      groups: isCtrl ? [] : String(d.groups || '').split(',').map((s) => s.trim()).filter(Boolean),
+      serviceIds: isCtrl || !svcSel ? [] : Array.from(svcSel.selectedOptions).map((o) => o.value),
     };
     const chanSel = e.target.querySelector('[name=channels]');
     if (chanSel) payload.channels = Array.from(chanSel.selectedOptions).map((o) => o.value);

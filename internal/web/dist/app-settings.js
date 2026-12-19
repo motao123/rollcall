@@ -220,11 +220,12 @@ async function viewSettings() {
   let health = null;
   let loadErr = '';
   let autoBk = null;
+  let remoteBk = null;
   let upgrades = { items: [], serverVersion: '' };
   let storage = null;
   let repSec = null;
   try {
-    const [n, svc, q, th, tk, hl, tp, ab, au, sg, rs] = await Promise.all([
+    const [n, svc, q, th, tk, hl, tp, ab, rb, au, sg, rs] = await Promise.all([
       adminApi('/api/admin/nodes'),
       adminApi('/api/admin/services'),
       adminApi('/api/admin/notify/jobs'),
@@ -233,6 +234,7 @@ async function viewSettings() {
       adminApi('/api/admin/health').catch(() => null),
       adminApi('/api/admin/theme-packs').catch(() => null),
       adminApi('/api/admin/backup/auto').catch(() => null),
+      adminApi('/api/admin/backup/remote').catch(() => null),
       adminApi('/api/admin/agent-upgrades').catch(() => null),
       adminApi('/api/admin/storage').catch(() => null),
       adminApi('/api/admin/report-security').catch(() => null),
@@ -240,6 +242,7 @@ async function viewSettings() {
     repSec = rs;
     health = hl;
     autoBk = ab;
+    remoteBk = rb;
     storage = sg;
     if (au) upgrades = au;
     nodes = n; services = svc; queue = q || queue; tokens = Array.isArray(tk) ? tk : [];
@@ -388,7 +391,7 @@ async function viewSettings() {
   }
   if (!SETTINGS_TABS.includes(tabId)) tabId = 'health';
 
-  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId });
+  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId });
 
   // 实例健康轮询：每次进入设置页重置定时器，避免离开后堆积多个 interval。
   if (healthTimer) clearInterval(healthTimer);
@@ -429,7 +432,13 @@ async function viewSettings() {
   bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd });
 }
 
-function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId }) {
+function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId }) {
+  const rb = remoteBk || { config: {}, status: {}, autoBackup: false };
+  const rbCfg = rb.config || {};
+  const rbStatus = rb.status || {};
+  const rbOn = !!rbCfg.enabled && !!rbCfg.kind;
+  const rbAuto = !!rb.autoBackup;
+  const rbKindNow = rbCfg.kind || '';
   return `
     <nav class="settings-tabs" id="settingsTabs" role="tablist" aria-label="设置分类">
       <button type="button" role="tab" id="stab-health" aria-controls="tp-health" aria-selected="${tabId === 'health'}" tabindex="${tabId === 'health' ? 0 : -1}" class="settings-tab${tabId === 'health' ? ' active' : ''}" data-tab="health">实例状态</button>
@@ -597,6 +606,8 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
             { type: 'number', hint: '0 = 只通知一次，不重复' })}
           ${field('离线宽限下限（秒）', 'nOfflineGrace', cfg.offlineGraceSec || 0,
             { type: 'number', hint: '0 = 不干预；「节点失联」规则至少持续这么久才告警（规则设得更长以规则为准）' })}
+          ${field('未确认升级阈值（分钟）', 'nEscalate', cfg.escalateMins || 0,
+            { type: 'number', hint: '0 = 关闭；告警持续超过该分钟数仍未在面板确认时，追加一次升级提醒' })}
         </div>
         <div class="sub-title" data-s="margin:16px 0 10px">降噪、摘要与到期提醒</div>
         <div class="form-grid">
@@ -608,6 +619,13 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           ${field('到期提醒提前天数', 'expiryDays', cfg.expiryDays == null ? 7 : cfg.expiryDays,
             { type: 'number', hint: '-1 关闭；0 表示仅到期当天提醒' })}
         </div>
+        <label class="field" data-s="margin-top:10px">
+          <span class="field-label">未确认升级渠道（可多选，留空 = 沿用规则自己的渠道）</span>
+          <select name="nEscalateChannels" multiple size="3">
+            ${(cfg.channels || []).map((c) => `<option value="${esc(c.id)}"${(cfg.escalateChannels || []).includes(c.id) ? ' selected' : ''}>${esc(c.name || c.type)}（${esc(c.type)}${c.enabled ? '' : '，已停用'}）</option>`).join('')}
+          </select>
+          <span class="field-hint">仅在「未确认升级阈值」大于 0 时生效；留空表示升级提醒仍发到触发规则的通知渠道。已确认的告警不会再提醒或升级。</span>
+        </label>
         <p class="field-hint" data-s="margin:6px 0 0">
           免打扰期间严重告警与恢复通知仍会发送；普通告警延后到窗口结束。窗口跨午夜时（例如 22 → 7）自动按次日计算。
         </p>
@@ -885,6 +903,52 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           </p>` : `
           <p class="field-hint section-hint">${esc(ab.reason || '未启用：启动时需提供备份密码（-backup-password-file 或 ROLLCALL_BACKUP_PASSWORD）。')}</p>`}
       </div>
+      <div class="panel panel-pad" data-s="margin-top:10px" id="remoteBackupPanel">
+        <div class="section-head" data-s="margin-bottom:10px">
+          <div class="sub-title">异地备份</div>
+          <span class="badge ${rbOn && rbStatus.enabled ? 'ok' : 'mute'}">${rbOn && rbStatus.enabled ? '已启用 · ' + (rbCfg.kind === 's3' ? 'S3 兼容' : 'WebDAV') : '未启用'}</span>
+          ${sectionActions(rbOn && rbStatus.enabled ? `远端保留 ${rbCfg.keep || 14} 份` : '',
+            rbOn && rbStatus.enabled ? '<button class="btn tiny primary" id="rbRunBtn" type="button">立即上传</button> <button class="btn tiny" id="rbListBtn" type="button">远端恢复</button>' : '')}
+        </div>
+        ${!rbAuto ? '<p class="field-hint" data-s="color:var(--warn)">自动备份未启用：需要先在服务端配置备份密码（-backup-password-file 或 ROLLCALL_BACKUP_PASSWORD），启用后才能保存并上传到远端。</p>' : ''}
+        ${rbOn && rbStatus.enabled ? `
+          <div class="grid-2" data-s="gap:18px;margin-bottom:10px">
+            <div>
+              <div class="kv-row"><span class="kv-key">最近上传</span><span class="kv-val">${rbStatus.lastAt ? clock(rbStatus.lastAt) : '尚未上传'}</span></div>
+              <div class="kv-row"><span class="kv-key">最近文件</span><span class="kv-val mono" data-s="font-size:11.5px">${esc(rbStatus.lastFile || '—')}</span></div>
+            </div>
+            <div>
+              <div class="kv-row"><span class="kv-key">累计上传</span><span class="kv-val">${rbStatus.uploaded || 0} 次 · 失败 ${rbStatus.failures || 0} 次</span></div>
+              <div class="kv-row"><span class="kv-key">最近错误</span><span class="kv-val">${rbStatus.lastError ? `<span data-s="color:var(--crit)">${esc(rbStatus.lastError)}</span>` : '<span class="text-faint">无</span>'}</span></div>
+            </div>
+          </div>` : ''}
+        <form id="rbForm" class="form-grid">
+          ${selectField('类型', 'rbKind', rbKindNow, [{ v: '', t: '关闭' }, { v: 'webdav', t: 'WebDAV（Nextcloud / 坚果云 / Alist 等）' }, { v: 's3', t: 'S3 兼容（R2 / OSS / COS / MinIO / B2）' }])}
+          ${field('远端保留份数', 'rbKeep', rbCfg.keep || 14, { type: 'number', hint: '1–365；超出后自动删除最旧的远端备份' })}
+          <div class="field" id="rbDavFields">
+            <label class="field"><span class="field-label">WebDAV 地址</span><input name="rbUrl" value="${esc(rbCfg.url || '')}" placeholder="https://dav.example.com/path/to/rollcall"></label>
+            <label class="field"><span class="field-label">用户名</span><input name="rbUser" value="${esc(rbCfg.username || '')}" autocomplete="off"></label>
+            <label class="field"><span class="field-label">密码 / 应用专用密码</span><input name="rbPass" type="password" value="${esc(rbCfg.password || '')}" autocomplete="new-password"></label>
+          </div>
+          <div class="field" id="rbS3Fields">
+            <label class="field"><span class="field-label">Endpoint</span><input name="rbEndpoint" value="${esc(rbCfg.endpoint || '')}" placeholder="https://account.r2.cloudflarestorage.com"></label>
+            <label class="field"><span class="field-label">Region</span><input name="rbRegion" value="${esc(rbCfg.region || '')}" placeholder="auto 或 us-east-1"></label>
+            <label class="field"><span class="field-label">Bucket</span><input name="rbBucket" value="${esc(rbCfg.bucket || '')}" placeholder="rollcall-backups"></label>
+            <label class="field"><span class="field-label">前缀（可选）</span><input name="rbPrefix" value="${esc(rbCfg.prefix || '')}" placeholder="rollcall"></label>
+            <label class="field"><span class="field-label">Access Key</span><input name="rbAk" value="${esc(rbCfg.accessKey || '')}" autocomplete="off"></label>
+            <label class="field"><span class="field-label">Secret Key</span><input name="rbSk" type="password" value="${esc(rbCfg.secretKey || '')}" autocomplete="new-password"></label>
+            ${checkbox('路径风格（Path-Style，MinIO 常用）', 'rbPathStyle', !!rbCfg.pathStyle)}
+          </div>
+          <div class="form-actions">
+            <button class="btn primary" type="submit"${rbAuto ? '' : ' disabled'}>保存异地备份配置</button>
+            <button class="btn" type="button" id="rbTestBtn"${rbAuto ? '' : ' disabled'}>测试连接</button>
+            <button class="btn" type="button" id="rbClearBtn">清空并关闭</button>
+          </div>
+        </form>
+        <p class="field-hint section-hint">
+          每次自动备份成功后上传加密的 .rcbk（仍受备份密码保护），远端只保留最近 N 份。目标默认拒绝回环/私网地址，自建内网 WebDAV/MinIO 需以 <code class="code-inline">-allow-private-offsite</code> 启动；凭据保存在服务端配置里，并随加密配置备份一起导出。密码/Secret Key 显示为掩码时表示保持不变。
+        </p>
+      </div>
     </section>
 
     <section class="section">
@@ -1117,6 +1181,88 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
         autoBkRun.disabled = false;
       }
     };
+  }
+
+  /* ---- 异地备份 ---- */
+  const rbForm = $('#rbForm');
+  if (rbForm) {
+    const rbKindSel = rbForm.querySelector('[name=rbKind]');
+    const rbSync = () => {
+      const k = rbKindSel ? rbKindSel.value : '';
+      const dav = $('#rbDavFields'), s3 = $('#rbS3Fields');
+      if (dav) dav.style.display = k === 'webdav' ? 'contents' : 'none';
+      if (s3) s3.style.display = k === 's3' ? 'contents' : 'none';
+    };
+    if (rbKindSel) rbKindSel.onchange = rbSync;
+    rbSync();
+    const rbVal = (n) => { const el = rbForm.querySelector('[name="' + n + '"]'); return el ? el.value : ''; };
+    const rbChk = (n) => { const el = rbForm.querySelector('[name="' + n + '"]'); return !!(el && el.checked); };
+    const readCfg = () => {
+      const k = rbKindSel ? rbKindSel.value : '';
+      return {
+        enabled: !!k, kind: k,
+        keep: Math.max(1, Math.min(365, Number(rbVal('rbKeep')) || 14)),
+        url: k === 'webdav' ? rbVal('rbUrl').trim() : '',
+        username: k === 'webdav' ? rbVal('rbUser').trim() : '',
+        password: k === 'webdav' ? rbVal('rbPass') : '',
+        endpoint: k === 's3' ? rbVal('rbEndpoint').trim() : '',
+        region: k === 's3' ? rbVal('rbRegion').trim() : '',
+        bucket: k === 's3' ? rbVal('rbBucket').trim() : '',
+        prefix: k === 's3' ? rbVal('rbPrefix').trim() : '',
+        accessKey: k === 's3' ? rbVal('rbAk').trim() : '',
+        secretKey: k === 's3' ? rbVal('rbSk') : '',
+        pathStyle: k === 's3' ? rbChk('rbPathStyle') : false,
+      };
+    };
+    rbForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = rbForm.querySelector('button[type=submit]');
+      if (btn) btn.disabled = true;
+      try {
+        await adminApi('/api/admin/backup/remote', { method: 'PUT', body: JSON.stringify(readCfg()) });
+        toast('异地备份配置已保存');
+        viewSettings();
+      } catch (err) {
+        toast('保存失败：' + err.message, 'err');
+        if (btn) btn.disabled = false;
+      }
+    };
+    const rbTestBtn = $('#rbTestBtn');
+    if (rbTestBtn) rbTestBtn.onclick = async () => {
+      const cfg = readCfg();
+      if (!cfg.kind) { toast('请先选择异地备份类型（WebDAV 或 S3 兼容）', 'err'); return; }
+      rbTestBtn.disabled = true;
+      try {
+        await adminApi('/api/admin/backup/remote/test', { method: 'POST', body: JSON.stringify(cfg) });
+        toast('连接测试通过：远端可写');
+      } catch (err) {
+        toast('连接测试失败：' + err.message, 'err');
+      }
+      rbTestBtn.disabled = false;
+    };
+    const rbClearBtn = $('#rbClearBtn');
+    if (rbClearBtn) rbClearBtn.onclick = async () => {
+      if (!(await modalConfirm('关闭异地备份', '确认清空异地备份配置并停止上传？远端已有文件不会被删除。', { danger: true, okText: '清空并关闭' }))) return;
+      try {
+        await adminApi('/api/admin/backup/remote', { method: 'PUT', body: JSON.stringify({ enabled: false, kind: '', keep: 14 }) });
+        toast('异地备份已关闭');
+        viewSettings();
+      } catch (err) { toast('关闭失败：' + err.message, 'err'); }
+    };
+    const rbRunBtn = $('#rbRunBtn');
+    if (rbRunBtn) rbRunBtn.onclick = async () => {
+      rbRunBtn.disabled = true;
+      try {
+        await adminApi('/api/admin/backup/remote/run', { method: 'POST' });
+        toast('已上传最近一份自动备份到远端');
+        viewSettings();
+      } catch (err) {
+        toast('上传失败：' + err.message, 'err');
+        rbRunBtn.disabled = false;
+      }
+    };
+    const rbListBtn = $('#rbListBtn');
+    if (rbListBtn) rbListBtn.onclick = () => openRemoteRestoreDialog();
   }
 
   /* ---- 外观主题 ---- */
@@ -1481,6 +1627,11 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
       reportMonthly: c('reportMonthly'),
       reportHour: Number(v('reportHour')),
       offlineGraceSec: Math.max(0, Number(v('nOfflineGrace')) || 0),
+      escalateMins: Math.max(0, Number(v('nEscalate')) || 0),
+      escalateChannels: (() => {
+        const sel = document.querySelector('#view [name="nEscalateChannels"]');
+        return sel ? Array.from(sel.selectedOptions).map((o) => o.value) : [];
+      })(),
       channels: chState,
     };
     const r = await adminApi('/api/admin/settings', { method: 'POST', body: JSON.stringify(body) });
@@ -1766,4 +1917,50 @@ systemctl enable --now rollcall-agent`;
       toast('轮换失败：' + err.message, 'err');
     }
   };
+}
+
+// openRemoteRestoreDialog 列出远端备份并恢复到本机（先下载、解密校验，再整体覆盖配置）。
+function openRemoteRestoreDialog() {
+  (async () => {
+    let items = [];
+    try {
+      const r = await adminApi('/api/admin/backup/remote/list');
+      items = r.items || [];
+    } catch (e) {
+      toast('读取远端备份列表失败：' + e.message, 'err');
+      return;
+    }
+    if (!items.length) { toast('远端还没有备份文件', 'err'); return; }
+    const dlg = openDialog('从远端恢复备份', `
+      <p class="modal-sub">下载远端备份并用备份密码解密，然后与「导入配置备份」一样整体覆盖当前配置（节点、探测、规则、设置与聚合历史）。恢复前建议先做一次本地备份。</p>
+      <form id="rbRestoreForm" class="form-grid">
+        ${selectField('远端备份文件', 'rbName', items[0].name, items.map((o) => ({ v: o.name, t: o.name + ' · ' + bytes(o.size || 0) })))}
+        <label class="field"><span class="field-label">备份密码</span><input name="rbRestorePass" type="password" autocomplete="off" required></label>
+        ${checkbox('我确认恢复会覆盖当前配置', 'rbRestoreConfirm', false)}
+        <div class="form-actions">
+          <button class="btn danger" type="submit">下载并恢复</button>
+          <button class="btn" type="button" data-close>取消</button>
+        </div>
+      </form>`);
+    dlg.querySelector('#rbRestoreForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const ck = e.target.querySelector('[name=rbRestoreConfirm]');
+      if (!ck || !ck.checked) { toast('请先勾选确认', 'err'); return; }
+      const f = formData(e.target);
+      const btn = e.target.querySelector('button[type=submit]');
+      btn.disabled = true;
+      try {
+        const r = await adminApi('/api/admin/backup/remote/restore', {
+          method: 'POST',
+          body: JSON.stringify({ name: f.rbName, password: f.rbRestorePass, confirm: true }),
+        });
+        dlg.close();
+        toast('已从远端恢复：' + (r.nodes || 0) + ' 节点 / ' + (r.services || 0) + ' 服务 / ' + (r.rules || 0) + ' 规则');
+        viewSettings();
+      } catch (err) {
+        toast('恢复失败：' + err.message, 'err');
+        btn.disabled = false;
+      }
+    };
+  })();
 }

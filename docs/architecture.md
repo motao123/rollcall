@@ -28,6 +28,15 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 - **存储**：`internal/store` 单实例内存态 + 三份落盘：`state.json`（配置/当前态/近 24h 原始点）、`history.json`（1m/5m/1h 分层聚合）、`series/<id>.json.gz`（节点历史分片，独立 5 分钟节奏）。
 - **写入链**：`internal/atomicfile`（临时文件 → fsync → rename → 尽力 fsync 目录）；启动时 `internal/instancelock` 独占锁定 `-data/.instance.lock`。
 - **告警/通知**：`alert` 只负责判定并入队，`outbox` 负责退避重试与持久化，`notify` 负责通道与受信任本地插件。
+- **控制面自检**：`alert` 引擎除节点/服务规则外还评估 `self_*` 规则（指标由主程序注入：数据盘剩余 `statfs`、
+  快照最近成功落盘距今秒数、自动备份/异地备份最近错误、通知队列 failed 任务数）。自检告警使用保留节点 ID
+  `__control__`（展示名「控制面」），不写入 Nodes 表，公开状态页时间线/活动流显式过滤。
+- **告警确认/升级/归档**：`Alert` 新增 `ackedAt/ackNote`；确认只抑制重复提醒与升级，不改变恢复判定；引擎在每轮评估末尾对
+  「持续超阈值且未确认」的活跃告警补发一次升级提醒（升级渠道为空时沿用规则渠道）；告警置为已恢复时在锁内排队、
+  解锁后由 `store.FlushAlertArchive` 追加到滚动归档（`GET /api/v1/alerts/archive` 查询）。
+- **异地备份**：`internal/offsite` 提供 WebDAV 与 S3 兼容（标准库 SigV4）两类目标，`backupjob.Manager` 在本地备份成功后
+  上传并按保留数清理；配置存于 settings `offsiteBackup`（凭据以掩码下发、按目标一致才复用）；出站走 `netguard`，
+  `-allow-private-offsite` 显式放行私网；恢复接口共用 `applyRestore`，恢复后重建异地运行态。
 - **探测**：`probe` 从服务端发起，出站地址经 `netguard` 校验（SSRF 防护，默认拒绝私网/metadata）。
 - **认证**：`auth`（PBKDF2 管理员、会话 HMAC、TOTP）、`webauthn`（Passkey ES256/P-256，零依赖）；会话放 HttpOnly + SameSite=Strict Cookie，写操作额外要求 `X-Requested-With`。
 
@@ -38,9 +47,11 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 ├── .instance.lock          单实例锁（点文件：不进入存储统计/备份枚举）
 ├── state.json / history.json / series/*.json.gz
 ├── audit.log(.1)           审计日志（内存保留最近 1 万条，文件按大小滚动）
+├── alerts-archive.jsonl(+.1…4) 已恢复告警的滚动归档（4MiB/份，最多 5 份；v1.53.0）
 ├── admin-user.json         管理员（仅 PBKDF2 哈希与 TOTP/Passkey 元数据）
 ├── session.key / admin.token
 ├── backups/                加密备份（默认 24h、保留 14 份，可选）
+├── backups/offsite-status.json 异地备份运行状态（最近上传/错误与计数）
 └── backup-status.json
 ```
 
@@ -77,7 +88,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 |---|---|---|
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
-| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍（31 条断言） |
+| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板（实测 38 条断言） |
 | 配色 | `node tools/check-contrast.mjs` | 深浅主题 WCAG 对比度 |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
 
@@ -89,3 +100,15 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 |---|---|---|
 | 公开状态页运行时 | v1.52.0 起 `/status` 加载自研 `status-ui.js`（约 13KB，gzip ~4KB）替代 Vue 3 runtime（111KB，gzip 42KB）+ 重写的纯函数 `ep-shim.js` | 已落地：响应式（Proxy）+ `h()` vnode + 就地 patch；列表/搜索/筛选/图表详情/事件/活动/主题切换回归通过，CSP 违规 0 |
 | `viewSettings` 函数级拆分 | v1.52.0 起：`viewSettings` 本体保留数据准备与编排（约 300 行），模板抽出 `settingsTemplate(ctx)`（约 525 行）、事件绑定抽出 `bindSettingsEvents(ctx)`（约 580 行） | 已落地：六页签 DOM 类名/元素数与拆分前逐项一致，`ui-check` 34/34 |
+
+## 8. 控制面自检指标（v1.53.0）
+
+| 指标 | 单位 | 默认规则 | 数据来源 / 缺失语义 |
+|---|---|---|---|
+| `self_disk_free` | % | `< 10%` 持续 600s，critical | 数据目录所在文件系统 `Bavail/Blocks`（`statfs`）；失败则缺失 |
+| `self_save_age` | 秒 | `> 300`，critical | `SaveStats.LastSuccess` 距当前秒数；启动后尚未成功保存过时缺失 |
+| `self_backup_failed` | 0/1 | `> 0`，critical | 本地自动备份 `lastError` 或已启用的异地备份 `lastError` 非空时为 1；自动备份未启用/从未运行过时缺失 |
+| `self_notify_failed` | 条 | `> 0`，warn | 通知队列中 `status=failed`（重试耗尽）的实时存量，不是累计计数器 |
+
+缺失指标按「暂无数据」处理：不触发新告警，并关闭该规则名下既有告警（避免自动备份被关闭后告警永不恢复）。
+默认规则通过 `ensureDefaultRules` 的 `selfRulesInitialized` 标记一次性播种，老版本升级后自动补齐。

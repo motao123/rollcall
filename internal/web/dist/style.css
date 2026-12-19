@@ -869,6 +869,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .alert-bar.warn { background: var(--warn); }
 .alert-bar.info { background: var(--accent); }
 .alert-main { min-width: 0; flex: 1; }
+/* 告警条目右侧操作列（确认按钮）：固定在右上角，不挤压正文换行 */
+.alert-act { flex: none; align-self: flex-start; }
 .alert-title {
   font-size: 12.5px;
   font-weight: 600;

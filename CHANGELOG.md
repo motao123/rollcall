@@ -3,6 +3,56 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.53.0（2026-12-19，控制面自监控 + 告警确认/升级/归档 + 异地备份）
+
+**控制面自监控（P0-1）**：
+
+- 4 条内置 `self_*` 自检规则（默认启用，可启停/调阈值/选通道/套用模板）：
+  `self_disk_free`（数据盘剩余 %，默认 <10% 持续 10 分钟）、`self_save_age`（快照停滞秒数，默认 >300s）、
+  `self_backup_failed`（本地/异地自动备份最近失败）、`self_notify_failed`（通知队列 failed 实时存量）
+- 引擎新增 `self_*` 评估分支：不依赖节点、不受节点维护窗口/告警豁免影响；使用保留节点 ID `__control__`
+  （展示名「控制面」）；`store.OpenAlert` 允许无节点自检告警；公开状态页时间线与活动流过滤自检告警/事件
+- 主程序注入指标提供者（`statfs` 取 `Bavail/Blocks`、`SaveStats.LastSuccess`、备份/异地状态、队列实时统计）；
+  新增 `-allow-private-offsite` 等与异地备份相关装配；`ensureDefaultRules` 增加 `selfRulesInitialized`
+  一次播种标记，老版本升级自动补齐自检规则
+- 规则元数据/校验：`validMetric`/`thresholdRange`/`normalizeOp` 支持 4 个自检指标；自检规则强制清空
+  `nodeIds/groups/serviceIds`；规则表单对自检指标隐藏定向项
+
+**告警确认、未确认升级与历史归档（P0-3）**：
+
+- `Alert` 新增 `ackedAt/ackNote`；新增 `POST /api/admin/alerts/{id}/ack`（可带备注，最多 200 字；
+  不存在 404、已恢复 409）。确认后不再重复提醒、不再升级；告警仍持续跟踪，恢复时照常关闭并通知
+- 通知配置新增 `escalateMins`（0=关闭）与 `escalateChannels`；设置页增加阈值与渠道多选。
+  引擎每轮评估末尾对「持续超阈值且未确认」的活跃告警追加一次升级提醒（渠道为空沿用规则自身渠道；
+  同一告警只升级一次；`repeatInterval=0` 时升级仍生效）
+- 告警首次置为已恢复时（含规则/节点/服务删除等全部关闭路径）追加到 `alerts-archive.jsonl`
+  （4MiB 滚动、最多 5 份、fsync）；新增 `GET /api/v1/alerts/archive?from=&to=&limit=&offset=`
+  （按 `startedAt` 过滤、坏行跳过、按时间倒序）；告警页展示确认标记/备注与「确认」按钮
+
+**异地备份（P0-2）**：
+
+- 新增 `internal/offsite`（零依赖）：WebDAV（PUT/GET/DELETE/PROPFIND，Basic 认证）与 S3 兼容
+  （标准库实现 SigV4、ListObjectsV2 分页、路径/虚拟主机风格）；`IsBackupName` 白名单杜绝路径穿越；
+  复用 `netguard` 出站策略（默认拒绝私网/回环/metadata，`-allow-private-offsite` 显式放行）；
+  不跟随 3xx；`MaxObjectBytes=32MB`；错误信息只保留错误码/截断消息，不含凭据
+- `backupjob.Manager`：自动备份本地成功后上传并按「时间戳 + 同秒序号」清理远端旧份（默认保留 14）；
+  上传失败不回滚本地备份，记入 `OffsiteStatus`（`LastError` 供自检规则与状态卡读取）；状态持久化到
+  `offsite-status.json`；新增 `UploadLatestOffsite` / `RemoteList` / `RemoteGet`
+- 设置页「存储备份 → 异地备份」卡片：WebDAV/S3 切换、保存（脱敏掩码 + 按类型与目标一致才复用旧凭据）、
+  测试连接（探针上传后删除）、立即上传、远端恢复对话框（文件名白名单 + 确认 + 备份密码）
+- 新增路由：`GET/PUT /api/admin/backup/remote`、`POST .../remote/test|run|restore`、`GET .../remote/list`；
+  恢复接口抽出共享 `applyRestore`，远端恢复与本地导入共用校验/通知重载；恢复后重建异地备份运行态
+- 配置备份包含全部设置（含异地备份配置），文档说明备份文件与密码需妥善保管
+
+**测试与文档**：
+
+- 新增 Go 测试：告警自检/确认/升级（3 个用例）、存储归档/归档滚动/队列健康度（4 个）、
+  offsite WebDAV 生命周期/私网拒绝/禁重定向/S3 SigV4 与生命周期（6 个）、backupjob 异地上传/清理/失败记录/
+  同秒排序（4 个）、web 接口层告警确认+归档、自检规则创建、异地备份配置+测试+上传+远端恢复（4 个）
+- `ui-check` 新增 4 条断言（自检规则 4 条、自检指标隐藏定向项、归档接口可用、存储页异地备份面板），实测 **38/38**
+- 文档：README 新增 §4.3 异地备份与告警确认/升级/归档/自检说明、参数与接口表；`docs/architecture.md`
+  数据布局/数据流/自检指标表与测试计数；`docs/release-checklist.md` 断言计数更新为 38
+
 ### v1.52.0（2026-12-19，公开页移除 Vue runtime + viewSettings 函数级拆分）
 
 **公开状态页自研轻量运行时**（删除 `vendor/vue/vue.global.prod.js` 111KB / gzip 42KB）：
