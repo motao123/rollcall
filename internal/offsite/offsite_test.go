@@ -188,13 +188,16 @@ func TestOffsiteRejectsPrivateByDefault(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := Config{Enabled: true, Kind: KindWebDAV, URL: srv.URL, Username: "u", Password: "p"}
-	tgt, err := New(cfg)
-	if err != nil {
-		t.Fatalf("New: %v", err)
+	// 私网 IP 字面量应在构造目标时就被拒绝（保存/测试连接阶段即失败），
+	// 而不是等真正上传时才报错——否则界面显示"已启用"、备份时才失败。
+	if _, err := New(cfg); err == nil {
+		t.Fatal("默认应拒绝私网目标（构造目标即报错）")
 	}
-	err = tgt.Put(context.Background(), "rollcall-auto-20261219-120000.rcbk", []byte("x"))
-	if err == nil {
-		t.Fatal("默认应拒绝私网目标")
+	// 放行私网后同一地址可用，确认拒绝来自 netguard 策略而非地址本身无效
+	allowPrivate.Store(true)
+	defer allowPrivate.Store(false)
+	if _, err := New(cfg); err != nil {
+		t.Fatalf("开启 -allow-private-offsite 后应允许私网目标: %v", err)
 	}
 }
 

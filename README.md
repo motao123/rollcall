@@ -2,7 +2,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.53.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.53.1**（`./rollcall-server -version` 可查）。
 
 > **最短路径（5 步，约 3 分钟）**——细节见下文「五、快速开始」：
 >
@@ -264,8 +264,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   用备份密码解密并校验通知配置，再走与本地导入完全相同的覆盖流程（恢复后重建异地备份运行态）
 - **安全**：凭据在接口响应中以 `********` 脱敏、按「类型 + 目标地址」一致才复用旧凭据
   （换服务商/主机必须重填）；目标默认拒绝回环/私网/CGNAT/metadata，自建内网服务需
-  `-allow-private-offsite`；不跟随 3xx，避免 Basic 凭据与备份内容被转发；WebDAV 密码与 S3 Secret Key
-  保存在服务端配置（随加密配置备份一起导出，故备份文件与密码仍需妥善保管）
+  `-allow-private-offsite`；**IP 字面量在保存配置与测试连接时即预检拒绝**
+  （域名解析结果在拨号时校验）；不跟随 3xx，避免 Basic 凭据与备份内容被转发；
+  WebDAV 密码与 S3 Secret Key 保存在服务端配置（随加密配置备份一起导出，故备份文件与密码仍需妥善保管）
 - 接口：`GET/PUT /api/admin/backup/remote`、`POST /api/admin/backup/remote/test`、
   `POST /api/admin/backup/remote/run`、`GET /api/admin/backup/remote/list`、
   `POST /api/admin/backup/remote/restore`（均需管理会话/令牌；列表与恢复仅接受自动备份命名白名单）

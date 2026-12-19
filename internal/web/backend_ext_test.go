@@ -385,6 +385,33 @@ func TestBackupRemoteAPIAndRestore(t *testing.T) {
 	}
 }
 
+func TestBackupRemoteRejectsPrivateAddress(t *testing.T) {
+	offsite.SetAllowPrivateTargets(false)
+	defer offsite.SetAllowPrivateTargets(false)
+	st := store.New(t.TempDir())
+	mgr, err := backupjob.New(backupjob.Config{
+		Dir: t.TempDir(), Interval: time.Hour, Keep: 5,
+		Password: "restore-pass-123", Store: st,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(st, nil, alert.New(st), Config{AdminToken: extAdminToken, AutoBackup: mgr})
+	h := srv.Handler()
+	body := map[string]any{
+		"enabled": true, "kind": "webdav", "url": "http://127.0.0.1:19080/dav",
+		"username": "u", "password": "p", "keep": 3,
+	}
+	w := extDoReq(t, h, http.MethodPut, "/api/admin/backup/remote", body)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "不被允许") {
+		t.Fatalf("私网目标保存时应 400 拒绝，实际 %d: %s", w.Code, w.Body.String())
+	}
+	// 被拒绝后不应把配置落库
+	if cfg, _, _ := srv.loadOffsiteConfig(); cfg.Enabled || cfg.Kind != "" {
+		t.Fatalf("拒绝的配置不应落库: %+v", cfg)
+	}
+}
+
 func TestBackupRemoteRequiresAutoBackup(t *testing.T) {
 	st := store.New(t.TempDir())
 	srv := New(st, nil, alert.New(st), Config{AdminToken: extAdminToken})

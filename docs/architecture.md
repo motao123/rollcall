@@ -36,6 +36,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   解锁后由 `store.FlushAlertArchive` 追加到滚动归档（`GET /api/v1/alerts/archive` 查询）。
 - **异地备份**：`internal/offsite` 提供 WebDAV 与 S3 兼容（标准库 SigV4）两类目标，`backupjob.Manager` 在本地备份成功后
   上传并按保留数清理；配置存于 settings `offsiteBackup`（凭据以掩码下发、按目标一致才复用）；出站走 `netguard`，
+  IP 字面量在构造目标时预检拒绝（保存/测试阶段即返回错误），域名解析结果在拨号时校验；
   `-allow-private-offsite` 显式放行私网；恢复接口共用 `applyRestore`，恢复后重建异地运行态。
 - **探测**：`probe` 从服务端发起，出站地址经 `netguard` 校验（SSRF 防护，默认拒绝私网/metadata）。
 - **认证**：`auth`（PBKDF2 管理员、会话 HMAC、TOTP）、`webauthn`（Passkey ES256/P-256，零依赖）；会话放 HttpOnly + SameSite=Strict Cookie，写操作额外要求 `X-Requested-With`。

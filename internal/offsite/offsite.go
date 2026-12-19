@@ -228,10 +228,26 @@ func parseTargetURL(raw string) (*url.URL, error) {
 }
 
 // New 按配置构造目标；调用方需保证 cfg 已 Normalize/Validate。
+//
+// 目标地址在构造时就按出站策略预检：IP 字面量（回环/私网/metadata 等）
+// 在保存与连接测试阶段直接拒绝，而不是等到真正上传时才发现失败——
+// 否则配置界面会显示"已启用"，直到下一次备份才在状态里看到错误。
+// 域名的解析结果仍在拨号（netguard.DialContext）时校验，DNS rebinding 无法绕过。
 func New(cfg Config) (Target, error) {
 	cfg.Normalize()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
+	}
+	rawURL := cfg.Endpoint
+	if cfg.Kind == KindWebDAV {
+		rawURL = cfg.URL
+	}
+	u, err := parseTargetURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := (netguard.Policy{AllowPrivate: allowPrivate.Load()}).CheckURL(u); err != nil {
+		return nil, fmt.Errorf("目标地址不被允许: %w（自建内网服务请以 -allow-private-offsite 启动）", err)
 	}
 	switch cfg.Kind {
 	case KindWebDAV:

@@ -3,6 +3,17 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.53.1（2026-12-19，异地备份目标地址在保存阶段预检）
+
+- `offsite.New` 构造目标时即按 `netguard.Policy.CheckURL` 预检地址：回环/私网/metadata 等
+  IP 字面量在保存配置与测试连接阶段就返回 400（提示可用 `-allow-private-offsite` 放行），
+  修复「配置保存成功、面板显示已启用、直到下次备份才在上传时报错」的假成功
+- 域名解析结果仍在拨号时校验（DNS rebinding 无法绕过），不改变既有出站策略
+- 测试：`TestOffsiteRejectsPrivateByDefault` 断言构造即拒绝并验证放行开关生效；
+  新增 `TestBackupRemoteRejectsPrivateAddress` 断言 PUT 私网目标 400 且配置不落库
+- 生产验证时发现的缺陷：v1.53.0 上向面板 PUT 私网 WebDAV 目标返回 200 并保存，
+  已在 v1.53.1 修复并重新上线；验证时误存的配置已清理
+
 ### v1.53.0（2026-12-19，控制面自监控 + 告警确认/升级/归档 + 异地备份）
 
 **控制面自监控（P0-1）**：
