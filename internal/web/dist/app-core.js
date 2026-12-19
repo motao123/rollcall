@@ -42,6 +42,8 @@ const state = {
   // streamAlive 由 SSE 的 hello/ping/error 维护。
   liveFails: 0,
   streamAlive: false,
+  // 节点卡片模式分块渲染：0 表示使用默认每批 12 张，点「显示更多」后累加。
+  nodeCardLimit: 0,
   timers: [],
 };
 
@@ -248,11 +250,43 @@ function sectionActions(meta, buttons = '') {
 
 /* ---------------- 请求 ---------------- */
 
-async function api(path) {
+/* 全局请求进度条（#reqBar）：只统计交互触发的请求。
+   超过 180ms 才显现（快请求不闪），隐藏前至少可见 300ms（避免一闪而过）；
+   背景轮询传 { background: true } 不计入，否则每 30 秒闪一下很打扰。 */
+const reqTracker = { pending: 0, showTimer: null, hideTimer: null, shownAt: 0 };
+function reqStart() {
+  reqTracker.pending++;
+  if (reqTracker.pending !== 1) return;
+  clearTimeout(reqTracker.showTimer);
+  reqTracker.showTimer = setTimeout(() => {
+    const bar = document.getElementById('reqBar');
+    if (bar && reqTracker.pending > 0) {
+      bar.classList.add('on');
+      reqTracker.shownAt = Date.now();
+    }
+  }, 180);
+}
+function reqEnd() {
+  reqTracker.pending = Math.max(0, reqTracker.pending - 1);
+  if (reqTracker.pending !== 0) return;
+  clearTimeout(reqTracker.showTimer);
+  const bar = document.getElementById('reqBar');
+  if (!bar) return;
+  const elapsed = Date.now() - reqTracker.shownAt;
+  const wait = bar.classList.contains('on') ? Math.max(0, 300 - elapsed) : 0;
+  clearTimeout(reqTracker.hideTimer);
+  reqTracker.hideTimer = setTimeout(() => {
+    if (reqTracker.pending === 0) bar.classList.remove('on');
+  }, wait);
+}
+
+async function api(path, opts = {}) {
   // 没有超时的 fetch 会永久挂起：轮询回调 await 住之后再也不返回，
   // 表现为"页面卡在旧数据上，手动刷新才恢复"。
+  const background = !!opts.background;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 12000);
+  if (!background) reqStart();
   let r;
   try {
     r = await fetch(path, {
@@ -271,6 +305,7 @@ async function api(path) {
     throw e;
   } finally {
     clearTimeout(timer);
+    if (!background) reqEnd();
   }
   if (r.status === 401) {
     authLost();
@@ -348,6 +383,7 @@ function clearSearch() {
     state.alertRecPage = 1;
     state.auditPage = 1;
   }
+  state.nodeCardLimit = 0;
   return render();
 }
 
@@ -419,6 +455,39 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el && el.closest && el.closest('.field.invalid, .login-field.invalid')) clearFieldError(el);
+}, true);
+
+/* 统一接管原生校验气泡：给所有表单加 novalidate（含之后动态创建的弹窗表单），
+   在提交捕获阶段逐字段 checkValidity()（会同步触发 invalid → 上面的 setFieldError
+   渲染中文行内错误）。有错就阻止提交并聚焦第一个无效字段。
+   目的：各浏览器表现一致，不再出现「原生气泡 + 行内提示」两套文案叠在一起。 */
+function markNoValidate(root) {
+  if (!root || root.nodeType !== 1) return;
+  if (root.tagName === 'FORM') root.noValidate = true;
+  if (root.querySelectorAll) root.querySelectorAll('form').forEach((f) => { f.noValidate = true; });
+}
+markNoValidate(document.body);
+new MutationObserver((muts) => {
+  for (const m of muts) {
+    for (const n of m.addedNodes) if (n.nodeType === 1) markNoValidate(n);
+  }
+}).observe(document.body, { childList: true, subtree: true });
+document.addEventListener('submit', (e) => {
+  const form = e.target;
+  if (!form || form.tagName !== 'FORM') return;
+  markNoValidate(form);
+  let firstInvalid = null;
+  for (const el of Array.from(form.elements)) {
+    if (!el.willValidate) continue;
+    if (!el.checkValidity() && !firstInvalid) firstInvalid = el;
+  }
+  if (!firstInvalid) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  try {
+    firstInvalid.focus();
+    if (firstInvalid.scrollIntoView) firstInvalid.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  } catch (_) { /* 隐藏字段无法聚焦时忽略 */ }
 }, true);
 
 // 会话失效统一入口：停掉轮询并弹出登录页。authRequired 同时是

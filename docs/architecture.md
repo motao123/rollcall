@@ -93,7 +93,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
 | 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；跨界面强调色一致性；校验文档断言数、版本号、Go 版本与 index.html 脚本清单一致（共 26 项） |
-| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级（共 54 条断言，示例数据实测 52/52） |
+| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级、窄屏滚动提示与卡片分块（共 56 条断言，示例数据实测 54/54） |
 | 配色 | `node tools/check-contrast.mjs` | 深浅主题 WCAG 对比度 |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
 
@@ -147,3 +147,15 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 反馈通道 | `app-admin.js` `toast()`、`withBusy()` | Toast `z-index: 400`（高于弹窗 300），错误红底 `--toast-err-bg`（白字对比度 ≥6:1）、`role=alert`、4.6s；`withBusy` 统一提交中锁定 |
 | 键盘与检索 | `app.js` | 修饰键组合不拦截；弹窗打开时屏蔽全局快捷键；`?` 快捷键弹窗；`/` 仅搜索可用时生效；移动端搜索浮层；搜索清空与无结果空状态恢复 |
 | 表格无障碍 | `app-tables.js` | `.table-wrap` 可聚焦 `role=region`；分页按钮 `aria-label` + 翻页焦点保持；排序表头保留原 `title` 并追加「点击排序」 |
+
+## 11. v1.58.0 交互反馈收尾
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 校验接管 | `app-core.js` | `markNoValidate()` 给初始与动态创建的表单设 `noValidate`；`submit` 捕获阶段逐字段 `checkValidity()` → 中文行内 `.field-err`，无效则 `preventDefault + stopImmediatePropagation` 并聚焦首个错误字段 |
+| 全局请求进度条 | `index.html` `#reqBar`、`app-core.js` `reqStart/reqEnd`、`app-admin.js`、`style.css` | 交互触发的 `api()` / `adminApi()` 超过 180ms 显现、至少可见 300ms；轮询传 `{ background: true }` 不触发；`z-index: 500`，缩减动效时静态显示 |
+| 弹窗滚动锁定 | `app-statuspage.js` `enhanceDialog()`、`style.css` | 打开时 `body.modal-open { overflow: hidden }`，`dialogStack` 空时恢复 |
+| 窄屏表格提示 | `app-tables.js` `syncTableScrollHints()`、`style.css` | `scrollWidth - clientWidth > 2` 时在容器后插入 `.scroll-hint`，滚到最右淡出，缩放/列显隐后重算 |
+| 卡片分块加载 | `app-views-overview.js`、`app-core.js` `state.nodeCardLimit` | 卡片视图首批 12 张 +「显示更多（剩余 N 台）」；筛选/检索变化重置 |
+| 监控页令牌对齐 | `monitor-panel/index.html` → `monitor.*` | 中性底色 / 文字层级 / 字体栈（13.5px/1.6、Noto Sans SC 回退）/ `--r-sm` 对齐管理台；`build.mjs --check` 守护 |
+| 公开页窄屏密度 | `status.css` `@media (max-width: 520px)` | 只收紧纵向间距与内边距；390px / 15 节点页高 7078 → 6805px |

@@ -134,6 +134,7 @@ function enhanceDialog(mask) {
   }
   const prevFocus = document.activeElement;
   dialogStack.push(mask);
+  document.body.classList.add('modal-open');
   if (!mask.contains(document.activeElement)) {
     const first = modal.querySelector('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])') ||
       modal.querySelector('[data-ok], button.primary, button.danger, button, [href]');
@@ -148,6 +149,8 @@ function enhanceDialog(mask) {
   mask.remove = function () {
     const i = dialogStack.indexOf(mask);
     if (i >= 0) dialogStack.splice(i, 1);
+    // 最后一个弹窗关闭后才解锁背景滚动
+    if (!dialogStack.length) document.body.classList.remove('modal-open');
     origRemove();
     if (prevFocus && prevFocus !== document.body && document.contains(prevFocus)) {
       try { prevFocus.focus(); } catch (_) {}

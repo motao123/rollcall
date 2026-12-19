@@ -75,6 +75,43 @@ function setColumnHidden(table, idx, hidden) {
     const cell = tr.children[idx];
     if (cell) cell.style.display = hidden ? 'none' : '';
   });
+  syncTableScrollHints();
+}
+
+/* 横向溢出提示：表格在窄屏放不下时，在容器下方给一行「左右滑动查看全部列」。
+   只在真的溢出时才插入 DOM；滚到最右端时淡出；窗口缩放/列显隐变化后重算。 */
+function syncTableScrollHintState(wrap) {
+  const hint = wrap && wrap.__scrollHint;
+  if (!hint) return;
+  const atEnd = wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 2;
+  hint.classList.toggle('at-end', atEnd);
+}
+
+function updateTableScrollHint(wrap) {
+  if (!wrap) return;
+  const overflowing = wrap.scrollWidth - wrap.clientWidth > 2;
+  if (!overflowing) {
+    wrap.classList.remove('is-scrollable-x');
+    if (wrap.__scrollHint && wrap.__scrollHint.isConnected) wrap.__scrollHint.remove();
+    wrap.__scrollHint = null;
+    return;
+  }
+  wrap.classList.add('is-scrollable-x');
+  let hint = wrap.__scrollHint;
+  if (!hint || !hint.isConnected) {
+    hint = document.createElement('div');
+    hint.className = 'scroll-hint';
+    hint.setAttribute('aria-hidden', 'true');
+    hint.textContent = '左右滑动查看全部列 →';
+    wrap.after(hint);
+    wrap.__scrollHint = hint;
+    wrap.addEventListener('scroll', () => syncTableScrollHintState(wrap), { passive: true });
+  }
+  syncTableScrollHintState(wrap);
+}
+
+function syncTableScrollHints() {
+  $$('#view .table-wrap').forEach(updateTableScrollHint);
 }
 
 function bindColumnPicker(table, ths, eligible, hidden) {
@@ -210,4 +247,12 @@ function enhanceTables() {
     }
     applyTablePagination(table);
   });
+  // 放在最后：此时分页器/列显隐已处理完，宽度才是最终值
+  syncTableScrollHints();
 }
+
+let __tableHintTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(__tableHintTimer);
+  __tableHintTimer = setTimeout(syncTableScrollHints, 120);
+});

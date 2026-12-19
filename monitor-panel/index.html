@@ -20,15 +20,16 @@
 
 :root {
   /* 底色与线条：浅灰底 + 纯白卡片，靠 1px 边框分层而不是投影 */
-  --bg: #f3f5f8;
+  /* 中性底色 / 文字层级与管理台 style.css 对齐（v1.58.0，同一套设计语言） */
+  --bg: #f5f6f8;
   --panel: #ffffff;
-  --line: #e3e8ef;
+  --line: #e4e7ec;
   --line-2: #eef1f6;
-  --line-3: #d8dfe8;
+  --line-3: #d3d8e0;
 
   /* 文字层级：fg 正文 / fg-2 次级 / fg-3 辅助（仅用于大字号或非文本） */
-  --fg: #0f1729;
-  --fg-2: #475569;
+  --fg: #111827;
+  --fg-2: #4b5563;
   --fg-3: #6b7787;
 
   /* 语义色：accent 主色、ok 正常、warn 注意、crit 危险 */
@@ -44,7 +45,7 @@
   --crit-soft: #fef2f2;
 
   --r: 10px;
-  --r-sm: 6px;
+  --r-sm: 7px;
   --shadow: 0 1px 2px rgba(15, 23, 41, .04), 0 2px 6px rgba(15, 23, 41, .045);
 
   /* 面层与交互色：单独抽出来，暗色主题只需覆盖这一组 */
@@ -62,14 +63,14 @@
 
 /* 暗色主题：只覆盖色彩变量，不改任何布局 —— 两种主题共用同一套几何 */
 html[data-theme="dark"] {
-  --bg: #0e1318;
-  --panel: #161d25;
-  --line: #242e39;
+  --bg: #0d1117;
+  --panel: #141a22;
+  --line: #232c38;
   --line-2: #1c242e;
-  --line-3: #313d4b;
+  --line-3: #2f3a49;
 
-  --fg: #e8eef5;
-  --fg-2: #a4b1c0;
+  --fg: #e6edf3;
+  --fg-2: #9ba7b4;
   --fg-3: #7e8b99;
 
   --accent: #6ea8d8;
@@ -84,7 +85,7 @@ html[data-theme="dark"] {
 
   --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 8px rgba(0, 0, 0, .28);
 
-  --panel-2: #1a222b;
+  --panel-2: #1a212b;
   --hover: #1d2731;
   --seg-bg: #1b232c;
   --chip-bg: #1e2731;
@@ -104,8 +105,9 @@ html, body {
 body {
   background: var(--bg);
   color: var(--fg);
-  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-        "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  font: 13.5px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+        "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+        "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   -webkit-font-smoothing: antialiased;
   padding-bottom: 40px;
 }

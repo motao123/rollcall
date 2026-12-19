@@ -621,6 +621,7 @@ async function boot() {
       state.alertPage = 1;
       state.alertRecPage = 1;
       state.auditPage = 1;
+      state.nodeCardLimit = 0;
     }
     syncSearchClear();
     clearTimeout(st);
@@ -768,7 +769,8 @@ async function boot() {
     if (state.route === 'nodes' && state.param) return; // 详情页单独节奏
     if (state.rendering) return;
     try {
-      const [ov, nodes] = await Promise.all([api('/api/overview'), api('/api/nodes')]);
+      // 后台轮询传 background：不触发顶栏全局进度条，避免每 30 秒闪一下
+      const [ov, nodes] = await Promise.all([api('/api/overview', { background: true }), api('/api/nodes', { background: true })]);
       markSynced();
       const sig = JSON.stringify([ov, nodes]);
       if (sig !== state.liveSig) {
@@ -811,8 +813,8 @@ async function boot() {
     detailFetching = true;
     try {
       const pair = await Promise.all([
-        api('/api/nodes/' + id),
-        api(`/api/nodes/${id}/series?range=${range}`),
+        api('/api/nodes/' + id, { background: true }),
+        api(`/api/nodes/${id}/series?range=${range}`, { background: true }),
       ]);
       markSynced();
       const sig = JSON.stringify(pair);

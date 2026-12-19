@@ -29,45 +29,50 @@ function lsSet(key, legacy, v) {
 // 登录后所有管理请求都靠同源 Cookie；写操作额外带 X-Requested-With，
 // 与服务端的 CSRF 校验配套。
 async function adminApi(path, opts = {}) {
-  const method = (opts.method || 'GET').toUpperCase();
-  const headers = { Accept: 'application/json', ...(opts.headers || {}) };
-  if (opts.body != null) headers['Content-Type'] = 'application/json';
-  if (method !== 'GET' && method !== 'HEAD') headers['X-Requested-With'] = 'XMLHttpRequest';
-  // 写操作最慢的是远端连通性测试 / 备份上传，统一给 30 秒上限：
-  // 没有超时的请求一旦被中间层静默挂住，按钮会永远停在禁用态。
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 30000);
-  let r;
+  reqStart();
   try {
-    const { timeoutMs, signal, ...fetchOpts } = opts;
-    r = await fetch(path, {
-      ...fetchOpts,
-      headers,
-      credentials: 'same-origin',
-      signal: signal || ctl.signal,
-    });
-  } catch (e) {
-    if (e && e.name === 'AbortError') {
-      const err = new Error('请求超时（30 秒），请稍后重试');
+    const method = (opts.method || 'GET').toUpperCase();
+    const headers = { Accept: 'application/json', ...(opts.headers || {}) };
+    if (opts.body != null) headers['Content-Type'] = 'application/json';
+    if (method !== 'GET' && method !== 'HEAD') headers['X-Requested-With'] = 'XMLHttpRequest';
+    // 写操作最慢的是远端连通性测试 / 备份上传，统一给 30 秒上限：
+    // 没有超时的请求一旦被中间层静默挂住，按钮会永远停在禁用态。
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 30000);
+    let r;
+    try {
+      const { timeoutMs, signal, ...fetchOpts } = opts;
+      r = await fetch(path, {
+        ...fetchOpts,
+        headers,
+        credentials: 'same-origin',
+        signal: signal || ctl.signal,
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        const err = new Error('请求超时（30 秒），请稍后重试');
+        err.status = 0;
+        throw err;
+      }
+      const err = new Error('网络请求失败，请检查与服务端的连接');
       err.status = 0;
       throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    const err = new Error('网络请求失败，请检查与服务端的连接');
-    err.status = 0;
-    throw err;
+    const txt = await r.text();
+    let data = null;
+    try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = { raw: txt }; }
+    if (r.status === 401) authLost();
+    if (!r.ok) {
+      const err = new Error((data && (data.error || data.message)) || ('HTTP ' + r.status));
+      err.status = r.status;
+      throw err;
+    }
+    return data;
   } finally {
-    clearTimeout(timer);
+    reqEnd();
   }
-  const txt = await r.text();
-  let data = null;
-  try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = { raw: txt }; }
-  if (r.status === 401) authLost();
-  if (!r.ok) {
-    const err = new Error((data && (data.error || data.message)) || ('HTTP ' + r.status));
-    err.status = r.status;
-    throw err;
-  }
-  return data;
 }
 
 let toastTimer = null;

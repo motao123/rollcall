@@ -94,7 +94,7 @@ done; done
 
 | # | 检查 | 命令 | 期望 |
 |---|---|---|---|
-| 6.1 | UI 不变量 | `RCP_PASSWORD=... node tools/ui-check.mjs` | 全绿（共 54 条断言，示例数据实测 52/52；CI 的 `ui` job 已对 demo 实例自动执行） |
+| 6.1 | UI 不变量 | `RCP_PASSWORD=... node tools/ui-check.mjs` | 全绿（共 56 条断言，示例数据实测 54/54；CI 的 `ui` job 已对 demo 实例自动执行） |
 | 6.2 | 安全头与证书 | `node tools/audit-headers.mjs` | 12/12 通过，证书剩余 ≥14 天 |
 | 6.3 | 对比度 | `node tools/check-contrast.mjs` | `fail=0` |
 | 6.4 | 公开页 | `curl -s -o /dev/null -w '%{http_code}' https://<域名>/status` | 200 |

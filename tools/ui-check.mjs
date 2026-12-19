@@ -308,16 +308,17 @@ try {
       open: true, role: m.getAttribute('role'), modal: m.getAttribute('aria-modal'),
       labelled: !!(t && t.id && m.getAttribute('aria-labelledby') === t.id),
       focusInside: m.contains(a),
+      locked: document.body.classList.contains('modal-open'),
     };
   })())`);
-  await sess.ok('弹窗具备 dialog 语义且焦点进入', dlg.open && dlg.role === 'dialog' && dlg.modal === 'true' && dlg.labelled && dlg.focusInside,
+  await sess.ok('弹窗具备 dialog 语义且焦点进入', dlg.open && dlg.role === 'dialog' && dlg.modal === 'true' && dlg.labelled && dlg.focusInside && dlg.locked,
     JSON.stringify(dlg));
 
-  // Esc 关闭最上层弹窗，并把焦点还给打开它的按钮
+  // Esc 关闭最上层弹窗，并把焦点还给打开它的按钮；同时解除背景滚动锁定
   await sess.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await new Promise((r) => setTimeout(r, 300));
-  const esc = await sess.eval(`JSON.stringify({ masks: document.querySelectorAll('.modal-mask').length, activeId: document.activeElement && document.activeElement.id || '' })`);
-  await sess.ok('Esc 关闭弹窗并归还焦点', esc.masks === 0 && esc.activeId === 'editAccountBtn', JSON.stringify(esc));
+  const esc = await sess.eval(`JSON.stringify({ masks: document.querySelectorAll('.modal-mask').length, activeId: document.activeElement && document.activeElement.id || '', bodyLocked: document.body.classList.contains('modal-open') })`);
+  await sess.ok('Esc 关闭弹窗并归还焦点', esc.masks === 0 && esc.activeId === 'editAccountBtn' && esc.bodyLocked === false, JSON.stringify(esc));
 
   // 表头排序：键盘可聚焦 + Enter 切换并写 aria-sort
   await sess.goto('#/nodes', 1500);
@@ -584,7 +585,7 @@ try {
     const inp = form.querySelector('[name=name]');
     const field = inp.closest('.field');
     const errEl = field.querySelector('.field-err');
-    const first = { invalid: field.classList.contains('invalid'), aria: inp.getAttribute('aria-invalid'), err: errEl ? errEl.textContent : '', role: errEl ? errEl.getAttribute('role') : '' };
+    const first = { invalid: field.classList.contains('invalid'), aria: inp.getAttribute('aria-invalid'), err: errEl ? errEl.textContent : '', role: errEl ? errEl.getAttribute('role') : '', noValidate: form.noValidate === true };
     inp.value = 'ui-check 临时节点';
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     const second = { invalid: field.classList.contains('invalid'), err: !!field.querySelector('.field-err') };
@@ -594,7 +595,7 @@ try {
   })()`);
   await sess.ok('必填校验显示行内中文错误且修正后清除', !inlineErr.missing && inlineErr.first.invalid &&
     inlineErr.first.aria === 'true' && /请填写此项/.test(inlineErr.first.err) && inlineErr.first.role === 'alert' &&
-    !inlineErr.second.invalid && !inlineErr.second.err, JSON.stringify(inlineErr));
+    inlineErr.first.noValidate && !inlineErr.second.invalid && !inlineErr.second.err, JSON.stringify(inlineErr));
 
   // 快捷键弹窗 + 修饰键不误触发 + 错误 Toast 层级高于弹窗
   await sess.goto('#/overview', 1800);
@@ -623,11 +624,45 @@ try {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await new Promise((r) => setTimeout(r, 100));
     const closed = !document.querySelector('.modal-mask');
-    return JSON.stringify({ afterCtrl, dlgTitle, kbds, tz, mz, visible, closed });
+    const reqBar = document.querySelector('#reqBar');
+    return JSON.stringify({ afterCtrl, dlgTitle, kbds, tz, mz, visible, closed,
+      reqBar: !!reqBar && Number(getComputedStyle(reqBar).zIndex) >= 400 });
   })()`);
   await sess.ok('快捷键弹窗可用且 Ctrl 组合键不误触发', kbd.dlgTitle === '键盘快捷键' && kbd.kbds >= 5 && kbd.closed &&
     kbd.afterCtrl.refreshClicks === 0 && kbd.afterCtrl.themeSame, JSON.stringify(kbd));
-  await sess.ok('错误 Toast 层级高于弹窗且出现在视口内', kbd.tz > kbd.mz && kbd.visible, `toast z=${kbd.tz} modal z=${kbd.mz} visible=${kbd.visible}`);
+  await sess.ok('错误 Toast 层级高于弹窗且出现在视口内', kbd.tz > kbd.mz && kbd.visible && kbd.reqBar, `toast z=${kbd.tz} modal z=${kbd.mz} visible=${kbd.visible} reqBar=${kbd.reqBar}`);
+
+  /* ---------- 10. 窄屏细节：横向滚动提示 / 卡片分块加载（v1.58.0） ---------- */
+  await sess.setViewport({ width: 390, height: 844, mobile: false });
+  await sess.eval(`(()=>{ try { localStorage.setItem('rollcall-nodes-view','table'); } catch (e) {} return 1; })()`).catch(() => {});
+  await sess.goto('#/nodes', 1800);
+  await sess.waitStableView({ selector: '#view .nodes-table' });
+  const narrowHint = await sess.eval(`JSON.stringify((()=>{
+    const wrap = document.querySelector('#view .table-wrap');
+    const hint = wrap ? wrap.__scrollHint || wrap.nextElementSibling : null;
+    const over = wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
+    return { over, scrollableClass: !!(wrap && wrap.classList.contains('is-scrollable-x')),
+      hintText: hint && hint.classList.contains('scroll-hint') ? hint.textContent : '', hintVisible: !!(hint && getComputedStyle(hint).display !== 'none') };
+  })())`);
+  await sess.ok('窄屏宽表出现横向滚动提示', narrowHint.over > 50 && narrowHint.scrollableClass && /左右滑动/.test(narrowHint.hintText) && narrowHint.hintVisible, JSON.stringify(narrowHint));
+
+  await sess.eval(`(()=>{ try { localStorage.setItem('rollcall-nodes-view','cards'); } catch (e) {} return 1; })()`);
+  await sess.goto('#/nodes', 1800);
+  await sess.waitStableView({ selector: '#view .node-card' });
+  const cardsChunk = await sess.eval(`(async () => {
+    const count = () => document.querySelectorAll('#view .node-card').length;
+    const first = count();
+    const more = document.querySelector('#nodeCardsMore');
+    const moreText = more ? more.textContent.trim() : '';
+    if (more) { more.click(); await new Promise((r) => setTimeout(r, 700)); }
+    const after = document.querySelectorAll('#view .node-card').length;
+    const btnGone = !document.querySelector('#nodeCardsMore');
+    return JSON.stringify({ first, moreText, after, btnGone });
+  })()`);
+  await sess.ok('节点卡片视图分块渲染并可加载更多', cardsChunk.first === 12 && /显示更多/.test(cardsChunk.moreText) && cardsChunk.after > cardsChunk.first && cardsChunk.btnGone, JSON.stringify(cardsChunk));
+  // 还原视口与视图偏好，避免影响后续步骤/截图
+  await sess.eval(`(()=>{ try { localStorage.removeItem('rollcall-nodes-view'); } catch (e) {} return 1; })()`);
+  await sess.setViewport({ width: 1366, height: 900, mobile: false });
 
   await sess.goto('/', 2000);
   await sess.shot('ui-check-final');

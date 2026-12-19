@@ -456,6 +456,11 @@ async function viewNodes() {
   const emptyNodes = state.search
     ? emptyForSearch('节点')
     : emptyStateHTML('没有符合条件的节点', { hint: '当前筛选条件下没有节点；调整上方服务商 / 分组 / 状态筛选，或点击「重置筛选」。' });
+  // 卡片模式分块渲染：大机群在手机上不必一次性渲染上百张卡片
+  const CARD_PAGE = 12;
+  const cardLimit = state.nodeCardLimit > 0 ? state.nodeCardLimit : CARD_PAGE;
+  const shownCards = list.slice(0, cardLimit);
+  const hiddenCards = Math.max(0, list.length - shownCards.length);
 
   $('#view').innerHTML = `
     <section class="section">
@@ -475,7 +480,7 @@ async function viewNodes() {
         ${(f.provider || f.group || f.state || state.search) ? `<span class="section-meta">已启用筛选</span>` : ''}
       </div>
       ${viewMode === 'cards'
-        ? `<div class="node-grid">${list.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}</div>
+        ? `<div class="node-grid">${shownCards.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}${hiddenCards ? `<div class="node-cards-more" data-s="grid-column:1/-1"><button class="btn sm" id="nodeCardsMore" type="button">显示更多（剩余 ${hiddenCards} 台）</button></div>` : ''}</div>
            <p class="field-hint" data-s="margin-top:8px">批量操作请切换到表格视图</p>`
         : `
       <div id="batchBar" hidden class="batch-bar">
@@ -513,6 +518,8 @@ async function viewNodes() {
       </table></div>`}
     </section>`;
   bindNodeClicks();
+  const cardsMore = document.getElementById('nodeCardsMore');
+  if (cardsMore) cardsMore.onclick = () => { state.nodeCardLimit = cardLimit + CARD_PAGE; viewNodes(); };
   const wiz2 = document.getElementById('wizBtn2');
   if (wiz2) wiz2.onclick = showAgentWizard;
   const nzBtn = document.getElementById('nezhaBtn');
@@ -529,22 +536,24 @@ async function viewNodes() {
   };
   const bindFilter = (id, key) => {
     const el = document.getElementById(id);
-    if (el) el.onchange = () => { state.nodeFilter[key] = el.value; syncNodesHash(); viewNodes(); };
+    if (el) el.onchange = () => { state.nodeFilter[key] = el.value; state.nodeCardLimit = 0; syncNodesHash(); viewNodes(); };
   };
   bindFilter('filterProvider', 'provider');
   bindFilter('filterGroup', 'group');
   $$('[data-state-chip]').forEach((b) => {
-    b.onclick = () => { state.nodeFilter.state = b.dataset.stateChip || ''; syncNodesHash(); viewNodes(); };
+    b.onclick = () => { state.nodeFilter.state = b.dataset.stateChip || ''; state.nodeCardLimit = 0; syncNodesHash(); viewNodes(); };
   });
   $$('[data-view-mode]').forEach((b) => {
     b.onclick = () => {
       localStorage.setItem('rollcall-nodes-view', b.dataset.viewMode);
+      state.nodeCardLimit = 0;
       viewNodes();
     };
   });
   const reset = document.getElementById('filterReset');
   if (reset) reset.onclick = () => {
     state.nodeFilter = { provider: '', group: '', state: '' };
+    state.nodeCardLimit = 0;
     syncNodesHash();
     viewNodes();
   };

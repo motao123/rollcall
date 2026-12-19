@@ -2569,3 +2569,52 @@ tbody tr:has(.row-sel:checked):hover { background: color-mix(in srgb, var(--acce
   .modal { max-width: 100%; width: 100%; max-height: 88vh; border-radius: 16px 16px 0 0; padding: 18px 16px calc(14px + env(safe-area-inset-bottom, 0px)); border-left: 0; border-right: 0; border-bottom: 0; }
   .empty { padding: 34px 16px; }
 }
+
+/* ============================================================
+   v1.58.0 全局请求反馈、弹窗滚动锁定与窄屏细节
+   ============================================================ */
+
+/* 全局请求进度条（#reqBar）：顶部 2px 钢蓝滑动条，z-index 高于顶栏与弹窗 */
+.req-bar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  z-index: 500;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.req-bar.on { opacity: 1; }
+.req-bar::before {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: 36%;
+  background: var(--accent);
+  border-radius: 0 2px 2px 0;
+  animation: reqSlide 0.9s var(--ease-out) infinite;
+}
+@keyframes reqSlide {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(310%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .req-bar::before { animation: none; width: 100%; opacity: 0.55; }
+}
+
+/* 弹窗打开时锁定背景滚动（窄屏底部抽屉尤其需要，避免背景跟着手指滚动） */
+body.modal-open { overflow: hidden; }
+
+/* 横向可滚动表格的提示：仅在容器真的溢出时由 app-tables.js 插入 */
+.scroll-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--fg-3);
+  text-align: center;
+  transition: opacity var(--dur-1) ease;
+}
+.scroll-hint.at-end { opacity: 0; }
+
+/* 窄屏节点卡片分块加载 */
+.node-cards-more { text-align: center; padding: 2px 0 4px; }

@@ -10,6 +10,8 @@
 </head>
 <body class="auth-checking">
 <a class="skip-link" id="skipLink" href="#mainContent">跳到主要内容</a>
+<!-- 全局请求进度条：交互触发的请求超过 180ms 才显现，弱网下给整体反馈（轮询请求不触发） -->
+<div id="reqBar" class="req-bar" aria-hidden="true"></div>
 <!-- 首屏加载占位：会话探测返回前先给状态提示，弱网下不再是整页白屏；
      auth-checking 移除后自动隐藏（无需 JS 操作 DOM）。 -->
 <div id="bootSplash" role="status" aria-label="正在载入面板">
