@@ -3,13 +3,14 @@
 > 面向二次开发与排障：一页看清进程边界、数据流、持久化与前端加载方式。
 > 安装/升级/安全边界见 [README.md](../README.md)，逐版本变更见 [CHANGELOG.md](../CHANGELOG.md)。
 
-## 1. 三个二进制
+## 1. 二进制
 
 | 二进制 | 职责 | 关键约束 |
 |---|---|---|
 | `rollcall-server` | 接收上报、存储、告警、探测、Web/API、公开状态页、备份 | 唯一可监听端口与持久化的进程 |
 | `rollcall-agent` | 只读采集并单向 POST 上报 | 不 import `os/exec`、不 `net.Listen`；唯一代码替换路径是本机签名清单自更新 |
 | `rollcall-mcp` | 只读 MCP stdio 客户端 | 用只读作用域令牌查询面板 API，不接触节点 |
+| `rollcall-vantage` | 多视角探测 worker（独立令牌 `X-Vantage-Token`） | 只拉探测目标 + 上报结果；不复用 Agent 通道、不接收管理指令；无入站监听 |
 | `rollsign` | 发行/更新签名工具 | 私钥只在签名机 |
 
 ## 2. 数据流
@@ -49,6 +50,8 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 ├── state.json / history.json / series/*.json.gz
 ├── audit.log(.1)           审计日志（内存保留最近 1 万条，文件按大小滚动）
 ├── alerts-archive.jsonl(+.1…4) 已恢复告警的滚动归档（4MiB/份，最多 5 份；v1.53.0）
+├── heartbeats.json         心跳项（间隔/宽限/最近上报；v1.56.0）
+├── vantage/                workers.json（多视角 worker 与令牌）+ results.json（最新探测结果，24h 过期；v1.56.0）
 ├── admin-user.json         管理员（仅 PBKDF2 哈希与 TOTP/Passkey 元数据）
 ├── session.key / admin.token
 ├── backups/                加密备份（默认 24h、保留 14 份，可选）
@@ -89,11 +92,16 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 |---|---|---|
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
-| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板（实测 38 条断言） |
+| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；校验文档断言数、版本号、Go 版本与 index.html 脚本清单一致 |
+| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示（共 46 条断言，示例数据实测 44/44） |
 | 配色 | `node tools/check-contrast.mjs` | 深浅主题 WCAG 对比度 |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
 
 慢链路调试：`RCP_WAIT_SCALE=3 node tools/ui-check.mjs <base>` 放大导航与稳定性等待（断言不变）。
+
+> 实测发现 Chromium 同源 HTTP/1.1 连接上限为 6：页面卸载时不主动关闭 SSE，连续整页刷新 5 次后
+> 新页面的 `/api/admin/settings` 等请求会被排队约 10 秒（面板停在静态骨架）。`app.js` 已在
+> `pagehide` 调用 `__closeStream()` 主动关闭 EventSource，`ui-session.goto` 导航前也会显式关闭。
 
 ## 7. 关键重构记录（已评估并落地）
 
@@ -113,3 +121,15 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 缺失指标按「暂无数据」处理：不触发新告警，并关闭该规则名下既有告警（避免自动备份被关闭后告警永不恢复）。
 默认规则通过 `ensureDefaultRules` 的 `selfRulesInitialized` 标记一次性播种，老版本升级后自动补齐。
+
+## 9. v1.56.0 新增子系统
+
+| 子系统 | 入口 | 要点 |
+|---|---|---|
+| 容量趋势预测 | `alert/trend.go`、`alert.AlertRule` 指标 `pred_disk_days` / `pred_traffic_days` | 1h 历史线性回归（≥12 点、跨度 ≥4h、末点 ≤2h）；流量按周期已用/已过时间外推（周期 ≥6h）；数据不足=无数据不触发；默认规则 warn，老实例用 `predRulesInitialized` 独立播种 |
+| 心跳/被动监测 | `internal/heartbeat`、`GET/POST /api/ping/<token>`、规则 `heartbeat_missed` | 48 位十六进制 token；`hb_*` 虚拟节点告警；`r_heartbeat` 默认启用；公开过滤时间线与活动流；删除心跳项时关闭活跃告警；`pagehide` SSE 修复见 §6 |
+| 多视角探测 | `cmd/vantage`、`internal/vantage`、`/api/vantage/targets|report`、`/api/admin/vantages*` | worker 只拉启用服务并上报；`X-Vantage-Token` 独立鉴权；结果 24h 过期、最多 20 workers；服务页「外部视角」列 |
+| 通知通道扩充 | `notify/channels_extra.go` | Slack / Discord / ntfy / Pushover / 企业微信应用消息（token 缓存 7200s）；响应只取状态码/平台错误码；测试覆盖 5 个通道 |
+| Windows Agent | `internal/collect/collect_windows.go`（`//go:build windows`） | kernel32/psapi/iphlpapi 系统调用：CPU、内存、系统盘、负载近似、进程数、TCP 连接数、按网卡汇总收发（按计数器去重 NDIS 过滤驱动镜像；oper=5 才计入）；Swap 不采集（避免 100% 误报）；网卡 32 位计数回绕为已知限制 |
+| v1 API 与 OpenAPI | `web/apiv1_more.go`、`web/openapi.go` | `/api/v1/nodes|services|rules` 分页；`/api/v1/openapi.json` 公开；测试对路由表全部 `/api/v1/` 路由与文档 paths 双向比对 |
+| 版本更新提示 | `internal/updatecheck`、`GET /api/admin/update-check`、`-update-check` | 仅提示不替换；netguard 出站策略、不跟随 3xx；成功缓存 6h、失败 2min；要求正式 `vX.Y.Z` 且链接限 `https://github.com/` |

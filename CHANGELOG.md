@@ -3,6 +3,66 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.56.0（2026-12-19，P1/P2 余项：趋势预测 + 心跳 + 多视角探测 + 通道扩充 + Windows Agent + API v1/OpenAPI + 更新提示）
+
+**容量趋势预测（P1-2）**：
+- 新增派生指标 `pred_disk_days`（磁盘写满预计天数，1h 历史线性回归）与 `pred_traffic_days`（流量配额耗尽预计天数）；
+  样本不足/趋势不增长/节点离线/周期 <6 小时视为无数据不触发；数据不足时自动恢复既有告警
+- 默认规则 `r_pred_disk`（<7 天，warn）、`r_pred_traffic`（<3 天，warn）通过 `predRulesInitialized` 独立播种；
+  模板、规则元数据、阈值区间与默认 op 同步；新增 3 个确定性单测（线性/守卫/流量）
+
+**心跳 / 被动监测（P1-1）**：
+- 新增 `internal/heartbeat`：`heartbeats.json`（fsync）、间隔 1s–7d、48 位十六进制 token、公开上报
+  `GET/POST /api/ping/<token>`（`?msg=`/正文备注 ≤200 字、停用/未知统一 404、no-store）、损坏文件隔离
+- 新增内置规则 `r_heartbeat`（metric `heartbeat_missed`、默认启用 critical），告警使用虚拟节点 `hb_*`
+  （`model.IsVirtualNode`），不进入公开时间线/活动流、不生成节点详情链接；恢复时归档；删除心跳项关闭名下活跃告警
+- 管理接口 `GET/POST /api/admin/heartbeats`、`PUT/DELETE /api/admin/heartbeats/{id}`；设置页新增「心跳监控」面板
+  （新增/编辑/启停/复制地址/删除）；老实例用 `heartbeatRulesInitialized` 播种
+- 测试：heartbeat 包 3 个（生命周期/校验/损坏隔离）、告警引擎 2 个（触发恢复归档/Duration）、web 2 个（接口+ping/规则校验）
+
+**多视角探测（P1-3）**：
+- 新增 `internal/vantage`（workers/results 持久化、24h 过期、最多 20 workers/20000 结果、计数器去重）与
+  `cmd/vantage` worker：独立令牌 `X-Vantage-Token` 拉取 `/api/vantage/targets`、探测后 POST `/api/vantage/report`；
+  不复用 Agent 通道，不接收管理指令；未知服务 ID 被忽略、数值上界裁剪
+- 管理接口 `/api/admin/vantages*`；服务探测页新增「外部视角」列（悬停列出各 worker 结果）；设置页新增「多视角探测节点」面板
+  （创建返回 token + 启动命令、启停、删除）；release 增加 `rollcall-vantage-linux-{amd64,arm64,arm,386}`（20 产物）
+- 测试：vantage 包 2 个、web 接口 1 个
+
+**通知通道扩充（P2）**：Slack / Discord / ntfy（JSON 发布、Bearer token、优先级 1–5） / Pushover（表单、status=1 校验） /
+企业微信应用消息（gettoken + access_token 缓存 7200s、errcode 透传）；共 15 个内置通道；5 个 httptest 单测。
+- 错误信息只保留状态码/平台错误码，不回显响应体；长文本按平台上限截断（Slack 3500、Discord 1900、Pushover 1024/250、企微 600 字）
+
+**Windows Agent 核心指标（P2）**：
+- 新增 `internal/collect/collect_windows.go`（kernel32/psapi/iphlpapi 系统调用，零外部依赖）：CPU（GetSystemTimes）、
+  内存（GlobalMemoryStatusEx）、系统盘（GetDiskFreeSpaceExW）、运行时长、进程数（GetPerformanceInfo）、
+  TCP 连接数（GetTcpTable）、按网卡汇总收发字节（GetIfTable，按计数器去重 NDIS 过滤驱动镜像、仅 oper=5、排除回环/隧道）
+- 明确取舍：Swap 不采集（AvailPageFile 是进程可提交上限，按它会误报 100%）；负载为 CPU×核数近似；网卡为 32 位计数（4GB 回绕）
+- `collect_other.go` 标签改为 `!linux && !windows`；本机 Windows 实测测试通过（内存/磁盘/CPU/进程/TCP/网卡均取到真实值）
+
+**API v1 全量收口 + OpenAPI（P2）**：
+- 新增 `/api/v1/nodes`（`q`/`group`）、`/api/v1/services`（`nodeId`/`q`）、`/api/v1/rules` 分页接口（统一信封）
+- 新增公开 `GET /api/v1/openapi.json`（OpenAPI 3.0.3）；测试将文档 paths 与路由表全部 `/api/v1/` 路由双向比对防漂移
+
+**控制端更新提示（P2）**：
+- 新增 `internal/updatecheck`（GitHub Releases 查询；netguard 出站策略、不跟随 3xx；成功缓存 6h、错误 2min；
+  只接受正式 `vX.Y.Z`、链接限 `https://github.com/`；dev 版本不判断有更新）
+- 启动参数 `-update-check`（默认关闭）；`GET /api/admin/update-check`；设置页实例状态显示更新提示（只提示不替换）
+
+**SSE 连接池修复**：
+- 实测 Chromium 同源 HTTP/1.1 上限 6：页面卸载时不主动关闭 EventSource，连续整页刷新 5 次后新页面
+  `/api/admin/settings` 等请求被排队约 10 秒（停在静态骨架）。`app.js` 在 `pagehide` 调用 `__closeStream()`，
+  `tools/ui-session.mjs` 的 `goto` 在导航前也显式关闭，10 次循环重载不再卡顿
+
+**前端与护栏（P1-4）**：
+- 新增 `tools/frontend-unit.mjs`：用 `node:vm` 加载 status-ui.js/ep-shim.js 测响应式合并调度/computed/
+  h()/组件 slots/ElButton link/ElCard 属性转发；并校验文档断言数、README 版本号与 CHANGELOG 一致、
+  Go 版本要求与 go.mod 一致、index.html 脚本清单与目录文件一致；接入 CI `test` job
+- `tools/ui-check.mjs` 增至 46 条断言（新增心跳入口/创建上报删除、多视角创建删除、服务页外部视角列、
+  更新检查默认关闭），示例数据实测 44/44
+
+**文档**：README 新增功能条目、§4.4、15 通道表、参数/接口表、Windows 限制与 20 产物；架构文档新增 §9 与二进制/数据布局/
+验证表格；发版清单数量更新（20 二进制、25 资产、20/20 digest、断言 46 条）；CI 产物计数 16→20。
+
 ### v1.53.1（2026-12-19，异地备份目标地址在保存阶段预检）
 
 - `offsite.New` 构造目标时即按 `netguard.Policy.CheckURL` 预检地址：回环/私网/metadata 等

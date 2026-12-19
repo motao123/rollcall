@@ -2,7 +2,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.53.1**（`./rollcall-server -version` 可查）。
+当前版本 **v1.56.0**（`./rollcall-server -version` 可查）。
 
 > **最短路径（5 步，约 3 分钟）**——细节见下文「五、快速开始」：
 >
@@ -146,7 +146,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   留空表示对所有节点生效；规则收紧后，超出范围的旧告警自动关闭
 - **节点令牌轮换**：设置页「节点管理 → 接入」可一键轮换，旧令牌立即失效，页面同步给出新的 agent.json
 
-**通知通道（10 个，参考 certimate / dnsmgr / domain-admin 设计）**
+**通知通道（15 个，参考 certimate / dnsmgr / domain-admin 设计）**
 
 | 通道 | 类型标识 | 说明 |
 |---|---|---|
@@ -159,6 +159,11 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 | PushPlus | `pushplus` | Token，支持群组推送 |
 | Gotify（自建） | `gotify` | 服务地址 + Token + 优先级 |
 | 邮件 | `email` | SMTP，465 隐式 TLS / 587 STARTTLS |
+| Slack | `slack` | Incoming Webhook |
+| Discord | `discord` | 频道 Webhook（content 截断到 1900 字符） |
+| ntfy | `ntfy` | 自建或 ntfy.sh，JSON 发布 + 可选 Bearer token / 优先级 1–5 |
+| Pushover | `pushover` | API Token + User Key，优先级 -2..1 |
+| 企业微信应用消息 | `wecomapp` | corpid + Secret + AgentId；access_token 缓存 7200s |
 | 通用 Webhook | `webhook` | JSON POST，可带 `X-Rollcall-Secret` |
 
 - **可配置多个同类型通道**（例如两个不同的 Telegram 群），每个通道独立启停
@@ -204,6 +209,19 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   `self_backup_failed` 最近一次自动备份失败（本地或异地，未启用自动备份时不参与评估）、
   `self_notify_failed` 通知队列重试耗尽的任务数。自检规则不挂任何节点、不受节点维护窗口/告警豁免影响；
   控制面告警在告警页显示节点「控制面」，不进入公开状态页时间线与活动流
+- **容量趋势预测**：`pred_disk_days` / `pred_traffic_days` 两个派生指标与默认规则（磁盘预计 7 天内写满、流量配额预计 3 天内耗尽，均为 warn）。
+  按历史/周期用量线性外推；样本不足、趋势持平或下降、节点离线、流量周期刚开始 6 小时内一律不触发（仅作提前提示，不替代硬阈值）
+- **心跳监控（被动监测）**：设置 → 监控告警「心跳监控」可新建心跳项（间隔 + 宽限）；每项有 48 位十六进制随机 token 的公开地址
+  `GET|POST /api/ping/<token>`（可带 `?msg=` 或文本正文备注），超过「间隔 + 宽限」未上报触发内置规则「心跳超时未上报」
+- **多视角探测**：独立 worker `cmd/vantage`（release 附带 `rollcall-vantage-linux-<arch>`），独立令牌 `X-Vantage-Token`：
+  `GET /api/vantage/targets` 拉取启用服务、探测后 `POST /api/vantage/report` 上报；不复用 Agent 上报通道、不接收管理指令。
+  服务探测页「外部视角」列显示各 worker 的汇总可达情况，鼠标悬停列出每个 worker 的结果
+- **Windows Agent（核心指标）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、负载近似、运行时长、
+  进程数、TCP 连接数与按网卡汇总的收发字节（不执行外部命令、不监听端口）。Swap/温度/磁盘 IO 不采集，自更新仅 Linux
+- **API v1 扩展与 OpenAPI**：新增 `/api/v1/nodes`、`/api/v1/services`、`/api/v1/rules` 分页接口与公开的
+  `/api/v1/openapi.json`（测试与路由表双向比对，新增 v1 路由漏写文档会失败）
+- **版本更新提示**：启动参数 `-update-check` 开启后，设置 → 实例状态显示是否有新版本（查询 GitHub Releases；只提示，
+  不自动替换二进制，升级仍走 `rollcall-server-upgrade.sh` 验签链路；结果缓存 6 小时，默认关闭不发起任何外呼）
 
 **通知插件（可选，显式开启）**
 
@@ -270,6 +288,19 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - 接口：`GET/PUT /api/admin/backup/remote`、`POST /api/admin/backup/remote/test`、
   `POST /api/admin/backup/remote/run`、`GET /api/admin/backup/remote/list`、
   `POST /api/admin/backup/remote/restore`（均需管理会话/令牌；列表与恢复仅接受自动备份命名白名单）
+
+### 4.4 心跳 / 多视角探测 / 趋势预测 / 更新提示（v1.56.0）
+
+- **心跳**：`<data>/heartbeats.json`；管理接口 `GET/POST /api/admin/heartbeats`、`PUT/DELETE /api/admin/heartbeats/{id}`；
+  公开上报 `GET /api/ping/<token>`（不存在/停用统一 404，不回显 token，`Cache-Control: no-store`）。心跳项告警使用
+  虚拟节点 ID `hb_*`（展示名称为心跳项名），不进入公开时间线/活动流，也不生成节点详情链接
+- **多视角探测**：`<data>/vantage/workers.json` 与 `results.json`；管理接口 `/api/admin/vantages*`（新建返回 48 位 token）；
+  worker 接口以 `X-Vantage-Token` 鉴权（路由表记公开、handler 内独立校验）。结果按服务汇总（24h 有效、最多 20 个 worker）；
+  worker 只接受启用中的服务，上报中未知服务 ID 被忽略，数值字段做上界裁剪
+- **趋势预测**：`pred_disk_days` 需要 1h 历史至少 12 个点且时间跨度 ≥4 小时、最后一点在 2 小时内；`pred_traffic_days`
+  需要已设配额且周期已过 ≥6 小时；两者在数据不足时视为无数据（不触发并自动恢复既有告警）
+- **更新提示**：`GET /api/admin/update-check`（需 `-update-check`；未开启返回 `{"enabled":false}`）。出站复用 `netguard`
+  默认策略、不跟随 3xx；只接受正式 `vX.Y.Z` 标签且发布链接限定为 `https://github.com/...`
 
 ### 5. 公开状态页（默认开启，可选令牌与逐台隐藏）
 
@@ -649,7 +680,7 @@ sudo install -m 0755 "rollcall-agent-linux-$ARCH" /usr/local/bin/rollcall-agent
 ```
 
 发布包由 CI 用 `make linux` 构建（`CGO_ENABLED=0 -trimpath -buildvcs=false`，静态链接，无 glibc 版本要求），
-`SHA256SUMS` 覆盖全部 16 个产物（server / agent / mcp / rollsign × 4 架构，`v1.21.0` 起）。
+`SHA256SUMS` 覆盖全部 20 个产物（server / agent / mcp / vantage / rollsign × 4 架构；`v1.21.0` 起，v1.56.0 增加 vantage）。
 `v1.10.5` 之前的 tag 没有发布资产，只能走下面的源码构建。
 
 **方式 1：从源码构建**
@@ -985,6 +1016,7 @@ server {
 | `-allow-private-probes` | false | 允许 HTTP/TCP 探测内网与回环目标 |
 | `-allow-private-notify` | false | 允许通知通道访问内网/回环目标（自建 Gotify/Bark/Webhook） |
 | `-allow-private-offsite` | false | 允许异地备份目标访问回环/私网地址（自建内网 MinIO / Nextcloud / WebDAV） |
+| `-update-check` | false | 在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼） |
 | `-notify-plugins` | 空 | 通知插件目录；显式指定后加载顶层 `*.json` 清单 |
 | `-agent-dir` | 空 | Agent 二进制分发目录（内含 `rollcall-agent-linux-{amd64,arm64,arm,386}`），启用面板里的「一条命令接入」与 `/agent/download.sha256`；未配置时 `/agent/*` 返回 404 |
 | `-trusted-proxies` | 空 | 可信反向代理 CIDR（逗号分隔，如 `127.0.0.1/32,10.0.0.0/8`）；留空只信任回环。放在反代后面时必须配置，否则日志与限速会把所有访客当成同一个 IP |
@@ -1028,6 +1060,11 @@ server {
 | GET/PUT | `/api/admin/theme` | 读取 / 保存外观主题（固定字段，未知字段拒绝） |
 | GET/PUT | `/api/admin/theme-packs` | 扫描 / 选择公开页主题包（`{"name":"aurora"}`，空串恢复内置；无效包当场 400） |
 | POST | `/api/admin/test-notify` | 发送测试通知，可带 `{"channelId":"..."}` 只测单个 |
+| GET/POST | `/api/admin/heartbeats` | 列出 / 新建心跳项（返回上报地址所需 token） |
+| PUT/DELETE | `/api/admin/heartbeats/{id}` | 修改（名称/备注/间隔/宽限/启停）/ 删除（关闭名下活跃告警） |
+| GET/POST | `/api/admin/vantages` | 列出探测 worker 与按服务汇总 / 新建 worker（返回独立令牌） |
+| PUT/DELETE | `/api/admin/vantages/{id}` | 修改名称/区域/启停 / 删除（结果一并清除、令牌立即失效） |
+| GET | `/api/admin/update-check` | 版本更新提示（未开启 `-update-check` 时 `{"enabled":false}`） |
 | POST | `/api/admin/alerts/{id}/ack` | 确认进行中的告警：`{"note":"可选备注"}`；确认后停止重复提醒与升级（恢复/不存在返回 409/404） |
 | GET/POST | `/api/admin/rules` | 列出 / 创建告警规则 |
 | GET/PUT/DELETE | `/api/admin/rules/{id}` | 查看 / 修改 / 删除单条规则 |
@@ -1377,11 +1414,12 @@ rollcall/
 │   ├── server/main.go       服务端入口（启动时独占数据目录锁）
 │   ├── agent/main.go        只读 Agent 入口
 │   ├── mcp/main.go          只读 MCP stdio 服务
+│   ├── vantage/main.go      多视角探测 worker（独立令牌，只拉目标并上报结果）
 │   └── rollsign/main.go     发布签名工具（keygen / pubkey / sign / sign-release / verify-release）
 ├── internal/
 │   ├── model/               数据结构（无依赖）
 │   ├── store/               环形缓冲 + 分层聚合 + JSON 快照
-│   ├── collect/             /proc 采集（linux / 非 linux 两套）
+│   ├── collect/             指标采集（linux /proc；windows 系统 API；其余占位）
 │   ├── agentwire/           Agent 上报协议：签名、采集能力、证书指纹
 │   ├── logins/              SSH 登录事件解析
 │   ├── netguard/            出站地址策略（SSRF 防护，探测/通知共用）
@@ -1394,6 +1432,9 @@ rollcall/
 │   ├── backup/ backupjob/   加密配置备份与定时任务
 │   ├── selfupdate/          Ed25519 清单校验、下载、原子替换与回滚
 │   ├── releasesig/          服务端发行二进制的 Ed25519 签名与验签
+│   ├── heartbeat/           心跳/被动监测项（heartbeats.json + 公开 ping）
+│   ├── vantage/             多视角探测 worker 与结果汇总
+│   ├── updatecheck/         版本更新提示（GitHub Releases，只提示不替换）
 │   ├── instancelock/        数据目录独占锁（flock / LockFileEx）
 │   ├── atomicfile/          带 fsync 的临时文件 → rename 原子落盘
 │   ├── schedule/ sanitize/  调度与文本清洗
@@ -1407,6 +1448,12 @@ rollcall/
 │       ├── statuspage.go    公开页 HTML/CSS 外壳（深色优先、响应式、CSP 兼容）
 │       ├── auth.go          登录 / 会话 / 退出端点
 │       ├── passkey.go       Passkey 登录与注册
+│       ├── heartbeat.go     心跳项管理接口与公开 ping
+│       ├── vantage.go       多视角探测管理接口与 worker 上报
+│       ├── openapi.go       /api/v1/openapi.json（与路由表双向校验）
+│       ├── backup_remote.go 异地备份配置/测试/上传/列目录/远端恢复
+│       ├── alerts_ext.go    告警确认与归档查询（v1）
+│       ├── apiv1.go / apiv1_more.go  v1 分页接口与统一信封
 │       ├── ready.go         /readyz 深度健康检查（存储/磁盘/快照）
 │       ├── static.go        内嵌静态资源 gzip 与弱 ETag / 304
 │       └── dist/            go:embed 前端产物
@@ -1470,10 +1517,14 @@ rollcall/
 2. 长历史依赖本地分层聚合（默认 1h 层 365 天）；更长期归档或多实例仍需外接 TSDB
 3. 单实例单进程，无水平扩展设计（40 台满环实测 RSS 约 361MB，建议 1.5–2GB 内存，容量数据见「十、容量基线」）
 4. 无多用户与权限体系（单一管理员账号 + 两种 API 令牌 scope，适合个人/小团队）
-5. Agent 自更新仅支持 Linux，且要求对二进制目录有写权限；控制端升级由运维执行，
+5. Agent 自更新仅支持 Linux（Windows Agent 只采集核心指标且不支持自更新），且要求对二进制目录有写权限；控制端升级由运维执行，
    可用 `deploy/rollcall-server-upgrade.sh` 一键完成，但**不支持**远程下发升级
 6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；
    通知插件是本机受信任扩展而非沙箱；两者都需要管理权限才能配置
+7. Windows Agent 不采集 Swap（页面文件）/温度/磁盘 IO；网卡计数来自 `GetIfTable`（32 位累计字节，单网卡每 4GB 回绕一次，
+   回绕点可能少计少量字节）。Windows 上与 `swap` 相关的规则不会触发；`load*` 为「CPU 使用率 × 核数」的近似值
+8. 心跳/多视角探测/更新提示的边界：心跳上报地址即凭据，泄露后只能伪造「还活着」；多视角 worker 只读（拉目标 + 报结果）；
+   更新检查默认关闭，开启后只提示不自动升级
 
 ---
 
@@ -1577,7 +1628,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | 阶段 | 内容 |
 |---|---|
 | ~~P1~~ | ~~节点管理 API + 前端管理界面~~ ✅ |
-| ~~P2~~ | ~~告警通知（10 通道 + 逐通道测试）~~ ✅ |
+| ~~P2~~ | ~~告警通知（15 通道 + 逐通道测试）~~ ✅ |
 | ~~P3~~ | ~~告警规则界面编辑（增删改 + 启停 + 服务端校验）~~ ✅ |
 | ~~P4~~ | ~~公开状态页 `/status`（免登录 + 48 段 24h 色块 + 严格脱敏）~~ ✅ |
 | ~~P5~~ | ~~数据导出（CSV + Prometheus exposition）~~ ✅ |
@@ -1589,6 +1640,8 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P11~~ | ~~告警指标扩展、通知降噪（免打扰/摘要/模板/报告）、DNS 与丢包抖动、TOTP、范围化 API 令牌~~ ✅ |
 | ~~P12~~ | ~~跨节点对比与收藏、加密配置备份、运行报告、公开页地图/活动流、多挂载点/网卡/磁盘 I/O 采集~~ ✅ |
 | ~~P13~~ | ~~控制端一键升级/回滚脚本（校验哈希 + 健康检查 + 自动回滚；v1.14 起支持 Ed25519 发行验签）~~ ✅ |
+| ~~P14~~ | ~~数据安全加固（数据目录单实例锁 + fsync）、无障碍与严格 CSP、管理台按功能拆分、公开页自研 13KB 运行时~~ ✅ |
+| ~~P15~~ | ~~控制面自监控、告警确认/升级/归档、异地备份、容量趋势预测、心跳、多视角探测、Windows Agent、v1 OpenAPI、更新提示~~ ✅ |
 
 **P5 明细**：
 
@@ -1689,9 +1742,13 @@ certificate_days_remaining,uptime_percent_24h}`
 | `GET /api/v1/alerts/archive` | 已恢复告警的滚动归档（含确认时间与备注） | `limit`（默认 50，上限 200） `offset` `from` `to`（Unix 秒，按 `startedAt` 过滤） |
 | `GET /api/v1/admin/notify/jobs` | 通知投递队列（附 `stats`） | `limit` `offset` `status=pending\|sent\|failed\|suppressed` |
 | `GET /api/v1/admin/audit` | 管理审计日志（附 `stats`） | `limit` `offset` `range=24h\|7d\|30d\|90d` `since` `until` `actor` `action` `q` |
+| `GET /api/v1/nodes` | 节点台账分页 | `limit` `offset` `q` `group` |
+| `GET /api/v1/services` | 服务探测目标分页 | `limit` `offset` `nodeId` `q` |
+| `GET /api/v1/rules` | 告警规则分页 | `limit` `offset` |
+| `GET /api/v1/openapi.json` | OpenAPI 3.0.3 描述（公开，无敏感信息） | — |
 
-鉴权与同名老端点一致：`/api/v1/alerts` 接受只读会话或令牌，
-另两个需要管理会话或 `X-Admin-Token`。
+鉴权与同名老端点一致：`/api/v1/alerts` 等只读接口接受只读会话或令牌，
+`/api/v1/admin/*` 需要管理会话或 `X-Admin-Token`，`/api/v1/openapi.json` 公开。
 
 **为什么保留老端点**：`/api/alerts`、`/api/admin/notify/jobs`、`/api/admin/audit`
 的响应形状（`items` / `entries` / `jobs` / `stats`）已被旧版前端与外部脚本依赖，
