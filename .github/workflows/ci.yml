@@ -119,6 +119,8 @@ jobs:
       - name: ui-check against demo server
         env:
           # 固定演示密码：只用于本 job 的临时数据目录（-demo 退出即删）
+          # ROLLCALL_ADMIN_PASSWORD 用于创建初始管理员，RCP_PASSWORD 供 ui-check 登录
+          ROLLCALL_ADMIN_PASSWORD: ci-demo-password-123
           RCP_PASSWORD: ci-demo-password-123
         run: |
           /tmp/rollcall-server -demo -addr 127.0.0.1:19080 > /tmp/rollcall-demo.log 2>&1 &
