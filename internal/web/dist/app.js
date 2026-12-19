@@ -545,6 +545,16 @@ async function boot() {
 
   $('#refreshBtn').onclick = () => { state.data = {}; render(); };
 
+  // 跳到主要内容：直接移焦点到 main，不走 #hash（hash 会被当成路由解析并跳回概览）
+  const skipLink = $('#skipLink');
+  if (skipLink) {
+    skipLink.onclick = (e) => {
+      e.preventDefault();
+      const main = $('#mainContent');
+      if (main) { main.focus(); main.scrollIntoView({ block: 'start' }); }
+    };
+  }
+
   const userBtn = $('#userBtn');
   if (userBtn) {
     userBtn.onclick = (e) => {

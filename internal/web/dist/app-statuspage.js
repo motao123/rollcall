@@ -318,8 +318,8 @@ async function viewStatusPage() {
   const spNodeRows = nodes.length
     ? nodes.map((n) => `<tr>
         <td class="strong">${esc(n.name)}</td>
-        <td><input type="checkbox" data-hide-node="${esc(n.id)}" ${hiddenSet[n.id] ? '' : 'checked'}></td>
-        <td><input type="text" maxlength="120" placeholder="可选，公开可见" data-note-node="${esc(n.id)}" value="${esc(noteMap[n.id] || '')}"></td>
+        <td><input type="checkbox" data-hide-node="${esc(n.id)}" aria-label="在公开页显示节点 ${esc(n.name)}" ${hiddenSet[n.id] ? '' : 'checked'}></td>
+        <td><input type="text" maxlength="120" placeholder="可选，公开可见" aria-label="${esc(n.name)} 的公开备注" data-note-node="${esc(n.id)}" value="${esc(noteMap[n.id] || '')}"></td>
       </tr>`).join('')
     : '<tr><td colspan="3"><div class="empty">还没有节点</div></td></tr>';
 

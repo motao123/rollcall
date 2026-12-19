@@ -9,6 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5d8a'/><path d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 </head>
 <body class="auth-checking">
+<a class="skip-link" id="skipLink" href="#mainContent">跳到主要内容</a>
 <!-- 首屏加载占位：会话探测返回前先给状态提示，弱网下不再是整页白屏；
      auth-checking 移除后自动隐藏（无需 JS 操作 DOM）。 -->
 <div id="bootSplash" role="status" aria-label="正在载入面板">
@@ -88,7 +89,7 @@
     </div>
   </aside>
 
-  <main class="main">
+  <main class="main" id="mainContent" tabindex="-1">
     <header class="topbar">
       <div class="topbar-inner">
         <div>

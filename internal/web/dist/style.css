@@ -2018,6 +2018,31 @@ thead th[data-sort="desc"]::after { content: " ↓"; color: var(--accent); }
   gap: 10px;
   margin-top: 8px;
 }
+/* 上一页/下一页是高频小按钮：23px 高低于 WCAG 2.5.8 的 24px 最低目标 */
+.table-pager .btn { min-height: 26px; }
+
+/* 键盘焦点可见：此前只有输入框/开关有焦点样式，导航、图标按钮、页签、
+   可排序表头与链接全靠浏览器默认环（在部分主题下几乎看不见）。 */
+:where(a[href], button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 跳到主要内容的链接：平时移出视口，聚焦时贴顶出现 */
+.skip-link {
+  position: fixed;
+  left: 12px;
+  top: -64px;
+  z-index: 200;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+.skip-link:focus { top: 12px; }
+.main:focus { outline: none; }
 .pager-info { font-size: 11.5px; color: var(--fg-3); }
 
 @media (max-width: 640px) {
@@ -2178,3 +2203,20 @@ html[data-theme="dark"] .maint-table td:first-child { background: var(--panel); 
 }
 .tab-page { display: none; }
 .tab-page.active { display: block; }
+/* 窄屏下设置页签改为 3 列两行网格：此前横向滚动会把「外观主题」「存储备份」
+   切出可视区且没有滚动提示；必须写在基础 .settings-tabs 之后才能覆盖 */
+@media (max-width: 720px) {
+  .settings-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible;
+    gap: 2px;
+  }
+  .settings-tab {
+    padding: 8px 4px;
+    font-size: 12px;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.25;
+  }
+}
