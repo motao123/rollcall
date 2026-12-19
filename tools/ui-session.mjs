@@ -36,10 +36,12 @@ function chromePath() {
       : '',
     process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '',
     process.platform === 'darwin' ? '/Applications/Chromium.app/Contents/MacOS/Chromium' : '',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
+    // Linux 上优先真实 Chrome：Ubuntu 的 /usr/bin/chromium-browser 常是 snap 桩，
+    // 在容器/CI 里启动即失败（表现为「CDP 未就绪」），浪费一整轮排查。
     '/usr/bin/google-chrome',
     '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
   ].filter(Boolean);
   for (const c of candidates) if (fs.existsSync(c)) return c;
   throw new Error('找不到 Chromium，请用 RCP_CHROME 指定可执行文件路径');
@@ -64,15 +66,23 @@ export async function openSession(opts = {}) {
   const wantAdmin = opts.admin !== false;
 
   fs.mkdirSync(SHOT_DIR, { recursive: true });
+  // 独立 profile 目录：避免复用/锁住用户正在运行的 Chrome 配置，CI 里也更干净
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-ui-chrome-'));
 
+  let chromeErr = '';
   const chrome = execFile(chromePath(), [
     '--headless=new', '--no-sandbox', '--no-proxy-server', '--no-first-run',
+    '--disable-dev-shm-usage',
     '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader',
+    `--user-data-dir=${profileDir}`,
     `--remote-debugging-port=${port}`, `--window-size=${width},${height}`, 'about:blank',
   ]);
+  chrome.stderr?.on('data', (d) => { if (chromeErr.length < 4000) chromeErr += String(d); });
 
   let wsUrl = '';
-  for (let i = 0; i < 30 && !wsUrl; i++) {
+  let exited = false;
+  chrome.on('exit', () => { exited = true; });
+  for (let i = 0; i < 80 && !wsUrl && !exited; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       const page = (await res.json()).find((t) => t.type === 'page');
@@ -82,7 +92,9 @@ export async function openSession(opts = {}) {
   }
   if (!wsUrl) {
     chrome.kill();
-    throw new Error('CDP 未就绪（端口 ' + port + '）');
+    try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    const detail = chromeErr.trim() ? '\nchrome stderr: ' + chromeErr.trim().split('\n').slice(-6).join('\n') : '';
+    throw new Error('CDP 未就绪（端口 ' + port + '，浏览器 ' + chromePath() + '）' + detail);
   }
 
   const ws = new WebSocket(wsUrl);
