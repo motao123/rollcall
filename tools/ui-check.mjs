@@ -171,18 +171,25 @@ try {
     if (bandRes.withP95 > 0) {
       // 有分位数据时，UI 必须把带画出来（否则用户只能看到统计行的数字）
       await sess.eval(`(()=>{const b=document.querySelector('[data-range="30d"]'); if (b) b.click();})()`);
-      // 30 天要取 2000+ 点，再加一次渲染；固定 sleep 会误判成"带没画出来"。
-      // 等到图例出现（那是 band 渲染完成的唯一信号）再读结果。
-      await sess.waitStableView({ selector: '.chart-legend', timeoutMs: 15000 });
-      const band = await sess.eval(`JSON.stringify((()=>{
+      // 30 天要取 2000+ 点，再加一次渲染。不能用 waitStableView：切换前页面上
+      // 已有旧的 .chart-legend，DOM 形状稳定会被立刻判停，读到的是尚未切换的
+      // 旧区间（慢链路/低带宽 VPS 上必现，表现为「区间=1 小时、带区段=0」）。
+      // 改为轮询直到「选中项切到 30 天」且「图例与分位带都已画出」。
+      const readBand = () => sess.eval(`JSON.stringify((()=>{
         const vis = (el) => !!el && el.offsetParent !== null;
         const cards = Array.from(document.querySelectorAll('.chart-card')).filter(c => (c.querySelector('.chart-title')||{}).textContent?.includes('CPU'));
         const card = cards.find(vis) || cards[0];
         const bands = card ? Array.from(card.querySelectorAll('svg path')).filter(p => p.getAttribute('fill-opacity') === '0.13') : [];
         return { cards: cards.length, legend: card ? !!card.querySelector('.chart-legend') : false, bands: bands.length,
-                 on: (document.querySelector('.range-tabs button.on')||{}).textContent };
+                 on: (document.querySelector('.range-tabs button.on')||{}).textContent || '' };
       })())`);
-      await sess.ok('30 天区间出现 p50–p95 分位带', band.legend && band.bands > 0,
+      let band = { on: '', legend: false, bands: 0 };
+      for (let i = 0; i < 60; i++) {
+        band = await readBand();
+        if (band.on.includes('30') && band.legend && band.bands > 0) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      await sess.ok('30 天区间出现 p50–p95 分位带', band.legend && band.bands > 0 && band.on.includes('30'),
         `图例=${band.legend} 带区段=${band.bands} 区间=${band.on}`);
     }
   }
