@@ -2,7 +2,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.43.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.47.0**（`./rollcall-server -version` 可查）。
 
 > **最短路径（5 步，约 3 分钟）**——细节见下文「五、快速开始」：
 >
@@ -41,7 +41,7 @@
                                                     │
                                             ┌────────────────┐
                                             │ Web UI（原生） │
-                                            │    8 个视图    │
+                                            │    9 个视图    │
                                             └────────────────┘
 ```
 
@@ -522,7 +522,7 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 └──────────┴────────────────────────────────────────┘
 ```
 
-八个视图：**概览 / 节点 / 对比 / 服务 / 告警 / 台账 / 状态页 / 设置**，左侧导航切换，节点详情走 `#/nodes/{id}`。
+九个视图：**概览 / 节点 / 对比 / 服务 / 告警 / 台账 / 状态页 / 审计 / 设置**，左侧导航切换，节点详情走 `#/nodes/{id}`。
 未登录时整页切换为账号密码登录表单；登录后顶栏右上角提供账号菜单与退出登录。
 
 ### 视觉风格
@@ -1336,40 +1336,53 @@ sudo userdel rollcall-agent 2>/dev/null || true
 ```
 rollcall/
 ├── cmd/
-│   ├── server/main.go       服务端入口
+│   ├── server/main.go       服务端入口（启动时独占数据目录锁）
 │   ├── agent/main.go        只读 Agent 入口
+│   ├── mcp/main.go          只读 MCP stdio 服务
 │   └── rollsign/main.go     发布签名工具（keygen / pubkey / sign / sign-release / verify-release）
 ├── internal/
 │   ├── model/               数据结构（无依赖）
 │   ├── store/               环形缓冲 + 分层聚合 + JSON 快照
 │   ├── collect/             /proc 采集（linux / 非 linux 两套）
+│   ├── agentwire/           Agent 上报协议：签名、采集能力、证书指纹
+│   ├── logins/              SSH 登录事件解析
 │   ├── netguard/            出站地址策略（SSRF 防护，探测/通知共用）
-│   ├── probe/               HTTP/TCP 探测
+│   ├── probe/               HTTP/TCP/DNS/ICMP 探测
 │   ├── alert/               告警引擎
-│   ├── auth/                管理员账号（PBKDF2 哈希）与会话签名
+│   ├── auth/                管理员账号（PBKDF2 哈希）、会话、TOTP
+│   ├── webauthn/            零依赖 WebAuthn（Passkey）ES256/P-256
 │   ├── notify/              通知通道 + 本地插件加载/执行
 │   ├── outbox/              持久化通知队列
+│   ├── backup/ backupjob/   加密配置备份与定时任务
 │   ├── selfupdate/          Ed25519 清单校验、下载、原子替换与回滚
 │   ├── releasesig/          服务端发行二进制的 Ed25519 签名与验签
+│   ├── instancelock/        数据目录独占锁（flock / LockFileEx）
+│   ├── atomicfile/          带 fsync 的临时文件 → rename 原子落盘
+│   ├── schedule/ sanitize/  调度与文本清洗
 │   ├── theme/               受限主题模型与校验
 │   ├── themepack/           公开页主题包发现与清单校验
+│   ├── mcpserver/           MCP 协议实现
 │   ├── version/             构建版本号（ldflags 注入）
 │   └── web/
 │       ├── web.go           管理/公开 API + 内嵌静态资源
 │       ├── statuspub.go     公开状态页数据：脱敏、可见性、区间聚合、服务延迟
 │       ├── statuspage.go    公开页 HTML/CSS 外壳（深色优先、响应式、CSP 兼容）
 │       ├── auth.go          登录 / 会话 / 退出端点
+│       ├── passkey.go       Passkey 登录与注册
 │       ├── ready.go         /readyz 深度健康检查（存储/磁盘/快照）
 │       ├── static.go        内嵌静态资源 gzip 与弱 ETag / 304
-│       └── dist/
+│       └── dist/            go:embed 前端产物
 │           ├── index.html   管理后台外壳
-│           ├── app.js       管理后台 SPA
+│           ├── app.js       管理后台 SPA（原生 JS）
 │           ├── style.css    管理后台样式
-│           └── status.js    公开页渲染：路由、增量刷新、手绘 SVG 图表
-├── deploy/                  systemd 单元与配置样例
+│           ├── status.js    公开页渲染（Vue runtime + ep-shim）
+│           └── monitor.{html,css,js}  控制台式监控页（由 monitor-panel/ 生成）
+├── monitor-panel/           /monitor 页唯一源（node build.mjs 拆分生成 dist 产物）
+├── deploy/                  systemd 单元、Docker Compose 与配置样例
+├── tools/                   ui-check / check-contrast / audit-headers 等校验脚本
 ├── docs/operations.md       备份、升级、插件、自更新与故障排查
-├── docs/comparison-kpanel-2026-10-22.md  对照 KPanel 竞品页的 44 项差距与改进清单
-├── .github/workflows/ci.yml gofmt / vet / test / -race / 交叉编译
+├── docs/release-checklist.md 发版验收清单
+├── .github/workflows/ci.yml gofmt / vet / test / -race / 交叉编译 / 前端检查
 └── LICENSE                  MIT
 ```
 
@@ -1400,6 +1413,7 @@ rollcall/
 | 服务端升级被投毒 | 升级脚本用本机公钥验签（Ed25519 绑定版本/哈希/大小），再核对 `-version` 与 `/readyz`；失败自动回滚 |
 | 时序数据被污染 | 服务端覆盖 Agent 时间戳；时间倒退的样本直接丢弃 |
 | 快照损坏 | 自动隔离为 `state.json.corrupt-<时间>` 并拒绝以空库启动，避免令牌/台账静默丢失 |
+| 双实例写同一数据目录 | 启动时对 `-data` 独占加锁（`.instance.lock`，Linux `flock` / Windows `LockFileEx`），第二个实例直接拒绝启动；快照/历史/审计落盘前 fsync 再 rename，降低掉电后留下零长文件的风险 |
 
 **明确不做的事**（这是设计选择，不是缺陷）：
 
@@ -1411,7 +1425,8 @@ rollcall/
 
 ## 九、已知限制
 
-1. 未内置 ICMP ping 探测（需 raw socket 权限）；HTTP/TCP/DNS + 丢包/抖动已覆盖绝大多数场景
+1. ICMP 探测仅支持 IPv4，且依赖内核允许非特权 ping socket（`net.ipv4.ping_group_range` 覆盖服务用户组）；
+   内核不允许时探测结果会明确提示原因，不会静默失败
 2. 长历史依赖本地分层聚合（默认 1h 层 365 天）；更长期归档或多实例仍需外接 TSDB
 3. 单实例单进程，无水平扩展设计（40 台满环实测 RSS 约 361MB，建议 1.5–2GB 内存，容量数据见「十、容量基线」）
 4. 无多用户与权限体系（单一管理员账号 + 两种 API 令牌 scope，适合个人/小团队）
@@ -1675,6 +1690,42 @@ certificate_days_remaining,uptime_percent_24h}`
 `ui-check` 看「界面关键不变量」——三者互补，任一为红都说明生产有问题。
 
 ## 十四、实际部署验证
+
+### v1.47.0（2026-12-19，数据安全加固 + 无障碍与前端护栏）
+
+**数据目录保护**（P0，两个实例共用 `-data` 时曾会静默互相覆盖令牌/台账/历史）：
+
+- 新增 `internal/instancelock`：启动时对 `-data` 独占加锁（Linux `flock`、
+  Windows `LockFileEx`、其它平台降级无锁），第二个存活的实例直接拒绝启动并打印
+  占用锁文件路径；锁文件为点文件 `.instance.lock`，不进入存储统计
+- 新增 `internal/atomicfile`：主快照、历史聚合、节点分片、自动备份状态统一改为
+  「写临时文件 → fsync → rename → 尽力 fsync 父目录」；审计日志重写同样在替换前
+  fsync。掉电时不再容易留下零长度 `state.json`
+- 实测：同一数据目录启动第二个实例被拒（退出日志写明被占用），首个实例继续
+  `GET /healthz` 200；释放后可重新获取
+
+**无障碍与错误呈现**（P1）：
+
+- 所有弹窗（含手工创建的接入向导/迁移框）统一补 `role="dialog"`、`aria-modal`、
+  `aria-labelledby` 关联标题；打开时焦点进入弹窗，Tab 圈定在弹窗内，Esc 关闭最上层
+  并经原有遮罩关闭路径收尾（`onClose`/`confirm` Promise 不丢），关闭后焦点还给原按钮
+- toast 增加 `role="status" aria-live="polite"`；设置页六组页签补 `role="tab"` /
+  `aria-selected` / roving tabindex 与方向键切换；可排序表头可聚焦、Enter/空格排序、
+  写 `aria-sort`
+- 数据加载失败文案按错误类型分流（无权限 / 不存在 / 服务端 5xx / 超时 / 无法连接），
+  不再把所有错误都归因为「服务端未启动（默认 :19080）」
+- `ui-check.mjs` 新增 4 条断言（页签语义、弹窗语义与焦点进入、Esc 关闭并归还焦点、
+  排序表头键盘与 `aria-sort`），demo 数据补上 Agent 版本与采集能力申报，
+  彻底消除「未上报采集能力」的演示误报（27/27 → 31/31）
+
+**前端与文档护栏**（P1）：
+
+- CI 新增前端语法检查（全量 `node --check`）、`monitor-panel/build.mjs --check`
+  产物一致性校验（源改了忘记重建会被拦）；新增 `ui` job：构建服务端、起 demo 实例、
+  用真实浏览器跑 `tools/ui-check.mjs`，tag 发布依赖它通过
+- README 顶部版本行、视图数量（九视图，含审计）、ICMP 已知限制、项目结构图与
+  实际代码对齐；发版清单里服务端签名数量改为与 `Makefile`/release 实际产物一致的
+  4 个 `.sig`（release 共 21 个资产）
 
 ### v1.46.0（2026-10-31，后台设置页分类页签）
 

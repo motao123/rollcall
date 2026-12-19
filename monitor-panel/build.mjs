@@ -12,6 +12,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const check = process.argv.includes('--check');
+if (check) process.argv = process.argv.filter((a) => a !== '--check');
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = process.argv[2] || path.join(here, '..', 'internal', 'web', 'dist');
 const srcPath = path.join(here, 'index.html');
@@ -45,20 +48,42 @@ let htmlOut = src
 
 if (/<style>|<script>/.test(htmlOut)) throw new Error('HTML 中仍有内联 style/script（CSP 会拦截）');
 
+const stale = [];
 function write(name, text) {
   const p = path.join(outDir, name);
   // 必须是 LF：go:embed 嵌原始字节，CRLF 会让构建 digest 与 CI 不一致
   const body = text.endsWith('\n') ? text : text + '\n';
-  fs.writeFileSync(p, body.replace(/\r\n/g, '\n'), 'utf8');
+  const normalized = body.replace(/\r\n/g, '\n');
+  if (check) {
+    // --check：只校验已提交产物与源是否一致（输出被 go:embed 进二进制，
+    // 改了 index.html 却忘记重跑本脚本时，CI 必须拦住）。
+    const cur = fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n') : null;
+    if (cur !== normalized) {
+      stale.push(name);
+      console.error(`  ✗ ${name} 与 monitor-panel/index.html 不一致`);
+    } else {
+      console.log(`  ✓ ${name} 与源一致`);
+    }
+    return;
+  }
+  fs.writeFileSync(p, normalized, 'utf8');
   const buf = fs.readFileSync(p);
   if (buf.includes(Buffer.from([0xef, 0xbf, 0xbd]))) throw new Error(name + ' 含 U+FFFD');
   if (buf.includes(Buffer.from('\r\n'))) throw new Error(name + ' 含 CRLF');
   console.log(`  ${name}  ${buf.length} bytes`);
 }
 
-fs.mkdirSync(outDir, { recursive: true });
-console.log('生成到 ' + outDir);
+if (!check) fs.mkdirSync(outDir, { recursive: true });
+console.log(check ? '校验 ' + outDir : '生成到 ' + outDir);
 write('monitor.html', htmlOut);
 write('monitor.css', cssOut);
 write('monitor.js', script);
-console.log('完成');
+if (check) {
+  if (stale.length) {
+    console.error(`产物已过期（${stale.join(', ')}）：请运行 node monitor-panel/build.mjs 后提交`);
+    process.exit(1);
+  }
+  console.log('一致');
+} else {
+  console.log('完成');
+}

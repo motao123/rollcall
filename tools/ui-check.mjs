@@ -249,6 +249,61 @@ try {
   await sess.ok('/monitor 切区间后曲线仍在', d2.svg > 0 && d2.skel === 0,
     `${d2.svg} 张图 · 骨架 ${d2.skel} · ${d2.on} · ${String(d2.meta || '').trim()}`);
 
+  /* ---------- 6. 无障碍不变量：页签语义 / 弹窗角色与焦点 / 排序表头 ---------- */
+  await sess.goto('#/settings?tab=account', 1500);
+  await sess.waitStableView({ selector: '#editAccountBtn' });
+  const tabs = await sess.eval(`JSON.stringify((()=>{
+    const list = Array.from(document.querySelectorAll('#settingsTabs .settings-tab'));
+    return {
+      n: list.length,
+      roles: list.every(b => b.getAttribute('role') === 'tab'),
+      selected: list.filter(b => b.getAttribute('aria-selected') === 'true').map(b => b.dataset.tab),
+      roving: list.filter(b => b.tabIndex === 0).length,
+      panels: document.querySelectorAll('#view [role="tabpanel"]').length,
+    };
+  })())`);
+  await sess.ok('设置页签具备 tab 语义', tabs.roles && tabs.panels === tabs.n && tabs.selected.length === 1 && tabs.roving === 1,
+    `${tabs.n} 个页签 / ${tabs.panels} 个面板 / 选中 ${tabs.selected.join(',')}`);
+
+  // 打开账号编辑弹窗：role=dialog、aria-modal、标题关联、焦点进入弹窗
+  await sess.eval(`(()=>{const b=document.querySelector('#editAccountBtn'); b.focus(); b.click();})()`);
+  await new Promise((r) => setTimeout(r, 300));
+  const dlg = await sess.eval(`JSON.stringify((()=>{
+    const m = document.querySelector('.modal-mask');
+    if (!m) return { open: false };
+    const a = document.activeElement;
+    const t = m.querySelector('.modal-title');
+    return {
+      open: true, role: m.getAttribute('role'), modal: m.getAttribute('aria-modal'),
+      labelled: !!(t && t.id && m.getAttribute('aria-labelledby') === t.id),
+      focusInside: m.contains(a),
+    };
+  })())`);
+  await sess.ok('弹窗具备 dialog 语义且焦点进入', dlg.open && dlg.role === 'dialog' && dlg.modal === 'true' && dlg.labelled && dlg.focusInside,
+    JSON.stringify(dlg));
+
+  // Esc 关闭最上层弹窗，并把焦点还给打开它的按钮
+  await sess.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await new Promise((r) => setTimeout(r, 300));
+  const esc = await sess.eval(`JSON.stringify({ masks: document.querySelectorAll('.modal-mask').length, activeId: document.activeElement && document.activeElement.id || '' })`);
+  await sess.ok('Esc 关闭弹窗并归还焦点', esc.masks === 0 && esc.activeId === 'editAccountBtn', JSON.stringify(esc));
+
+  // 表头排序：键盘可聚焦 + Enter 切换并写 aria-sort
+  await sess.goto('#/nodes', 1500);
+  await sess.waitStableView({ selector: '#view table thead th.sortable' });
+  const sort = await sess.eval(`JSON.stringify((()=>{
+    const th = document.querySelector('#view table thead th.sortable');
+    if (!th) return { missing: true };
+    const before = th.getAttribute('aria-sort');
+    const focusable = th.tabIndex === 0;
+    th.focus();
+    th.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const after = th.getAttribute('aria-sort');
+    return { before, after, focusable };
+  })())`);
+  await sess.ok('排序表头键盘可用且声明 aria-sort', !sort.missing && sort.focusable && sort.before === 'none' && /ascending|descending/.test(sort.after || ''),
+    JSON.stringify(sort));
+
   await sess.goto('/', 2000);
   await sess.shot('ui-check-final');
 } finally {

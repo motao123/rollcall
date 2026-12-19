@@ -67,6 +67,20 @@ jobs:
       - name: contrast (WCAG 2.1)
         run: node tools/check-contrast.mjs
 
+      # 前端没有构建步骤（go:embed 原样嵌入），语法错误只能靠这里拦。
+      # 管理台 app.js 七千行、公开页 status.js 与 /monitor 均手写，一次括号
+      # 写错就会让整个页面停在骨架屏，而 Go 侧测试全程无感。
+      - name: frontend syntax
+        run: |
+          for f in internal/web/dist/*.js monitor-panel/build.mjs tools/*.mjs; do
+            node --check "$f" || { echo "语法检查失败: $f"; exit 1; }
+          done
+
+      # dist/monitor.* 是 monitor-panel/index.html 的生成物且被 go:embed 嵌入。
+      # 改了源却忘记重跑 build.mjs 时，二进制里仍是旧页面，这里直接拦住。
+      - name: monitor-panel in sync
+        run: node monitor-panel/build.mjs --check
+
       - name: go vet
         run: go vet ./...
 
@@ -81,6 +95,43 @@ jobs:
       # 避免仅存在于测试文件里的平台相关代码长期失修。
       - name: compile windows target
         run: GOOS=windows GOARCH=amd64 go vet ./...
+
+  # 真实浏览器跑管理台/公开页关键不变量（tools/ui-check.mjs）。
+  # 这些断言对应历史上出过的问题（分页失效、系统信息被挤出视口、公开页骨架屏），
+  # 纯 Go 测试覆盖不到，此前只在发版时手动执行。
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: build server
+        run: go build -trimpath -buildvcs=false -o /tmp/rollcall-server ./cmd/server
+
+      - name: ui-check against demo server
+        env:
+          # 固定演示密码：只用于本 job 的临时数据目录（-demo 退出即删）
+          RCP_PASSWORD: ci-demo-password-123
+        run: |
+          /tmp/rollcall-server -demo -addr 127.0.0.1:19080 > /tmp/rollcall-demo.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:19080/healthz >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:19080/healthz >/dev/null
+          node tools/ui-check.mjs http://127.0.0.1:19080
+
+      - name: dump demo server log on failure
+        if: failure()
+        run: tail -n 80 /tmp/rollcall-demo.log || true
 
   race:
     runs-on: ubuntu-latest
@@ -103,7 +154,7 @@ jobs:
   release:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    needs: [test, race]
+    needs: [test, race, ui]
     timeout-minutes: 30
     permissions:
       contents: write

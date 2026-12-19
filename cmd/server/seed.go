@@ -5,8 +5,10 @@ import (
 	"math/rand"
 	"time"
 
+	"github.com/motao123/rollcall/internal/agentwire"
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/store"
+	"github.com/motao123/rollcall/internal/version"
 )
 
 // seedDemo 生成一组贴近真实的演示数据，用于预览 UI 而不必先部署 Agent。
@@ -57,6 +59,11 @@ func seedDemo(st *store.Store) {
 			Group: sp.group, ExpireAt: sp.expire, Price: sp.price,
 			Currency: sp.cur, Weight: i, Note: "", Token: "demo-" + id,
 		})
+		// 演示节点按「当前版本的新 Agent」呈现：版本号与采集能力都要有，
+		// 否则详情页会显示「Agent 未上报采集能力（v1.40.0 起支持）」，
+		// 等于把演示数据的年代感当成产品缺陷展示给首次访问者。
+		st.SetAgentVersion(id, version.Version)
+		st.SetNodeCaps(id, agentwire.CapsNone)
 
 		cores := 2
 		if sp.baseCPU > 30 {

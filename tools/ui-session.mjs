@@ -39,6 +39,7 @@ function chromePath() {
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
     '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
   ].filter(Boolean);
   for (const c of candidates) if (fs.existsSync(c)) return c;
   throw new Error('找不到 Chromium，请用 RCP_CHROME 指定可执行文件路径');

@@ -253,7 +253,11 @@ async function api(path) {
     e.status = 401;
     throw e;
   }
-  if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+  if (!r.ok) {
+    const e = new Error(r.status + ' ' + r.statusText);
+    e.status = r.status;
+    throw e;
+  }
   return r.json();
 }
 
@@ -565,8 +569,11 @@ function applyTableSort(table, idx, dir, resetPage = true) {
   decorated.forEach((d) => tbody.appendChild(d.tr));
   emptyRows.forEach((tr) => tbody.appendChild(tr));
   const ths = $$('thead th', table);
-  ths.forEach((th) => { delete th.dataset.sort; });
-  if (ths[idx]) ths[idx].dataset.sort = dir;
+  ths.forEach((th) => { delete th.dataset.sort; th.setAttribute('aria-sort', 'none'); });
+  if (ths[idx]) {
+    ths[idx].dataset.sort = dir;
+    ths[idx].setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
+  }
   table.dataset.sortIdx = String(idx);
   table.dataset.sortDir = dir;
   const key = table.dataset.tkey;
@@ -677,7 +684,14 @@ function enhanceTables() {
       eligible.push([i, label]);
       th.classList.add('sortable');
       th.title = '点击排序';
+      th.tabIndex = 0;
+      th.setAttribute('aria-sort', 'none');
       th.addEventListener('click', () => toggleTableSort(table, i));
+      th.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        toggleTableSort(table, i);
+      });
     });
     // 列显隐按表头文本持久化：列顺序调整后依然能命中。
     let hidden = pref.hidden || [];
@@ -3119,6 +3133,9 @@ function toast(msg, kind = 'ok') {
     el = document.createElement('div');
     el.id = 'toast';
     el.className = 'toast';
+    // 读屏用户的操作结果反馈：toast 是唯一的成功/失败提示通道，必须可播报
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
     document.body.appendChild(el);
   }
   el.textContent = msg;
@@ -3619,7 +3636,12 @@ function capMatrixHTML() {
 function activateSettingsTab(id) {
   const VALID = ['health', 'nodes', 'monitor', 'account', 'appearance', 'storage'];
   if (!VALID.includes(id)) id = 'health';
-  $$('#settingsTabs .settings-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
+  $$('#settingsTabs .settings-tab').forEach((b) => {
+    const on = b.dataset.tab === id;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
+  });
   $$('#view .tab-page').forEach((p) => p.classList.toggle('active', p.dataset.tp === id));
   try { localStorage.setItem('rollcall.settings.tab', id); } catch (_) { /* 隐私模式忽略 */ }
   history.replaceState(null, '', '#/settings?tab=' + id);
@@ -3822,14 +3844,14 @@ async function viewSettings() {
 
   $('#view').innerHTML = `
     <nav class="settings-tabs" id="settingsTabs" role="tablist" aria-label="设置分类">
-      <button type="button" class="settings-tab${tabId === 'health' ? ' active' : ''}" data-tab="health">实例状态</button>
-      <button type="button" class="settings-tab${tabId === 'nodes' ? ' active' : ''}" data-tab="nodes">节点管理</button>
-      <button type="button" class="settings-tab${tabId === 'monitor' ? ' active' : ''}" data-tab="monitor">监控告警</button>
-      <button type="button" class="settings-tab${tabId === 'account' ? ' active' : ''}" data-tab="account">账号安全</button>
-      <button type="button" class="settings-tab${tabId === 'appearance' ? ' active' : ''}" data-tab="appearance">外观主题</button>
-      <button type="button" class="settings-tab${tabId === 'storage' ? ' active' : ''}" data-tab="storage">存储备份</button>
+      <button type="button" role="tab" id="stab-health" aria-controls="tp-health" aria-selected="${tabId === 'health'}" tabindex="${tabId === 'health' ? 0 : -1}" class="settings-tab${tabId === 'health' ? ' active' : ''}" data-tab="health">实例状态</button>
+      <button type="button" role="tab" id="stab-nodes" aria-controls="tp-nodes" aria-selected="${tabId === 'nodes'}" tabindex="${tabId === 'nodes' ? 0 : -1}" class="settings-tab${tabId === 'nodes' ? ' active' : ''}" data-tab="nodes">节点管理</button>
+      <button type="button" role="tab" id="stab-monitor" aria-controls="tp-monitor" aria-selected="${tabId === 'monitor'}" tabindex="${tabId === 'monitor' ? 0 : -1}" class="settings-tab${tabId === 'monitor' ? ' active' : ''}" data-tab="monitor">监控告警</button>
+      <button type="button" role="tab" id="stab-account" aria-controls="tp-account" aria-selected="${tabId === 'account'}" tabindex="${tabId === 'account' ? 0 : -1}" class="settings-tab${tabId === 'account' ? ' active' : ''}" data-tab="account">账号安全</button>
+      <button type="button" role="tab" id="stab-appearance" aria-controls="tp-appearance" aria-selected="${tabId === 'appearance'}" tabindex="${tabId === 'appearance' ? 0 : -1}" class="settings-tab${tabId === 'appearance' ? ' active' : ''}" data-tab="appearance">外观主题</button>
+      <button type="button" role="tab" id="stab-storage" aria-controls="tp-storage" aria-selected="${tabId === 'storage'}" tabindex="${tabId === 'storage' ? 0 : -1}" class="settings-tab${tabId === 'storage' ? ' active' : ''}" data-tab="storage">存储备份</button>
     </nav>
-    <div class="tab-page${tabId === 'health' ? ' active' : ''}" data-tp="health">
+    <div class="tab-page${tabId === 'health' ? ' active' : ''}" data-tp="health" id="tp-health" role="tabpanel" aria-labelledby="stab-health">
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">实例健康</h2>
@@ -3840,7 +3862,7 @@ async function viewSettings() {
     ${capMatrixHTML()}
     </div>
 
-    <div class="tab-page${tabId === 'nodes' ? ' active' : ''}" data-tp="nodes">
+    <div class="tab-page${tabId === 'nodes' ? ' active' : ''}" data-tp="nodes" id="tp-nodes" role="tabpanel" aria-labelledby="stab-nodes">
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">节点管理</h2>
@@ -3944,7 +3966,7 @@ async function viewSettings() {
     </section>
     </div>
 
-    <div class="tab-page${tabId === 'monitor' ? ' active' : ''}" data-tp="monitor">
+    <div class="tab-page${tabId === 'monitor' ? ' active' : ''}" data-tp="monitor" id="tp-monitor" role="tabpanel" aria-labelledby="stab-monitor">
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">服务探测</h2>
@@ -4068,7 +4090,7 @@ async function viewSettings() {
     </section>
     </div>
 
-    <div class="tab-page${tabId === 'account' ? ' active' : ''}" data-tp="account">
+    <div class="tab-page${tabId === 'account' ? ' active' : ''}" data-tp="account" id="tp-account" role="tabpanel" aria-labelledby="stab-account">
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">管理员账号</h2>
@@ -4156,7 +4178,7 @@ async function viewSettings() {
     </section>
     </div>
 
-    <div class="tab-page${tabId === 'appearance' ? ' active' : ''}" data-tp="appearance">
+    <div class="tab-page${tabId === 'appearance' ? ' active' : ''}" data-tp="appearance" id="tp-appearance" role="tabpanel" aria-labelledby="stab-appearance">
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">外观主题</h2>
@@ -4209,7 +4231,7 @@ async function viewSettings() {
 
     </div>
 
-    <div class="tab-page${tabId === 'storage' ? ' active' : ''}" data-tp="storage">
+    <div class="tab-page${tabId === 'storage' ? ' active' : ''}" data-tp="storage" id="tp-storage" role="tabpanel" aria-labelledby="stab-storage">
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">加密备份与恢复</h2>
@@ -4364,8 +4386,21 @@ async function viewSettings() {
   }
 
   // 分类页签：切页签只显隐板块，不重新请求（数据在进入设置页时已一次取全）。
-  $$('#settingsTabs .settings-tab').forEach((b) => {
+  const settingsTabs = $$('#settingsTabs .settings-tab');
+  settingsTabs.forEach((b, i) => {
     b.onclick = () => activateSettingsTab(b.dataset.tab);
+    // 方向键在页签间移动（WAI-ARIA tabs 惯例）：左/右循环，Home/End 首尾
+    b.onkeydown = (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      let next = i;
+      if (e.key === 'ArrowRight') next = (i + 1) % settingsTabs.length;
+      else if (e.key === 'ArrowLeft') next = (i - 1 + settingsTabs.length) % settingsTabs.length;
+      else if (e.key === 'Home') next = 0;
+      else next = settingsTabs.length - 1;
+      settingsTabs[next].focus();
+      activateSettingsTab(settingsTabs[next].dataset.tab);
+    };
   });
   positionSettingsTabs();
 
@@ -5289,11 +5324,80 @@ function openNotifyJobsDialog() {
 // 返回 { close, querySelector }：close 关闭并解绑，
 // querySelector 委托到弹窗根节点，调用方不用再自己 create/remove。
 // onClose 在任意方式关闭后触发（含点击遮罩），供确认框回传"取消"。
+/* 弹窗无障碍增强：手绘的 .modal-mask 弹窗统一补 role=dialog / aria-modal、
+ * 标题关联、初始焦点、Esc 关闭、Tab 焦点圈定与关闭后焦点归还。
+ * 不改各弹窗自己的关闭逻辑（点遮罩/Esc 都走它原本的 onclick 路径，
+ * 这样 onClose 回调与 modalConfirm 的 Promise 结果不会被绕过）。 */
+const dialogStack = [];
+let dialogSeq = 0;
+
+function enhanceDialog(mask) {
+  if (!mask || mask.dataset.a11y === '1') return;
+  const modal = mask.querySelector('.modal');
+  if (!modal) return;
+  mask.dataset.a11y = '1';
+  mask.setAttribute('role', 'dialog');
+  mask.setAttribute('aria-modal', 'true');
+  const titleEl = modal.querySelector('.modal-title');
+  if (titleEl) {
+    if (!titleEl.id) titleEl.id = 'rcDlgTitle' + (++dialogSeq);
+    mask.setAttribute('aria-labelledby', titleEl.id);
+  }
+  const prevFocus = document.activeElement;
+  dialogStack.push(mask);
+  if (!mask.contains(document.activeElement)) {
+    const first = modal.querySelector('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])') ||
+      modal.querySelector('[data-ok], button.primary, button.danger, button, [href]');
+    if (first) {
+      try { first.focus(); } catch (_) {}
+    } else {
+      modal.tabIndex = -1;
+      try { modal.focus(); } catch (_) {}
+    }
+  }
+  const origRemove = mask.remove.bind(mask);
+  mask.remove = function () {
+    const i = dialogStack.indexOf(mask);
+    if (i >= 0) dialogStack.splice(i, 1);
+    origRemove();
+    if (prevFocus && prevFocus !== document.body && document.contains(prevFocus)) {
+      try { prevFocus.focus(); } catch (_) {}
+    }
+  };
+}
+
+function closeTopDialog() {
+  const mask = dialogStack[dialogStack.length - 1];
+  if (!mask) return false;
+  if (mask.tagName === 'DIALOG' && typeof mask.close === 'function') { mask.close(); return true; }
+  // 复用各弹窗「点遮罩关闭」路径，保证 onClose / Promise 正常收尾
+  if (typeof mask.onclick === 'function') { mask.click(); return true; }
+  return false;
+}
+
+function trapDialogFocus(e) {
+  const mask = dialogStack[dialogStack.length - 1];
+  if (!mask) return;
+  const modal = mask.querySelector('.modal') || mask;
+  const nodes = Array.from(modal.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter((el) => el.offsetParent !== null);
+  if (!nodes.length) { e.preventDefault(); return; }
+  const first = nodes[0], last = nodes[nodes.length - 1];
+  const active = document.activeElement;
+  if (e.shiftKey && (active === first || !modal.contains(active))) {
+    e.preventDefault(); last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault(); first.focus();
+  }
+}
+
 function openDialog(title, bodyHTML, onClose) {
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `<div class="modal"><div class="modal-title">${esc(title)}</div>${bodyHTML}</div>`;
   document.body.appendChild(mask);
+  enhanceDialog(mask);
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -6430,6 +6534,37 @@ async function doLogout() {
   render();
 }
 
+// 错误态文案按「用户能采取的动作」分流：所有错误都提示"服务端没启动"
+// 会把 403/500/超时全部引向错误方向（还会暴露默认端口这种内部细节）。
+function renderErrorHTML(e) {
+  const status = e && e.status;
+  let title = '数据加载失败';
+  let hint = '请稍后重试';
+  if (status === 403) {
+    title = '没有权限';
+    hint = '当前登录身份无权访问该数据，请重新登录或换用管理员账号';
+  } else if (status === 404) {
+    title = '内容不存在';
+    hint = '请求的节点或资源可能已被删除，请返回上一页重试';
+  } else if (status >= 500) {
+    title = '服务端内部错误';
+    hint = '服务仍在运行但处理失败，请查看 rollcall-server 日志排查（HTTP ' + status + '）';
+  } else if (status) {
+    hint = '请求未成功（HTTP ' + status + '），请稍后重试';
+  } else if (e && e.name === 'AbortError') {
+    title = '请求超时';
+    hint = '服务端响应过慢，请检查网络或稍后重试';
+  } else {
+    title = '无法连接服务端';
+    hint = '请确认服务仍在运行，且当前反向代理 / 隧道可以访问';
+  }
+  const detail = e && e.message ? `<div style="font-size:11.5px;color:var(--fg-3);margin-top:6px">${esc(e.message)}</div>` : '';
+  return `<div class="panel panel-pad" style="text-align:center;padding:48px 20px">
+      <div style="font-size:13px;color:var(--crit);font-weight:600;margin-bottom:6px">${esc(title)}</div>
+      <div style="font-size:12px;color:var(--fg-3)">${esc(hint)}</div>${detail}
+    </div>`;
+}
+
 async function render() {
   // 渲染是异步的（含最多 12 秒的请求超时）。期间的导航/刷新请求先记下来，
   // 等当前渲染结束后补跑，不能直接丢掉——否则点击导航后页面停在旧视图。
@@ -6489,11 +6624,7 @@ async function render() {
       showLoginGate();
       return;
     }
-    $('#view').innerHTML = `<div class="panel panel-pad" style="text-align:center;padding:48px 20px">
-      <div style="font-size:13px;color:var(--crit);font-weight:600;margin-bottom:6px">数据加载失败</div>
-      <div style="font-size:12px;color:var(--fg-3)">${esc(e.message)}</div>
-      <div style="font-size:11.5px;color:var(--fg-3);margin-top:10px">请确认服务端已启动（默认 :19080）</div>
-    </div>`;
+    $('#view').innerHTML = renderErrorHTML(e);
     markOffline();
   } finally {
     state.rendering = false;
@@ -6676,6 +6807,11 @@ async function boot() {
   });
 
   document.addEventListener('keydown', (e) => {
+    // 弹窗打开时优先服务弹窗：Esc 关闭最上层、Tab 圈定在弹窗内
+    if (dialogStack.length) {
+      if (e.key === 'Escape') { e.preventDefault(); closeTopDialog(); return; }
+      if (e.key === 'Tab') { trapDialogFocus(e); return; }
+    }
     if (e.target.tagName === 'INPUT') {
       if (e.key === 'Escape') e.target.blur();
       return;
@@ -6687,6 +6823,13 @@ async function boot() {
   });
 
   window.addEventListener('hashchange', render);
+
+  // 手工 createElement 的弹窗（迁移、接入向导、账号编辑等）也走同一套增强
+  new MutationObserver((muts) => {
+    muts.forEach((m) => m.addedNodes.forEach((n) => {
+      if (n && n.nodeType === 1 && n.classList && n.classList.contains('modal-mask')) enhanceDialog(n);
+    }));
+  }).observe(document.body, { childList: true });
 
   await initSession();
   document.body.classList.remove('auth-checking');
