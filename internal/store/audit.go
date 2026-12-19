@@ -343,6 +343,13 @@ func (s *Store) rewriteAuditLocked(entries []*model.AuditEntry) {
 		log.Printf("重写审计日志失败: %v", err)
 		return
 	}
+	// 刷盘后再替换：审计是事后追溯的唯一依据，不能因掉电留下半截文件。
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		log.Printf("重写审计日志失败: %v", err)
+		return
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
 		log.Printf("重写审计日志失败: %v", err)

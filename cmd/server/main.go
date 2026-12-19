@@ -25,6 +25,7 @@ import (
 	"github.com/motao123/rollcall/internal/alert"
 	"github.com/motao123/rollcall/internal/auth"
 	"github.com/motao123/rollcall/internal/backupjob"
+	"github.com/motao123/rollcall/internal/instancelock"
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/notify"
 	"github.com/motao123/rollcall/internal/outbox"
@@ -168,6 +169,15 @@ func main() {
 		*dataDir = dir
 		log.Printf("演示模式：使用临时数据目录 %s（退出后自动删除）", dir)
 	}
+
+	// 独占数据目录：所有持久化都是「写临时文件再 rename」覆盖同一批文件，
+	// 两个实例指向同一个 -data 会各自回写内存快照、静默互相覆盖（令牌/台账/历史）。
+	// 必须在写入任何凭据文件之前取得，避免第二个实例在失败退出前已改坏状态。
+	dataLock, err := instancelock.Acquire(*dataDir)
+	if err != nil {
+		log.Fatalf("无法独占数据目录: %v", err)
+	}
+	defer dataLock.Release()
 
 	// 面板管理员账号：用户名/邮箱来自配置，密码仅以 PBKDF2 哈希落盘。
 	// 放在存储加载之前：即使快照损坏，也仍能通过 -reset-admin-password 救回面板。

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/motao123/rollcall/internal/atomicfile"
 	"github.com/motao123/rollcall/internal/model"
 )
 
@@ -601,13 +602,9 @@ func (s *Store) SaveHistory() error {
 		return fmt.Errorf("压缩历史快照: %w", err)
 	}
 	tmp := s.historyPath + ".tmp"
-	if err := os.WriteFile(tmp, enc, 0o600); err != nil {
+	if err := atomicfile.Write(tmp, s.historyPath, enc, 0o600); err != nil {
 		s.markHistoryDirty()
 		return fmt.Errorf("写入历史快照: %w", err)
-	}
-	if err := os.Rename(tmp, s.historyPath); err != nil {
-		s.markHistoryDirty()
-		return fmt.Errorf("替换历史快照: %w", err)
 	}
 	return nil
 }

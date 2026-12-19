@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/motao123/rollcall/internal/atomicfile"
 	"github.com/motao123/rollcall/internal/model"
 )
 
@@ -92,11 +93,7 @@ func writeSeriesShard(dir, id string, pts []model.Metrics, savedAt int64) (int64
 	name := shardFileName(id)
 	// 临时文件名带上目标名，避免同一目录下多个分片并发写时互相覆盖。
 	tmp := filepath.Join(dir, ".tmp-"+name)
-	if err := os.WriteFile(tmp, enc, 0o600); err != nil {
-		return 0, err
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicfile.Write(tmp, filepath.Join(dir, name), enc, 0o600); err != nil {
 		return 0, err
 	}
 	return int64(len(enc)), nil

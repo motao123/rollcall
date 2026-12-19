@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/motao123/rollcall/internal/atomicfile"
 	"github.com/motao123/rollcall/internal/backup"
 	"github.com/motao123/rollcall/internal/store"
 )
@@ -408,12 +409,8 @@ func (m *Manager) saveStatus() {
 		return
 	}
 	tmp := m.statusPath + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	if err := atomicfile.Write(tmp, m.statusPath, append(b, '\n'), 0o600); err != nil {
 		log.Printf("写入自动备份状态失败: %v", err)
 		return
-	}
-	if err := os.Rename(tmp, m.statusPath); err != nil {
-		_ = os.Remove(tmp)
-		log.Printf("替换自动备份状态失败: %v", err)
 	}
 }

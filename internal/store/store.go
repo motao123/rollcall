@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/motao123/rollcall/internal/agentwire"
+	"github.com/motao123/rollcall/internal/atomicfile"
 	"sort"
 	"sync"
 	"time"
@@ -665,14 +666,13 @@ func (s *Store) Save() (err error) {
 	// 写入已被函数开头的 saveMu 串行化：固定 temp 路径下，
 	// 两个并发 Save 会互相截断/覆盖。
 	tmp := s.path + ".tmp"
-	if werr := os.WriteFile(tmp, enc, 0o600); werr != nil {
-		return werr
-	}
-	err = os.Rename(tmp, s.path)
+	// fsync 后再 rename：rename 只保证替换原子，不保证内容已落盘；
+	// 掉电时可能留下零长度的 state.json（令牌/台账一起丢）。
+	writeErr := atomicfile.Write(tmp, s.path, enc, 0o600)
 	tm.Write = time.Since(writeStart)
 	tm.Bytes = int64(len(enc))
-	if err != nil {
-		return err
+	if writeErr != nil {
+		return writeErr
 	}
 	// 主快照成功后再清理：万一清理逻辑有 bug，也不会让"配置"先丢。
 	if n := s.pruneSeriesShards(); n > 0 {
