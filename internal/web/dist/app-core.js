@@ -332,7 +332,51 @@ function hideChartTips() {
   $$('.chart-tip').forEach((t) => { t.hidden = true; });
   if (activeChart) {
     activeChart.querySelector('.chart-cross')?.setAttribute('opacity', '0');
+    activeChart._chartIdx = null;
     activeChart = null;
+  }
+}
+
+// 显示某个数据点的十字线与读数。指针移动与键盘导航共用同一条渲染路径，
+// 避免两套逻辑出现「鼠标有读数、键盘没有」或数值口径分叉。
+function showChartPoint(wrap, idx, clientX) {
+  const c = chartRegistry.get(wrap.dataset.chartId);
+  if (!c || !c.pts.length) return;
+  const box = wrap.getBoundingClientRect();
+  if (!box.width) return;
+  const i = Math.max(0, Math.min(c.pts.length - 1, idx));
+  const pt = c.pts[i];
+  if (activeChart && activeChart !== wrap) {
+    activeChart.querySelector('.chart-cross')?.setAttribute('opacity', '0');
+    const oldTip = activeChart.querySelector('.chart-tip');
+    if (oldTip) oldTip.hidden = true;
+  }
+  activeChart = wrap;
+  const cross = wrap.querySelector('.chart-cross');
+  if (cross) {
+    cross.setAttribute('opacity', '1');
+    cross.querySelector('line').setAttribute('x1', pt.x);
+    cross.querySelector('line').setAttribute('x2', pt.x);
+    cross.querySelector('circle').setAttribute('cx', pt.x);
+    cross.querySelector('circle').setAttribute('cy', pt.y);
+  }
+  const tip = wrap.querySelector('.chart-tip');
+  if (tip) {
+    const time = c.times ? chartTipTime(c.times[i]) : '';
+    const value = c.fmt(pt.v);
+    // 分位带存在时补一行 p50–p95：停在某个点上就能看到
+    // "这个时刻的桶里，尾部样本到了多少"，不用回头对照统计行。
+    let bandTxt = '';
+    if (c.band) {
+      const lo = c.band.lo[i], hi = c.band.hi[i];
+      if (typeof lo === 'number' && typeof hi === 'number' && hi > 0) {
+        bandTxt = `<span class="tip-val mono" data-s="color:var(--fg-2)">p50–p95 ${esc(c.fmt(lo))}–${esc(c.fmt(hi))}</span>`;
+      }
+    }
+    tip.innerHTML = `${time ? `<span class="tip-time">${esc(time)}</span>` : ''}<span class="tip-val mono">${esc(c.label ? c.label + ' ' : '')}${esc(value)}</span>${bandTxt}`;
+    tip.hidden = false;
+    const px = clientX != null ? clientX - box.left : (pt.x / c.w) * box.width;
+    tip.style.left = Math.max(70, Math.min(box.width - 70, px)) + 'px';
   }
 }
 
@@ -355,37 +399,45 @@ function bindChartHover() {
     const x = Math.max(left, Math.min(right, e.clientX));
     const ratio = (x - left) / Math.max(1, right - left);
     const idx = Math.round(ratio * (c.pts.length - 1));
-    const pt = c.pts[idx];
-    if (activeChart && activeChart !== wrap) {
-      activeChart.querySelector('.chart-cross')?.setAttribute('opacity', '0');
+    wrap._chartIdx = idx;
+    showChartPoint(wrap, idx, e.clientX);
+  });
+  // 键盘读数：聚焦图表默认落在最新点；←/→ 逐点，PageUp/PageDown 跳 10%，
+  // Home/End 到首尾。读数写进 .chart-tip（role=status aria-live=polite），
+  // 读屏用户每移动一步就能听到时间与数值。
+  view.addEventListener('keydown', (e) => {
+    const wrap = e.target.closest ? e.target.closest('.chart-wrap') : null;
+    if (!wrap) return;
+    const c = chartRegistry.get(wrap.dataset.chartId);
+    if (!c || !c.pts.length) return;
+    const last = c.pts.length - 1;
+    const pageStep = Math.max(1, Math.round(c.pts.length / 10));
+    let idx = wrap._chartIdx == null ? last : wrap._chartIdx;
+    switch (e.key) {
+      case 'ArrowLeft': idx = Math.max(0, idx - 1); break;
+      case 'ArrowRight': idx = Math.min(last, idx + 1); break;
+      case 'PageUp': idx = Math.max(0, idx - pageStep); break;
+      case 'PageDown': idx = Math.min(last, idx + pageStep); break;
+      case 'Home': idx = 0; break;
+      case 'End': idx = last; break;
+      case 'Escape': hideChartTips(); return;
+      default: return;
     }
-    activeChart = wrap;
-    const cross = wrap.querySelector('.chart-cross');
-    if (cross) {
-      cross.setAttribute('opacity', '1');
-      cross.querySelector('line').setAttribute('x1', pt.x);
-      cross.querySelector('line').setAttribute('x2', pt.x);
-      cross.querySelector('circle').setAttribute('cx', pt.x);
-      cross.querySelector('circle').setAttribute('cy', pt.y);
-    }
-    const tip = wrap.querySelector('.chart-tip');
-    if (tip) {
-      const time = c.times ? chartTipTime(c.times[idx]) : '';
-      const value = c.fmt(pt.v);
-      // 分位带存在时补一行 p50–p95：鼠标停在某个点上就能看到
-      // "这个时刻的桶里，尾部样本到了多少"，不用回头对照统计行。
-      let bandTxt = '';
-      if (c.band) {
-        const lo = c.band.lo[idx], hi = c.band.hi[idx];
-        if (typeof lo === 'number' && typeof hi === 'number' && hi > 0) {
-          bandTxt = `<span class="tip-val mono" style="color:var(--fg-2)">p50–p95 ${esc(c.fmt(lo))}–${esc(c.fmt(hi))}</span>`;
-        }
-      }
-      tip.innerHTML = `${time ? `<span class="tip-time">${esc(time)}</span>` : ''}<span class="tip-val mono">${esc(c.label ? c.label + ' ' : '')}${esc(value)}</span>${bandTxt}`;
-      tip.hidden = false;
-      const px = Math.max(70, Math.min(box.width - 70, e.clientX - box.left));
-      tip.style.left = px + 'px';
-    }
+    e.preventDefault();
+    wrap._chartIdx = idx;
+    showChartPoint(wrap, idx);
+  });
+  view.addEventListener('focusin', (e) => {
+    const wrap = e.target.closest ? e.target.closest('.chart-wrap') : null;
+    if (!wrap) return;
+    const c = chartRegistry.get(wrap.dataset.chartId);
+    if (!c || !c.pts.length) return;
+    wrap._chartIdx = c.pts.length - 1;
+    showChartPoint(wrap, wrap._chartIdx);
+  });
+  view.addEventListener('focusout', (e) => {
+    const wrap = e.target.closest ? e.target.closest('.chart-wrap') : null;
+    if (wrap) hideChartTips();
   });
   view.addEventListener('pointerleave', hideChartTips);
 }
@@ -394,7 +446,7 @@ function bindChartHover() {
 function areaChart(values, color, opts = {}) {
   const w = 640, h = opts.height || 132, padL = 34, padR = 6, padT = 8, padB = 18;
   if (!values || values.length < 2) {
-    return `<div class="empty" style="padding:34px 0">暂无数据</div>`;
+    return `<div class="empty" data-s="padding:34px 0">暂无数据</div>`;
   }
   const iw = w - padL - padR, ih = h - padT - padB;
   // 分位带（可选）：opts.band = { lo, hi }，与 values 等长的两个数组。
@@ -478,6 +530,11 @@ function areaChart(values, color, opts = {}) {
     xAxis = `<div class="chart-x">${picks.map((i) => `<span>${esc(chartAxisTime(times[i], spanSec))}</span>`).join('')}</div>`;
   }
   const cid = 'c' + (++chartSeq);
+  const validNums = values.filter((v) => typeof v === 'number' && isFinite(v));
+  const numMin = validNums.length ? Math.min(...validNums) : 0;
+  const numMax = validNums.length ? Math.max(...validNums) : 0;
+  const numLast = validNums.length ? validNums[validNums.length - 1] : 0;
+  const ariaLabel = `${opts.label || '指标'} 历史曲线，共 ${values.length} 个点，范围 ${fmt(numMin)} 至 ${fmt(numMax)}，最新 ${fmt(numLast)}；左右方向键逐点读取，PageUp/PageDown 跳 10%`;
   // 机群均值虚线路径：连续非空区段分段绘制（机群数据可能有缺口）。
   let refPath = '';
   if (ref) {
@@ -503,8 +560,8 @@ function areaChart(values, color, opts = {}) {
     band: rawLo && rawHi ? { lo: rawLo, hi: rawHi } : null,
   });
 
-  return `<div class="chart-wrap" data-chart-id="${cid}">
-    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:${h}px;display:block">
+  return `<div class="chart-wrap" data-chart-id="${cid}" tabindex="0" role="group" aria-roledescription="可交互图表" aria-label="${esc(ariaLabel)}">
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-s="width:100%;height:${h}px;display:block">
       <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="${color}" stop-opacity="0.20"/>
         <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
@@ -520,7 +577,31 @@ function areaChart(values, color, opts = {}) {
         <circle cx="0" cy="0" r="3" fill="${color}" stroke="var(--panel)" stroke-width="1.5"/>
       </g>
     </svg>
-    <div class="chart-tip" hidden></div>
+    <div class="chart-tip" role="status" aria-live="polite" aria-atomic="true" hidden></div>
     ${xAxis}
   </div>`;
 }
+
+/* ---------------- CSP 兼容的样式赋值 ----------------
+   style-src 收紧为 'self' 后，HTML 标记里的 style="..." 被浏览器拦截；
+   模板统一输出 data-s="..."，插入 DOM 后通过 CSSOM（element.style）
+   赋值 —— CSSOM 修改不受 style-src 限制，仍在 CSP 保护下。
+   用 MutationObserver 在微任务里处理新插入节点（绘制前完成，无闪烁）。 */
+function applyDataStyles(root) {
+  if (!root || root.nodeType !== 1) return;
+  if (root.hasAttribute && root.hasAttribute('data-s')) {
+    root.style.cssText = root.getAttribute('data-s');
+    root.removeAttribute('data-s');
+  }
+  if (!root.querySelectorAll) return;
+  root.querySelectorAll('[data-s]').forEach((el) => {
+    el.style.cssText = el.getAttribute('data-s');
+    el.removeAttribute('data-s');
+  });
+}
+applyDataStyles(document);
+new MutationObserver((muts) => {
+  for (const m of muts) {
+    for (const n of m.addedNodes) if (n.nodeType === 1) applyDataStyles(n);
+  }
+}).observe(document.body, { childList: true, subtree: true });

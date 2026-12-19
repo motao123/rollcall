@@ -61,13 +61,14 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | `index.html` + `app-*.js`（13 个） | 管理后台 SPA | 登录后的管理台，按顺序加载经典脚本（共享全局词法环境） |
 | `status.js` + `vendor/vue/vue.global.prod.js` + `ep-shim.js` | 公开状态页 | `/status`（Vue 3 runtime + 轻量组件垫片） |
 | `monitor-panel/index.html` → `dist/monitor.{html,css,js}` | 控制台式监控页 | `/monitor`；唯一源在 `monitor-panel/`，改动后必须重跑 `node monitor-panel/build.mjs` |
+| `status-boot.css` | 状态页骨架屏 /「脚本未能加载」纯 CSS 兜底样式 | `/status`（从 HTML 内联 `<style>` 拆出） |
 | `theme-boot.js` | 样式生效前确定深浅色 | 公开页 head |
 
 - 管理台脚本按功能拆分为 13 个文件，`index.html` 中的加载顺序固定为：
   `app-core`（状态/工具/请求/图表）→ `app-tables`（表格增强）→ `app-ui`（组件模板）→ `app-admin`（后台助手/账号/TOTP）→ `app-views-overview`（概览/节点/批量操作）→ `app-views-detail`（节点详情）→ `app-views-services`（探测/对比）→ `app-views-alerts`（告警/静默/规则）→ `app-views-assets`（台账/节点对比）→ `app-settings`（实例健康/设置页/接入导入升级）→ `app-statuspage`（状态页管理/维护/故障/节点编辑弹窗）→ `app-audit`（审计）→ `app.js`（路由/主题/启动）。
   **加载顺序不可调换**，新增模块时同步更新 `internal/web/frontend_src_test.go` 的 `appBundle()` 清单。
 - 移动端（≤720px）底部栏只保留 6 个主入口 + 「更多」；状态页 / 审计 / 设置收进浮层，桌面端三项仍为普通侧栏项。
-- CSP `script-src 'self'` 禁止内联脚本；样式目前仍允许 `'unsafe-inline'`（大量内联 `style=` 尚未收敛）。
+- CSP：`script-src 'self'` 与 `style-src 'self'` 均不含 `'unsafe-inline'`。HTML 模板中的静态/动态样式统一输出 `data-s="..."`，由 `app-core.js` / `monitor.js` 的 `applyDataStyles()` 在 MutationObserver 微任务里用 CSSOM 赋值（CSSOM 不受 `style-src` 限制）；状态页内联 `<style>` 已拆到 `status-boot.css`。此前 223 处内联 `style=` 已全部迁移。
 - 静态资源响应带弱 ETag（启动时按内容哈希）与 `Cache-Control: no-cache`；JS/CSS/HTML/JSON 走 gzip。
 
 ## 6. 验证体系
@@ -87,5 +88,4 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 项 | 现状 | 暂不做的原因 |
 |---|---|---|
 | 公开状态页移除 Vue 3 runtime | `/status` 加载 `vue.global.prod.js`（111KB，gzip 42KB）+ 11KB `ep-shim.js`，`status.js` 约 2.1k 行全部基于 Vue `h()` | 重写为原生渲染是 2k 行级改动且公开页承担对外可用性，收益（约 40KB 传输）与回归风险不匹配；若后续上主题包/大屏再加页面再单独评估 |
-| CSP `style-src` 去掉 `'unsafe-inline'` | 管理台模板仍有约 170 处内联 `style=`（静态字号/间距 + 动态进度条宽度），状态页 HTML 外壳含内联 `<style>` | 需逐处改为工具类，并把动态宽度改为 CSSOM 赋值；盲改没有足够的视觉回归手段，留作独立任务 |
 | 每视图再拆到独立文件 | 视图已按领域拆到 5 个 `app-views-*` 与设置/状态页/审计 4 个文件 | 单个 `viewSettings` 函数约 1.3k 行，继续拆需要先做函数级重构而非机械搬移，留作功能迭代时顺手处理 |

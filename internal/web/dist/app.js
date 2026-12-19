@@ -330,10 +330,10 @@ function renderErrorHTML(e) {
     title = '无法连接服务端';
     hint = '请确认服务仍在运行，且当前反向代理 / 隧道可以访问';
   }
-  const detail = e && e.message ? `<div style="font-size:11.5px;color:var(--fg-3);margin-top:6px">${esc(e.message)}</div>` : '';
-  return `<div class="panel panel-pad" style="text-align:center;padding:48px 20px">
-      <div style="font-size:13px;color:var(--crit);font-weight:600;margin-bottom:6px">${esc(title)}</div>
-      <div style="font-size:12px;color:var(--fg-3)">${esc(hint)}</div>${detail}
+  const detail = e && e.message ? `<div data-s="font-size:11.5px;color:var(--fg-3);margin-top:6px">${esc(e.message)}</div>` : '';
+  return `<div class="panel panel-pad" data-s="text-align:center;padding:48px 20px">
+      <div data-s="font-size:13px;color:var(--crit);font-weight:600;margin-bottom:6px">${esc(title)}</div>
+      <div data-s="font-size:12px;color:var(--fg-3)">${esc(hint)}</div>${detail}
     </div>`;
 }
 
@@ -811,7 +811,7 @@ function showNezhaImport() {
   if (!state.authenticated) { showLoginGate(); return; }
   const d = document.createElement('div');
   d.className = 'modal-mask';
-  d.innerHTML = `<div class="modal" style="max-width:560px">
+  d.innerHTML = `<div class="modal" data-s="max-width:560px">
     <div class="modal-title">从 Nezha 迁移</div>
     <p class="modal-sub">填写 Nezha 主控地址与管理令牌（Nezha 后台「设置 → API 调用」里生成），
       面板会拉取服务器清单并批量建档。重名的节点自动跳过；监控数据由 Rollcall Agent 重新采集。</p>
@@ -971,7 +971,7 @@ function showAgentWizard() {
   if (!state.authenticated) { showLoginGate(); return; }
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `<div class="modal" style="max-width:560px">
+  dlg.innerHTML = `<div class="modal" data-s="max-width:560px">
     <div class="modal-title">接入新节点</div>
     <p class="modal-sub">填写台账信息并创建，随后会生成一条在目标服务器上执行的安装命令。</p>
     <form id="wizardForm" class="form-grid">

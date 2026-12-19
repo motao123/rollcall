@@ -258,16 +258,16 @@ function showTOTPSetupDialog() {
       </div>
     </form>
     <div id="totpStep2" hidden>
-      <div class="panel panel-pad" style="margin-top:12px">
+      <div class="panel panel-pad" data-s="margin-top:12px">
         <div class="field-label">手动录入密钥</div>
-        <pre class="code" id="totpSecret" style="word-break:break-all"></pre>
-        <p class="field-hint" style="margin:6px 0 0">在身份验证器中选择「手动输入」，类型选 TOTP，粘贴上面的密钥。</p>
-        <details style="margin-top:8px">
-          <summary class="field-hint" style="cursor:pointer">显示 otpauth 链接</summary>
-          <pre class="code" id="totpURL" style="word-break:break-all"></pre>
+        <pre class="code" id="totpSecret" data-s="word-break:break-all"></pre>
+        <p class="field-hint" data-s="margin:6px 0 0">在身份验证器中选择「手动输入」，类型选 TOTP，粘贴上面的密钥。</p>
+        <details data-s="margin-top:8px">
+          <summary class="field-hint" data-s="cursor:pointer">显示 otpauth 链接</summary>
+          <pre class="code" id="totpURL" data-s="word-break:break-all"></pre>
         </details>
       </div>
-      <form id="totpEnableForm" class="form-grid" style="margin-top:10px">
+      <form id="totpEnableForm" class="form-grid" data-s="margin-top:10px">
         <label class="field">
           <span class="field-label">动态验证码 *</span>
           <input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 位数字" required autocomplete="one-time-code">
@@ -321,7 +321,7 @@ function showTOTPSetupDialog() {
 
 function showTOTPDisableDialog() {
   const dlg = openDialog('停用两步验证', `
-    <p class="modal-sub" style="color:var(--warn)">停用后仅凭密码即可登录，安全性会下降。请输入当前密码与动态验证码确认。</p>
+    <p class="modal-sub" data-s="color:var(--warn)">停用后仅凭密码即可登录，安全性会下降。请输入当前密码与动态验证码确认。</p>
     <form id="totpDisableForm" class="form-grid">
       <label class="field">
         <span class="field-label">当前密码 *</span>
@@ -360,7 +360,7 @@ function showTOTPDisableDialog() {
 function showRawToken(token, meta) {
   const dlg = openDialog('API 令牌已创建', `
     <p class="modal-sub">明文只显示这一次，关闭后无法再次查看。请立即复制并保存到密钥管理系统。</p>
-    <pre class="code" id="rawTokenText" style="word-break:break-all"></pre>
+    <pre class="code" id="rawTokenText" data-s="word-break:break-all"></pre>
     <p class="field-hint">名称：${esc((meta && meta.name) || '')} · 范围：${esc(((meta && meta.scopes) || []).join(', '))} · 路径：${esc(((meta && meta.paths) || []).join(', ') || '全部')}</p>
     <div class="form-actions">
       <button class="btn primary" id="copyTokenBtn" type="button">复制令牌</button>

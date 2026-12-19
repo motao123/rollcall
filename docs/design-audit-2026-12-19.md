@@ -23,13 +23,20 @@
 | P1 | 状态页「公开节点」复选框与备注输入无语义名称 | `app-statuspage.js` | 补 `aria-label="在公开页显示节点 <名称>"` / `<名称> 的公开备注` |
 | P2 | 分页按钮高 23px，低于 WCAG 2.5.8 的 24px 最低目标 | `style.css` `.table-pager .btn` | `min-height: 26px` |
 
-## 未改动的已知项
+## 后续已关闭项（v1.51.0）
+
+| 项 | 处理 |
+|---|---|
+| SVG 图表提示仅响应指针 | `.chart-wrap` 可聚焦（`tabindex=0`、`role=group`、`aria-label` 含点数/范围/最新值），←/→ 逐点、PageUp/PageDown 跳 10%、Home/End 到首尾；读数经 `.chart-tip[role=status][aria-live=polite]` 播报，与指针共用 `showChartPoint()` |
+| 行选择复选框 13px | 表格内复选框 `width/height:15px + scale(1.6)`，实测命中盒 24×24（WCAG 2.5.8） |
+| CSP `style-src 'unsafe-inline'` | 223 处 `style=` 迁到 `data-s=` + CSSOM（MutationObserver）；状态页骨架 `<style>` 拆到 `/status-boot.css`；CSP 收紧为 `style-src 'self'`，全路由浏览器探针 `securitypolicyviolation` 0 条 |
+
+## 仍未改动的已知项
 
 | 级别 | 项 | 说明 |
 |---|---|---|
-| P2 | SVG 图表提示仅响应指针移动 | `bindChartHover` 的读数依赖 `pointermove`；补键盘遍历需为每个图表加可聚焦点与读屏表格，属较大交互改动 |
-| P2 | 行选择复选框 13px 视觉尺寸 | 已带 `aria-label`，但触控目标 <24px；可后续用 `label` 包裹扩大点击区 |
-| 记录 | 公开状态页保留 Vue runtime、CSP `style-src 'unsafe-inline'`、`viewSettings` 继续拆 | 见 `docs/architecture.md` §7 已知取舍 |
+| 记录 | 公开状态页保留 Vue runtime | 约 2.1k 行 `status.js` 基于 Vue 响应式 + `ep-shim` 组件；替换需完整重写渲染层，收益约 40KB gzip，见 §7 |
+| 记录 | `viewSettings` 单函数约 1.3k 行 | 继续拆需要数据准备 / 模板 / 绑定三层函数级重构，非机械搬移 |
 
 ## 自动化校验
 

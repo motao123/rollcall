@@ -1942,6 +1942,7 @@ body.auth-checking #bootSplash {
 
 /* ---------- 图表悬停读数 ---------- */
 .chart-wrap { position: relative; }
+.chart-wrap:focus-visible { border-radius: 8px; outline-offset: 3px; }
 .chart-tip {
   position: absolute;
   top: 2px;
@@ -1973,6 +1974,15 @@ body.auth-checking #bootSplash {
 
 /* ---------- 表格排序 / 列显隐 / 分页 ---------- */
 thead th.sortable { cursor: pointer; user-select: none; }
+/* 行选择 / 状态页公开开关等表格内复选框：原生 13px 低于 WCAG 2.5.8 的
+   24px 最低触达目标。只放大命中盒与视觉（scale），布局仍按 15px 占位。 */
+td input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 5px;
+  transform: scale(1.6);
+  cursor: pointer;
+}
 thead th.sortable:hover { color: var(--fg); }
 thead th[data-sort="asc"]::after { content: " ↑"; color: var(--accent); }
 thead th[data-sort="desc"]::after { content: " ↓"; color: var(--accent); }

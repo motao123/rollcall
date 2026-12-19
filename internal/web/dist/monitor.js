@@ -1,5 +1,26 @@
 'use strict';
 
+/* CSP style-src 'self'：模板里的样式改用 data-s 输出，插入 DOM 后经 CSSOM 赋值 */
+function applyDataStyles(root) {
+  if (!root || root.nodeType !== 1) return;
+  if (root.hasAttribute && root.hasAttribute('data-s')) {
+    root.style.cssText = root.getAttribute('data-s');
+    root.removeAttribute('data-s');
+  }
+  if (!root.querySelectorAll) return;
+  root.querySelectorAll('[data-s]').forEach((el) => {
+    el.style.cssText = el.getAttribute('data-s');
+    el.removeAttribute('data-s');
+  });
+}
+applyDataStyles(document);
+new MutationObserver((muts) => {
+  for (const m of muts) {
+    for (const n of m.addedNodes) if (n.nodeType === 1) applyDataStyles(n);
+  }
+}).observe(document.body, { childList: true, subtree: true });
+
+
 /* ============================================================
    一、常量与状态
    ============================================================ */
@@ -632,7 +653,7 @@ function lineChart(cfg) {
   });
 
   return `<div class="chart-wrap" data-chart="${cid}">
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px" role="img"
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-s="height:${H}px" role="img"
          aria-label="${esc(cfg.aria || '趋势图')}">
       ${grid}
       <line class="grid-line" x1="${padL}" y1="${padT + ih}" x2="${padL + iw}" y2="${padT + ih}"/>
@@ -678,7 +699,7 @@ function bindChartHover(root) {
         const pt = s.points.find((p) => p.t === best.t);
         const v = pt ? pt.v : null;
         const txt = v == null ? '—' : (reg.yFmt ? reg.yFmt(v) : v.toFixed(1));
-        return `<div class="t-row"><span class="t-dot" style="background:${s.color}"></span>${esc(s.label)} <b>${esc(txt)}</b></div>`;
+        return `<div class="t-row"><span class="t-dot" data-s="background:${s.color}"></span>${esc(s.label)} <b>${esc(txt)}</b></div>`;
       }).join('');
       tip.innerHTML = `<div class="t-time">${esc(fmtClock(best.t, reg.spanSec))}</div>${rows}`;
       tip.classList.add('on');
@@ -742,11 +763,11 @@ function renderStats(snap) {
   document.getElementById('stats').innerHTML = `
     <div class="stat">
       <div class="stat-k">服务器</div>
-      <div class="stat-v"><span style="color:var(--ok)">${online}</span><span style="color:var(--fg-3);font-weight:400"> / ${nodes.length}</span>
+      <div class="stat-v"><span data-s="color:var(--ok)">${online}</span><span data-s="color:var(--fg-3);font-weight:400"> / ${nodes.length}</span>
         <span class="unit">在线率 ${upPct.toFixed(0)}%</span></div>
       <div class="stat-sub">
-        ${stale ? `<span style="color:var(--warn)">陈旧 ${stale}</span><span class="stat-sep">·</span>` : ''}
-        <span style="color:${offline ? 'var(--crit)' : 'var(--fg-3)'}">离线 ${offline}</span>
+        ${stale ? `<span data-s="color:var(--warn)">陈旧 ${stale}</span><span class="stat-sep">·</span>` : ''}
+        <span data-s="color:${offline ? 'var(--crit)' : 'var(--fg-3)'}">离线 ${offline}</span>
       </div>
     </div>
     <div class="stat">
@@ -815,11 +836,11 @@ function renderActivity(snap) {
   if (!acts.length) return '';
   const dot = (lv) => (lv === 'error' ? 'var(--crit)' : lv === 'warn' ? 'var(--warn)' : 'var(--ok)');
   const rows = acts.slice(0, 6).map((a) => `<div class="activity-row">
-      <span class="activity-dot" style="background:${dot(a.level)}"></span>
+      <span class="activity-dot" data-s="background:${dot(a.level)}"></span>
       <span class="activity-text" title="${esc(a.text)}">${esc(a.text)}</span>
       <span class="activity-ts">${esc(fmtAgo(Number(a.ts || 0) * 1000))}</span>
     </div>`).join('');
-  return `<div class="group-head" style="margin-top:22px">
+  return `<div class="group-head" data-s="margin-top:22px">
       <h2><span class="hash">#</span> 最近事件</h2>
       <span class="meta">显示最近 ${Math.min(acts.length, 6)} 条 / 共 ${acts.length} 条</span>
     </div>
@@ -965,7 +986,7 @@ function renderBars(nodes) {
       <div class="bar-rows">
         ${rows.map((r) => `<div class="bar-row"${r.hint ? ` title="${esc(r.hint)}"` : ''}>
           <span class="bar-label">${r.k}</span>
-          <span class="bar-track"><i class="bar-fill" style="width:${(r.v == null ? 0 : clamp(r.v, 0, 100)).toFixed(1)}%;background:${levelColor(r.v)}"></i></span>
+          <span class="bar-track"><i class="bar-fill" data-s="width:${(r.v == null ? 0 : clamp(r.v, 0, 100)).toFixed(1)}%;background:${levelColor(r.v)}"></i></span>
           <span class="bar-val num ${flashClass(n.id, r.metric, r.v)}">${r.raw != null ? r.raw : (r.v == null ? '—' : pct1(r.v))}</span>
         </div>`).join('')}
       </div>
@@ -1007,7 +1028,7 @@ function renderRings(nodes) {
         <span class="kv">负载 <b class="num">${n.load1 == null ? '—' : n.load1.toFixed(2)}</b></span>
         <span class="kv" title="入站速率">↓ ${esc(fmtRate(n.rxRate))}</span>
         <span class="kv" title="出站速率">↑ ${esc(fmtRate(n.txRate))}</span>
-        <span style="margin-left:auto" title="最后上报">${esc(fmtAgo(n.lastSeen))}</span>
+        <span data-s="margin-left:auto" title="最后上报">${esc(fmtAgo(n.lastSeen))}</span>
       </div>
     </article>`;
   }).join('')}</div>`;
@@ -1029,24 +1050,24 @@ const LIST_COLS = [
   {
     key: 'region', label: '地区', sortable: true, hideSm: true,
     optional: true, has: (n) => !!n.region,
-    cell: (n) => `<span class="card-flag" style="display:inline-block">${esc(n.region)}</span>`,
+    cell: (n) => `<span class="card-flag" data-s="display:inline-block">${esc(n.region)}</span>`,
   },
   {
     key: 'os', label: '系统 / 架构', sortable: true, hideSm: true,
     optional: true, has: (n) => !!(n.os || n.arch),
-    cell: (n) => `${esc(n.os || '')}${n.arch ? `<span style="color:var(--fg-3)"> / ${esc(n.arch)}</span>` : ''}`,
+    cell: (n) => `${esc(n.os || '')}${n.arch ? `<span data-s="color:var(--fg-3)"> / ${esc(n.arch)}</span>` : ''}`,
   },
   { key: 'cpu', label: 'CPU', n: true, sortable: true,
-    cell: (n) => (n.cpu == null ? '<span style="color:var(--fg-3)">—</span>'
+    cell: (n) => (n.cpu == null ? '<span data-s="color:var(--fg-3)">—</span>'
       : `${miniBar(n.cpu)}<span class="num">${pct1(n.cpu)}</span>`) },
   { key: 'mem', label: '内存', n: true, sortable: true,
-    cell: (n) => (n.mem == null ? '<span style="color:var(--fg-3)">—</span>'
+    cell: (n) => (n.mem == null ? '<span data-s="color:var(--fg-3)">—</span>'
       : `${miniBar(n.mem)}<span class="num">${pct1(n.mem)}</span>`) },
   { key: 'disk', label: '磁盘', n: true, sortable: true,
-    cell: (n) => (n.disk == null ? '<span style="color:var(--fg-3)">—</span>'
+    cell: (n) => (n.disk == null ? '<span data-s="color:var(--fg-3)">—</span>'
       : `${miniBar(n.disk)}<span class="num">${pct1(n.disk)}</span>`) },
   { key: 'load1', label: '负载 1/5/15', n: true, sortable: true,
-    cell: (n) => `<span class="num" style="font-size:11.5px;color:var(--fg-2)">${
+    cell: (n) => `<span class="num" data-s="font-size:11.5px;color:var(--fg-2)">${
       n.load1 == null ? '—'
         : [n.load1, n.load5, n.load15].filter((v) => v != null).map((v) => v.toFixed(2)).join(' ')}</span>` },
   { key: 'rxRate', label: '入站', n: true, sortable: true,
@@ -1056,7 +1077,7 @@ const LIST_COLS = [
   { key: 'uptimeSec', label: '运行时长', n: true, sortable: true, hideSm: true,
     cell: (n) => `<span class="num">${esc(fmtDuration(n.uptimeSec))}</span>` },
   { key: 'lastSeen', label: '最后上报', n: true, sortable: true,
-    cell: (n) => `<span style="color:var(--fg-3)">${esc(fmtAgo(n.lastSeen))}</span>` },
+    cell: (n) => `<span data-s="color:var(--fg-3)">${esc(fmtAgo(n.lastSeen))}</span>` },
 ];
 
 function sortNodes(nodes) {
@@ -1080,9 +1101,9 @@ function sortNodes(nodes) {
 }
 
 function miniBar(pct) {
-  if (pct == null) return '<span style="color:var(--fg-3)">—</span>';
+  if (pct == null) return '<span data-s="color:var(--fg-3)">—</span>';
   const w = clamp(pct, 0, 100);
-  return `<span class="mini-bar"><i style="width:${w.toFixed(1)}%;background:${levelColor(pct)}"></i></span>`;
+  return `<span class="mini-bar"><i data-s="width:${w.toFixed(1)}%;background:${levelColor(pct)}"></i></span>`;
 }
 
 function renderList(nodes) {
@@ -1145,7 +1166,7 @@ function renderDetail(node, rangeKey) {
         ${n.region ? `<span class="card-flag">${esc(n.region)}</span>` : ''}${esc(n.name)}
         ${stateBadge(n)}
       </div>
-      <div style="margin-left:auto;font-size:12px;color:var(--fg-3)">
+      <div data-s="margin-left:auto;font-size:12px;color:var(--fg-3)">
         ${[n.group, n.provider].filter(Boolean).map((x) => esc(x)).join(' · ')}
       </div>
     </div>
@@ -1178,7 +1199,7 @@ function renderDetail(node, rangeKey) {
     </div>
 
     <div class="charts" id="charts">
-      ${[1, 2, 3, 4].map(() => '<div class="chart-card"><div class="skel" style="height:180px"></div></div>').join('')}
+      ${[1, 2, 3, 4].map(() => '<div class="chart-card"><div class="skel" data-s="height:180px"></div></div>').join('')}
     </div>`;
 
   mountDetailCharts(n, rangeKey);
@@ -1205,7 +1226,7 @@ async function mountDetailCharts(node, rangeKey) {
 
   const filled = (c) => Array.isArray(c) && c.length > 1;
   if (!cols || ![cols.cpu, cols.mem, cols.disk, cols.rx, cols.tx].some(filled)) {
-    box.innerHTML = `<div class="empty" style="grid-column:1/-1">
+    box.innerHTML = `<div class="empty" data-s="grid-column:1/-1">
       <strong>暂无历史数据</strong>
       该节点还没有采集到趋势记录，采满几个点后图表会自动出现。
     </div>`;
@@ -1241,7 +1262,7 @@ async function mountDetailCharts(node, rangeKey) {
   // 某列缺失时给明确原因，而不是画一张空图
   const missing = (title, why) => `<div class="chart-card">
       <div class="chart-head"><span class="chart-title">${title}</span></div>
-      <div class="empty" style="padding:30px 14px;font-size:12.5px;border:0;background:transparent">${why}</div>
+      <div class="empty" data-s="padding:30px 14px;font-size:12.5px;border:0;background:transparent">${why}</div>
     </div>`;
 
   const netMax = Math.max(maxOf(rxVals) || 0, maxOf(txVals) || 0, 1);
@@ -1252,7 +1273,7 @@ async function mountDetailCharts(node, rangeKey) {
         <span class="chart-title">CPU 使用率</span>
         <span class="chart-now mono">${node.cpu == null ? '—' : pct1(node.cpu)}</span>
       </div>
-      <div class="chart-legend"><span><i style="background:var(--accent)"></i>CPU</span></div>
+      <div class="chart-legend"><span><i data-s="background:var(--accent)"></i>CPU</span></div>
       ${lineChart({ series: [{ key: 'cpu', label: 'CPU', color: 'var(--accent)', points: cols.cpu }],
         yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: 'CPU 使用率趋势' })}
       <div class="chart-foot">
@@ -1267,7 +1288,7 @@ async function mountDetailCharts(node, rangeKey) {
         <span class="chart-title">内存使用率</span>
         <span class="chart-now mono">${node.mem == null ? '—' : pct1(node.mem)}</span>
       </div>
-      <div class="chart-legend"><span><i style="background:#7c3aed"></i>内存 <span class="mono">${esc(fmtBytes(node.memUsed))} / ${esc(fmtBytes(node.memTotal))}</span></span></div>
+      <div class="chart-legend"><span><i data-s="background:#7c3aed"></i>内存 <span class="mono">${esc(fmtBytes(node.memUsed))} / ${esc(fmtBytes(node.memTotal))}</span></span></div>
       ${lineChart({ series: [{ key: 'mem', label: '内存', color: '#7c3aed', points: cols.mem }],
         yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: '内存使用率趋势' })}
       <div class="chart-foot">
@@ -1281,7 +1302,7 @@ async function mountDetailCharts(node, rangeKey) {
         <span class="chart-title">磁盘使用率</span>
         <span class="chart-now mono">${node.disk == null ? '—' : pct1(node.disk)}</span>
       </div>
-      <div class="chart-legend"><span><i style="background:#0891b2"></i>磁盘 <span class="mono">${esc(fmtBytes(node.diskUsed))} / ${esc(fmtBytes(node.diskTotal))}</span></span></div>
+      <div class="chart-legend"><span><i data-s="background:#0891b2"></i>磁盘 <span class="mono">${esc(fmtBytes(node.diskUsed))} / ${esc(fmtBytes(node.diskTotal))}</span></span></div>
       ${lineChart({ series: [{ key: 'disk', label: '磁盘', color: '#0891b2', points: cols.disk }],
         yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: '磁盘使用率趋势' })}
       <div class="chart-foot">磁盘变化缓慢，短区间内近乎平线属正常</div>
@@ -1290,11 +1311,11 @@ async function mountDetailCharts(node, rangeKey) {
     ${(filled(cols.rx) || filled(cols.tx)) ? `<div class="chart-card">
       <div class="chart-head">
         <span class="chart-title">网络吞吐</span>
-        <span class="chart-now mono" style="font-size:13px">${esc(fmtRate(node.rxRate))} / ${esc(fmtRate(node.txRate))}</span>
+        <span class="chart-now mono" data-s="font-size:13px">${esc(fmtRate(node.rxRate))} / ${esc(fmtRate(node.txRate))}</span>
       </div>
       <div class="chart-legend">
-        <span><i style="background:#0891b2"></i>入站 ↓</span>
-        <span><i style="background:#c026d3"></i>出站 ↑</span>
+        <span><i data-s="background:#0891b2"></i>入站 ↓</span>
+        <span><i data-s="background:#c026d3"></i>出站 ↑</span>
       </div>
       ${lineChart({ series: [
           { key: 'rx', label: '入站 ↓', color: '#0891b2', area: false, points: cols.rx || [] },
@@ -1306,12 +1327,12 @@ async function mountDetailCharts(node, rangeKey) {
       </div>
     </div>` : missing('网络吞吐', '暂无网络历史数据')}
 
-    ${filled(cols.load1) ? `<div class="chart-card" style="grid-column:1/-1">
+    ${filled(cols.load1) ? `<div class="chart-card" data-s="grid-column:1/-1">
       <div class="chart-head">
         <span class="chart-title">负载（1 分钟）</span>
-        <span class="chart-now mono" style="font-size:13px">
+        <span class="chart-now mono" data-s="font-size:13px">
           ${node.load1 == null ? '—' : `${node.load1.toFixed(2)} / ${(node.load5 ?? 0).toFixed(2)} / ${(node.load15 ?? 0).toFixed(2)}`}
-          <span style="font-size:11px;color:var(--fg-3);font-weight:400">1/5/15 分钟</span>
+          <span data-s="font-size:11px;color:var(--fg-3);font-weight:400">1/5/15 分钟</span>
         </span>
       </div>
       ${lineChart({ series: [{ key: 'load', label: '负载 1 分钟', color: '#b45309', points: cols.load1 }],
@@ -1320,14 +1341,14 @@ async function mountDetailCharts(node, rangeKey) {
         核数 <b>${node.cores || '—'}</b>
         峰值 <b>${maxOf(vals(cols.load1)) == null ? '—' : maxOf(vals(cols.load1)).toFixed(2)}</b>
       </div>
-    </div>` : `<div class="chart-card" style="grid-column:1/-1">
+    </div>` : `<div class="chart-card" data-s="grid-column:1/-1">
       <div class="chart-head"><span class="chart-title">负载</span>
-        <span class="chart-now mono" style="font-size:13px">
+        <span class="chart-now mono" data-s="font-size:13px">
           ${node.load1 == null ? '—' : `${node.load1.toFixed(2)} / ${(node.load5 ?? 0).toFixed(2)} / ${(node.load15 ?? 0).toFixed(2)}`}
-          <span style="font-size:11px;color:var(--fg-3);font-weight:400">当前 1/5/15 分钟</span>
+          <span data-s="font-size:11px;color:var(--fg-3);font-weight:400">当前 1/5/15 分钟</span>
         </span>
       </div>
-      <div class="empty" style="padding:20px 14px;font-size:12.5px;border:0;background:transparent">
+      <div class="empty" data-s="padding:20px 14px;font-size:12.5px;border:0;background:transparent">
         暂无负载趋势记录，当前值见上方
       </div>
     </div>`}`;
@@ -1391,8 +1412,8 @@ function renderHome() {
     ${renderFilterBar(snap)}
     ${body}
     ${renderActivity(snap)}
-    ${snap.partial ? `<div class="empty" style="margin-top:12px;text-align:left;padding:12px 14px">
-      <strong style="display:inline;font-size:12.5px">部分数据暂未采集</strong>
+    ${snap.partial ? `<div class="empty" data-s="margin-top:12px;text-align:left;padding:12px 14px">
+      <strong data-s="display:inline;font-size:12.5px">部分数据暂未采集</strong>
       个别指标暂时没有数值，显示为「—」而不是 0 —— 刚接入的节点通常需要一两分钟补齐。
     </div>` : ''}`;
 }
@@ -1426,7 +1447,7 @@ function render(forceDetail) {
     if (!node) {
       document.getElementById('stats').style.display = '';
       document.getElementById('view').innerHTML =
-        `<div class="empty" style="margin-top:18px"><strong>节点不存在</strong>该节点可能已被移除。</div>`;
+        `<div class="empty" data-s="margin-top:18px"><strong>节点不存在</strong>该节点可能已被移除。</div>`;
       detailSig = '';
       return;
     }
@@ -1537,7 +1558,7 @@ async function runRefresh(manual) {
     state.loading = false;
     if (!state.snap) {
       // 首次就失败：给一个可操作的错误页，而不是空白
-      document.getElementById('view').innerHTML = `<div class="empty" style="margin-top:18px">
+      document.getElementById('view').innerHTML = `<div class="empty" data-s="margin-top:18px">
         <strong>暂时无法获取数据</strong>
         ${esc(state.lastError)}<br><br>
         请稍后重试；若持续失败，请联系面板管理员检查服务状态。

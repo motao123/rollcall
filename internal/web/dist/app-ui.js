@@ -17,7 +17,7 @@ function barRow(label, pctVal, warnAt = 75, critAt = 90) {
   const color = t === 'crit' ? 'var(--crit)' : t === 'warn' ? 'var(--warn)' : 'var(--accent)';
   return `<div class="nb-row">
     <span class="nb-label">${label}</span>
-    <span class="nb-track"><span class="nb-fill" style="width:${Math.min(100, pctVal).toFixed(1)}%;background:${color}"></span></span>
+    <span class="nb-track"><span class="nb-fill" data-s="width:${Math.min(100, pctVal).toFixed(1)}%;background:${color}"></span></span>
     <span class="nb-val mono">${pctVal.toFixed(0)}%</span>
   </div>`;
 }
@@ -32,10 +32,10 @@ function kpi(label, value, unit, foot) {
 
 // tbar 表格单元格里的迷你用量条：数值 + 底部细条，一眼可比。
 function tbar(v, warnAt = 75, critAt = 90) {
-  if (v == null) return '<span class="mono" style="color:var(--fg-3)">—</span>';
+  if (v == null) return '<span class="mono" data-s="color:var(--fg-3)">—</span>';
   const tone = v >= critAt ? 'crit' : v >= warnAt ? 'warn' : 'ok';
   const color = tone === 'crit' ? 'var(--crit)' : tone === 'warn' ? 'var(--warn)' : 'var(--accent)';
-  return `<span class="tbar"><span class="tbar-fill ${tone}" style="width:${Math.min(100, v).toFixed(1)}%;background:${color}"></span></span><span class="mono tbar-val">${v.toFixed(0)}%</span>`;
+  return `<span class="tbar"><span class="tbar-fill ${tone}" data-s="width:${Math.min(100, v).toFixed(1)}%;background:${color}"></span></span><span class="mono tbar-val">${v.toFixed(0)}%</span>`;
 }
 
 function nodeCard(n) {

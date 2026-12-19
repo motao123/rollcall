@@ -36,6 +36,8 @@ try {
     `可见 ${nodesPage.rows} 行 / DOM ${nodesPage.domRows} 行`);
   await sess.ok('节点页无横向溢出', nodesPage.docW <= nodesPage.vw + 2,
     `docW=${nodesPage.docW} vw=${nodesPage.vw}`);
+  const rowCb = await sess.eval(`JSON.stringify((()=>{const b=document.querySelector('.row-sel').getBoundingClientRect(); return {w:Math.round(b.width),h:Math.round(b.height)};})())`);
+  await sess.ok('行选择复选框命中盒 ≥24px', rowCb.w >= 24 && rowCb.h >= 24, `${rowCb.w}×${rowCb.h}`);
 
   /* ---------- 1b. 「可升级」必须有可执行入口（v1.37.2） ---------- */
   const up = await sess.eval(`JSON.stringify((()=>{
@@ -109,9 +111,13 @@ try {
       const p = document.querySelector('.table-pager .pager-info');
       const txt = p ? p.textContent.replace(/\\s+/g,' ').trim() : '';
       const m = txt.match(/第\\s*(\\d+)\\s*\\//);
-      return JSON.stringify({ info: txt, page: m ? Number(m[1]) : 0 });
+      // 检索命中 ≤1 页时没有分页器（只剩几条记录）：这本身就是第 1 页，
+      // 不能把「无分页器」判成第 0 页——20 条历史里命中 1 条时必现误红。
+      const items = document.querySelectorAll('.alert-item').length;
+      const page = m ? Number(m[1]) : (items > 0 ? 1 : 0);
+      return JSON.stringify({ info: txt || ('单页 ' + items + ' 条'), page, items });
     })()`);
-    await sess.ok('检索后回到第 1 页', afterSearch.page === 1,
+    await sess.ok('检索后回到第 1 页', afterSearch.page === 1 && afterSearch.items > 0,
       `翻页后=${onPage2} → 检索后=${afterSearch.info}`);
     // 还原检索框，避免影响后续断言
     await sess.eval(`(()=>{const i=document.querySelector('#searchInput'); i.value=''; i.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -191,6 +197,24 @@ try {
       }
       await sess.ok('30 天区间出现 p50–p95 分位带', band.legend && band.bands > 0 && band.on.includes('30'),
         `图例=${band.legend} 带区段=${band.bands} 区间=${band.on}`);
+      // 图表键盘读数：可聚焦、aria-label、← 切换数值、十字线可见
+      const chartKb = await sess.eval(`JSON.stringify((()=>{
+        const w = document.querySelector('.chart-wrap');
+        const tip = w ? w.querySelector('.chart-tip') : null;
+        if (!w || !tip) return { missing: true };
+        w.focus();
+        w.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        const before = tip.textContent;
+        w.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+        const after = tip.textContent;
+        const cross = (w.querySelector('.chart-cross') || {}).getAttribute ? w.querySelector('.chart-cross').getAttribute('opacity') : '';
+        return { tab: w.tabIndex, aria: (w.getAttribute('aria-label') || '').slice(0, 40), role: tip.getAttribute('role'),
+                 live: tip.getAttribute('aria-live'), before: before.slice(0, 24), after: after.slice(0, 24),
+                 changed: before !== after && after.length > 0, visible: tip.hidden === false, cross };
+      })())`);
+      await sess.ok('图表支持键盘读数', !chartKb.missing && chartKb.tab === 0 && !!chartKb.aria && chartKb.role === 'status' &&
+        chartKb.live === 'polite' && chartKb.changed && chartKb.visible && chartKb.cross === '1',
+        JSON.stringify({ before: chartKb.before, after: chartKb.after, aria: chartKb.aria }));
     }
   }
 

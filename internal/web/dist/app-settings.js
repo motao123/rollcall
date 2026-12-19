@@ -35,24 +35,24 @@ function healthBody(h) {
     return n < 0.05 ? '<0.1 ms' : n.toFixed(1) + ' ms';
   };
   const seg = (label, ms, color) => `
-    <div style="display:flex;align-items:center;gap:8px;margin:5px 0">
-      <span style="width:56px;color:var(--fg-3);font-size:11.5px">${label}</span>
-      <span style="flex:1;height:6px;background:var(--panel-2);border-radius:3px;overflow:hidden">
-        <span style="display:block;height:100%;width:${Math.max(1, (Number(ms) || 0) / total * 100).toFixed(1)}%;background:${color}"></span>
+    <div data-s="display:flex;align-items:center;gap:8px;margin:5px 0">
+      <span data-s="width:56px;color:var(--fg-3);font-size:11.5px">${label}</span>
+      <span data-s="flex:1;height:6px;background:var(--panel-2);border-radius:3px;overflow:hidden">
+        <span data-s="display:block;height:100%;width:${Math.max(1, (Number(ms) || 0) / total * 100).toFixed(1)}%;background:${color}"></span>
       </span>
-      <span class="mono" style="width:62px;text-align:right;font-size:11.5px">${msText(ms)}</span>
+      <span class="mono" data-s="width:62px;text-align:right;font-size:11.5px">${msText(ms)}</span>
     </div>`;
 
   return `
     <div class="health-grid">
       <div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <div data-s="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <span class="badge mute">${esc(h.version || 'dev')}</span>
           <span class="badge mute">运行 ${upText}</span>
           <span class="badge ${nodes.online === nodes.total ? 'ok' : 'warn'}">在线 ${nodes.online}/${nodes.total}</span>
           <span class="badge mute">限速条目 ${Number(h.limiterEntries) || 0}</span>
         </div>
-        <div class="field-hint" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px">
+        <div class="field-hint" data-s="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px">
           <span class="health-stat">内存（堆）：<b class="mono">${bytes(mem.heapAllocBytes)}</b></span>
           <span class="health-stat">协程：<b class="mono">${Number(h.goroutines) || 0}</b></span>
           <span class="health-stat">上报（60s）：<b class="mono">${got}</b> / 预期 <b class="mono">${expected}</b></span>
@@ -60,15 +60,15 @@ function healthBody(h) {
           <span class="health-stat">通知队列：<b class="mono">${Number(nt.pending) || 0}</b> 待投递</span>
           <span class="health-stat">已送达：<b class="mono">${Number(nt.sent) || 0}</b></span>
         </div>
-        <div style="margin-top:10px">
+        <div data-s="margin-top:10px">
           <span class="badge ${reportOk ? 'ok' : 'warn'}">${reportOk ? '采集正常' : '采集可能掉队'}</span>
           <span class="badge ${(Number(s.failures) || 0) === 0 ? 'ok' : 'crit'}">快照失败 ${Number(s.failures) || 0}</span>
         </div>
       </div>
       <div>
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
+        <div data-s="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
           <span class="sub-title">最近一次快照</span>
-          <span class="mono" style="font-size:11.5px;color:var(--fg-3)">
+          <span class="mono" data-s="font-size:11.5px;color:var(--fg-3)">
             ${(Number(s.lastDurationMs) || 0).toFixed(0)} ms · ${bytes(s.bytes)}
           </span>
         </div>
@@ -77,7 +77,7 @@ function healthBody(h) {
         ${seg('gzip', s.encodeMs, 'var(--ok)')}
         ${seg('写盘', s.writeMs, 'var(--fg-3)')}
         ${Number(s.seriesMs) > 0 ? seg('历史分片', s.seriesMs, 'var(--crit)') : ''}
-        <div class="field-hint" style="margin-top:8px">
+        <div class="field-hint" data-s="margin-top:8px">
           配置与当前态每 60 秒一次，历史分片每 5 分钟一次（各自独立计费）；
           编码与压缩都在锁外。上次成功：${Number(s.lastSuccessAgoSeconds) || 0} 秒前。
         </div>
@@ -261,9 +261,9 @@ async function viewSettings() {
   if (loadErr) {
     $('#view').innerHTML = `
       <div class="panel panel-pad">
-        <div style="color:var(--crit);font-weight:600;font-size:13px;margin-bottom:4px">管理接口不可用</div>
-        <div style="font-size:12px;color:var(--fg-2)">${esc(loadErr)}</div>
-        <div class="form-actions" style="margin-top:14px">
+        <div data-s="color:var(--crit);font-weight:600;font-size:13px;margin-bottom:4px">管理接口不可用</div>
+        <div data-s="font-size:12px;color:var(--fg-2)">${esc(loadErr)}</div>
+        <div class="form-actions" data-s="margin-top:14px">
           <button class="btn" id="retryBtn">重新加载</button>
           <button class="btn danger" id="logoutBtn">退出登录</button>
         </div>
@@ -297,12 +297,12 @@ async function viewSettings() {
   } catch (ex) { /* 列表失败不阻塞设置页 */ }
   const tokenRows = tokens.map((tk) => `<tr>
     <td class="strong">${esc(tk.name)}</td>
-    <td class="mono" style="font-size:11.5px">${esc(tk.prefix)}…</td>
+    <td class="mono" data-s="font-size:11.5px">${esc(tk.prefix)}…</td>
     <td>${(tk.scopes || []).map((x) => `<span class="badge ${x === 'admin' ? 'warn' : 'mute'}">${esc(x)}</span>`).join(' ')}</td>
-    <td class="${(tk.paths && tk.paths.length) ? 'mono' : ''}" style="font-size:11.5px">${(tk.paths && tk.paths.length) ? tk.paths.map((p) => esc(p)).join('<br>') : '<span class="text-faint">全部</span>'}</td>
-    <td class="mono" style="font-size:11.5px">${clock(tk.createdAt)}</td>
-    <td style="font-size:11.5px">${tk.expiresAt ? `<span class="mono">${clock(tk.expiresAt)}</span>` : '永不过期'}</td>
-    <td style="font-size:11.5px">${tk.lastUsedAt
+    <td class="${(tk.paths && tk.paths.length) ? 'mono' : ''}" data-s="font-size:11.5px">${(tk.paths && tk.paths.length) ? tk.paths.map((p) => esc(p)).join('<br>') : '<span class="text-faint">全部</span>'}</td>
+    <td class="mono" data-s="font-size:11.5px">${clock(tk.createdAt)}</td>
+    <td data-s="font-size:11.5px">${tk.expiresAt ? `<span class="mono">${clock(tk.expiresAt)}</span>` : '永不过期'}</td>
+    <td data-s="font-size:11.5px">${tk.lastUsedAt
       ? `<span class="mono">${clock(tk.lastUsedAt)}</span>${tk.lastUsedIp ? `<br><span class="text-faint mono">${esc(tk.lastUsedIp)}</span>` : ''}`
       : '<span class="text-faint">从未使用</span>'}</td>
     <td class="num"><button class="btn tiny danger" data-del-token="${esc(tk.id)}">删除</button></td>
@@ -331,29 +331,29 @@ async function viewSettings() {
         <td class="mono">${esc(t.current || '—')}</td>
         <td><span class="badge ${cls}">${label}</span></td>
         <td class="num">${doneRow
-          ? '<span class="text-faint" style="font-size:11px">已完成</span>'
+          ? '<span class="text-faint" data-s="font-size:11px">已完成</span>'
           : `<button class="btn tiny" data-node-agent="${esc(t.id)}">接入命令</button>`}</td>
       </tr>`;
     }).join('') || `<tr><td colspan="4"><div class="empty">清单为空</div></td></tr>`;
-    return `<div class="panel panel-pad" style="margin-bottom:10px">
+    return `<div class="panel panel-pad" data-s="margin-bottom:10px">
       <div class="panel-head">
         <span class="panel-title">目标 ${esc(b.targetVersion || '—')}
           <span class="badge ${pct === 100 ? 'ok' : 'warn'}">${b.done}/${b.total} 完成</span>
-          ${b.note ? `<span class="field-hint" style="margin-left:8px">${esc(b.note)}</span>` : ''}
+          ${b.note ? `<span class="field-hint" data-s="margin-left:8px">${esc(b.note)}</span>` : ''}
         </span>
         <button class="btn tiny danger" data-upgrade-del="${esc(b.id)}">删除</button>
       </div>
-      <div class="meter" style="margin:8px 0 4px"><i style="width:${pct}%;background:${pct === 100 ? 'var(--ok)' : 'var(--warn)'}"></i></div>
-      <div class="field-hint" style="margin-bottom:10px">创建于 ${esc(clock(b.createdAt))} · ${b.total} 台 · 按各节点最近上报的 Agent 版本推导进度</div>
+      <div class="meter" data-s="margin:8px 0 4px"><i data-s="width:${pct}%;background:${pct === 100 ? 'var(--ok)' : 'var(--warn)'}"></i></div>
+      <div class="field-hint" data-s="margin-bottom:10px">创建于 ${esc(clock(b.createdAt))} · ${b.total} 台 · 按各节点最近上报的 Agent 版本推导进度</div>
       <details>
         <summary class="sum">查看节点明细</summary>
-        <div class="table-wrap" style="margin-top:8px"><table class="maint-table" data-page-size="10">
+        <div class="table-wrap" data-s="margin-top:8px"><table class="maint-table" data-page-size="10">
           <thead><tr><th>节点</th><th>创建时版本</th><th>当前版本</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>
       </details>
     </div>`;
-  }).join('') || `<div class="empty" style="padding:18px">还没有升级批次。升级时先建一份清单，节点上报新版本后会自动标记完成。</div>`;
+  }).join('') || `<div class="empty" data-s="padding:18px">还没有升级批次。升级时先建一份清单，节点上报新版本后会自动标记完成。</div>`;
 
   // 存储与容量：目录占用、历史点数、保留期与审计/备份体积。
   const stg = storage || {};
@@ -366,10 +366,10 @@ async function viewSettings() {
   const storageBars = stgEntries.map((e) => {
     const pct = stgTotal > 0 ? Math.max(1, (e.bytes / stgTotal) * 100) : 0;
     return `<div class="kv-row">
-      <span class="kv-key mono" style="font-size:11.5px">${esc(e.name)}</span>
-      <span class="kv-val" style="display:flex;align-items:center;gap:8px;justify-content:flex-end">
-        <span class="nb-track" style="width:90px"><span class="nb-fill" style="width:${pct.toFixed(1)}%;background:var(--accent)"></span></span>
-        <span class="mono" style="font-size:11.5px">${bytes(e.bytes)} · ${e.files} 个文件</span>
+      <span class="kv-key mono" data-s="font-size:11.5px">${esc(e.name)}</span>
+      <span class="kv-val" data-s="display:flex;align-items:center;gap:8px;justify-content:flex-end">
+        <span class="nb-track" data-s="width:90px"><span class="nb-fill" data-s="width:${pct.toFixed(1)}%;background:var(--accent)"></span></span>
+        <span class="mono" data-s="font-size:11.5px">${bytes(e.bytes)} · ${e.files} 个文件</span>
       </span>
     </div>`;
   }).join('') || '<div class="empty">数据目录为空或不可读</div>';
@@ -414,7 +414,7 @@ async function viewSettings() {
         <h2 class="section-title">节点管理</h2>
         <span class="section-meta">${nodes.length} 台${serverVersion ? ' · 控制端 ' + esc(serverVersion) : ''}</span>
       </div>
-      <div class="table-wrap" style="margin-bottom:12px"><table class="settings-nodes-table" data-page-size="10">
+      <div class="table-wrap" data-s="margin-bottom:12px"><table class="settings-nodes-table" data-page-size="10">
         <thead><tr><th>名称</th><th>服务商</th><th>位置</th><th>分组</th><th>到期</th><th title="节点上报的 Agent 版本">Agent</th><th class="num">操作</th></tr></thead>
         <tbody>${nodes.map((n) => `<tr>
           <td class="strong">${esc(n.name)}</td>
@@ -424,20 +424,20 @@ async function viewSettings() {
           <td class="mono">${esc(n.expireAt || '—')}</td>
           <td>${n.agentVersion
             ? `<span class="mono">${esc(n.agentVersion)}</span>${n.agentOutdated ? ` <span class="badge warn" title="低于控制端 ${esc(serverVersion)}">可升级</span>` : ''}`
-            : '<span style="color:var(--fg-3)">—</span>'}</td>
+            : '<span data-s="color:var(--fg-3)">—</span>'}</td>
           <td class="num"><button class="btn tiny" data-agent-node="${esc(n.id)}">接入</button>
             <button class="btn tiny" data-edit-node="${esc(n.id)}">编辑</button>
             <button class="btn tiny danger" data-del-node="${esc(n.id)}">删除</button></td>
         </tr>`).join('') || `<tr><td colspan="7"><div class="empty">暂无节点</div></td></tr>`}</tbody>
       </table></div>
-      <p class="field-hint" style="margin:0 0 12px">
+      <p class="field-hint" data-s="margin:0 0 12px">
         Agent 版本低于控制端时会标记「可升级」。在目标节点执行
         <code>curl -fsSL ${esc(panelBase)}/agent/install.sh | sudo sh -s -- ${installInsecureFlag(panelBase)}--upgrade</code>
         即可只替换二进制、保留现有配置（需服务端启用 <code>-agent-dir</code>）。
       </p>
       <details class="panel panel-pad">
         <summary class="sum">⚙ 面板对外地址（域名反代）</summary>
-        <p class="field-hint" style="margin:8px 0">
+        <p class="field-hint" data-s="margin:8px 0">
           用域名反代到 <code>ip:端口</code> 时填这里：<b>告警通知里的链接</b>与
           <b>Agent 接入命令里的地址</b>都会用它。留空表示用当前浏览器访问的地址。
           只支持站点根路径（<code>https://monitor.example.com</code>），不支持
@@ -456,8 +456,8 @@ async function viewSettings() {
           </label>
           <div class="form-actions"><button class="btn primary" type="submit">保存地址</button></div>
         </form>
-        <p class="field-hint" id="panelLinkHint" style="margin:6px 0 0"></p>
-        <p class="field-hint" style="margin:8px 0 0">
+        <p class="field-hint" id="panelLinkHint" data-s="margin:6px 0 0"></p>
+        <p class="field-hint" data-s="margin:8px 0 0">
           服务器时区：<code>${esc(timezoneLabel())}</code>
           —— 日报/周报的发送时刻、免打扰窗口、流量周期的每月起始日都按它算。
           服务器（尤其容器）默认是 <code>UTC</code>：此时「每天 9 点」会在另一个时刻触发。
@@ -466,7 +466,7 @@ async function viewSettings() {
       </details>
       <details class="panel panel-pad">
         <summary class="sum">⇪ 批量导入（迁移用）</summary>
-        <p class="field-hint" style="margin:8px 0">
+        <p class="field-hint" data-s="margin:8px 0">
           一行一台，逗号或制表符分隔：<code>名称,服务商,地区,国家,分组</code>（后四项可留空）。
           重名或格式不对的行会被跳过并逐行列出，不会打断整批。导入后每台都会生成一行接入命令。
         </p>
@@ -545,8 +545,8 @@ async function viewSettings() {
         <span class="section-meta">${chans.length ? '已启用：' + chans.join(' / ') : '尚未配置通道'}</span>
       </div>
 
-      <div class="panel panel-pad" style="margin-bottom:12px">
-        <div class="sub-title" style="margin-bottom:10px">基础</div>
+      <div class="panel panel-pad" data-s="margin-bottom:12px">
+        <div class="sub-title" data-s="margin-bottom:10px">基础</div>
         <div class="form-grid">
           ${checkbox('启用通知', 'nEnabled', !!cfg.enabled)}
           ${selectField('最低严重度', 'nMinSeverity', cfg.minSeverity || 'warn',
@@ -556,7 +556,7 @@ async function viewSettings() {
           ${field('离线宽限下限（秒）', 'nOfflineGrace', cfg.offlineGraceSec || 0,
             { type: 'number', hint: '0 = 不干预；「节点失联」规则至少持续这么久才告警（规则设得更长以规则为准）' })}
         </div>
-        <div class="sub-title" style="margin:16px 0 10px">降噪、摘要与到期提醒</div>
+        <div class="sub-title" data-s="margin:16px 0 10px">降噪、摘要与到期提醒</div>
         <div class="form-grid">
           ${selectField('免打扰开始', 'quietStart', String(quietStart),
             [{ v: '-1', t: '关闭免打扰' }].concat(hourOpts))}
@@ -566,10 +566,10 @@ async function viewSettings() {
           ${field('到期提醒提前天数', 'expiryDays', cfg.expiryDays == null ? 7 : cfg.expiryDays,
             { type: 'number', hint: '-1 关闭；0 表示仅到期当天提醒' })}
         </div>
-        <p class="field-hint" style="margin:6px 0 0">
+        <p class="field-hint" data-s="margin:6px 0 0">
           免打扰期间严重告警与恢复通知仍会发送；普通告警延后到窗口结束。窗口跨午夜时（例如 22 → 7）自动按次日计算。
         </p>
-        <div class="sub-title" style="margin:16px 0 10px">消息模板</div>
+        <div class="sub-title" data-s="margin:16px 0 10px">消息模板</div>
         <div class="form-grid">
           <label class="field">
             <span class="field-label">标题模板</span>
@@ -582,14 +582,14 @@ async function viewSettings() {
             <span class="field-hint">可用变量：{status} {node} {title} {rule} {value} {detail} {time} {link}</span>
           </label>
         </div>
-        <div class="sub-title" style="margin:16px 0 10px">运行报告</div>
+        <div class="sub-title" data-s="margin:16px 0 10px">运行报告</div>
         <div class="form-grid">
           ${checkbox('每日运行报告', 'reportDaily', !!cfg.reportDaily)}
           ${checkbox('每周运行报告（周一）', 'reportWeekly', !!cfg.reportWeekly)}
           ${checkbox('每月运行报告（1 日）', 'reportMonthly', !!cfg.reportMonthly)}
           ${selectField('报告发送时间', 'reportHour', String(cfg.reportHour == null ? 9 : cfg.reportHour), hourOpts)}
         </div>
-        <p class="field-hint" style="margin:6px 0 0">报告经由通知通道发送，包含节点状态、均值、活跃告警、流量、成本与 30 天内到期资产。</p>
+        <p class="field-hint" data-s="margin:6px 0 0">报告经由通知通道发送，包含节点状态、均值、活跃告警、流量、成本与 30 天内到期资产。</p>
       </div>
 
       <div id="chList"></div>
@@ -600,11 +600,11 @@ async function viewSettings() {
             ${defs.map((d) => `<option value="${esc(d.type)}">${esc(d.label)}</option>`).join('')}
           </select>
           <button class="btn" id="addCh" type="button">＋ 添加通道</button>
-          <span style="flex:1"></span>
+          <span data-s="flex:1"></span>
           <button class="btn" id="testAll" type="button">测试全部</button>
           <button class="btn primary" id="saveNotify" type="button">保存通知配置</button>
         </div>
-        <p class="field-hint" id="chDesc" style="margin:8px 0 0">${esc((defs[0] || {}).desc || '')}</p>
+        <p class="field-hint" id="chDesc" data-s="margin:8px 0 0">${esc((defs[0] || {}).desc || '')}</p>
       </div>
     </section>
 
@@ -620,16 +620,16 @@ async function viewSettings() {
           const canRetry = j.status === 'failed' || j.status === 'suppressed';
           return `<tr>
             <td><span class="badge ${cls}">${label}</span></td>
-            <td class="strong" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.title)}">${esc(j.title)}</td>
-            <td style="font-size:11.5px">${esc(j.ruleName || j.ruleId || '—')}<div class="field-hint">${esc(j.nodeName || j.nodeId || '—')}${j.resolved ? ' · 恢复通知' : ''}</div></td>
+            <td class="strong" data-s="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.title)}">${esc(j.title)}</td>
+            <td data-s="font-size:11.5px">${esc(j.ruleName || j.ruleId || '—')}<div class="field-hint">${esc(j.nodeName || j.nodeId || '—')}${j.resolved ? ' · 恢复通知' : ''}</div></td>
             <td class="num mono">${j.attempts || 0}</td>
-            <td class="mono" style="font-size:11.5px">${clock(j.createdAt)}</td>
-            <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.lastError || '')}">${esc(j.lastError || '—')}</td>
+            <td class="mono" data-s="font-size:11.5px">${clock(j.createdAt)}</td>
+            <td data-s="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.lastError || '')}">${esc(j.lastError || '—')}</td>
             <td class="num">${canRetry ? `<button class="btn tiny" data-retry-job="${esc(j.id)}">重试</button>` : '<span class="state-text">—</span>'}</td>
           </tr>`;
         }).join('') || `<tr><td colspan="7"><div class="empty">队列为空</div></td></tr>`}</tbody>
       </table></div>
-      <p class="field-hint" style="margin:8px 0 0">
+      <p class="field-hint" data-s="margin:8px 0 0">
         失败或被静默拦截的任务可在修复通道后手动重试，重试会重置尝试次数；此处仅显示最近 100 条，
         更早的记录用「全部记录」分页查看，累计计数见 /metrics。
       </p>
@@ -672,16 +672,16 @@ async function viewSettings() {
         <button class="btn ${totpOn ? 'danger' : 'primary'}" id="totpBtn" type="button">${totpOn ? '停用两步验证' : '启用两步验证'}</button>
       </div>
       <div class="panel panel-pad" id="passkeyPanel">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div data-s="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <span class="badge ${passkeys.length ? 'ok' : 'mute'}">${passkeys.length ? `已注册 ${passkeys.length} 把 Passkey` : '未注册 Passkey'}</span>
           <span class="section-meta">Passkey（设备指纹/PIN）可替代密码登录——注册后登录层会出现「使用 Passkey 登录」。凭据只保存在本机账号文件，随加密备份一起走。</span>
           <button class="btn primary" id="passkeyAddBtn" type="button">添加 Passkey</button>
         </div>
-        ${passkeys.length ? `<div style="margin-top:10px">${passkeys.map((p, i) => `
-          <div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)">
+        ${passkeys.length ? `<div data-s="margin-top:10px">${passkeys.map((p, i) => `
+          <div data-s="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)">
             <span class="strong">${esc(p.name || 'Passkey')}</span>
             <span class="section-meta">添加于 ${p.createdAt ? new Date(p.createdAt * 1000).toLocaleDateString('zh-CN') : '—'}${p.lastUsedAt ? ' · 上次使用 ' + new Date(p.lastUsedAt * 1000).toLocaleString('zh-CN') : ' · 未使用过'}</span>
-            <span style="flex:1"></span>
+            <span data-s="flex:1"></span>
             <button class="btn tiny danger" data-passkey-revoke="${esc(p.id)}" data-passkey-name="${esc(p.name)}" type="button">吊销</button>
           </div>`).join('')}</div>` : ''}
       </div>
@@ -757,7 +757,7 @@ async function viewSettings() {
           强调色、圆角与紧凑密度对仪表盘和公开状态页生效；默认模式只是访客的初始值，右上角手动切换过则优先本机选择。
         </p>
       </div>
-      <div class="panel panel-pad" style="margin-top:10px">
+      <div class="panel panel-pad" data-s="margin-top:10px">
         <form id="themePackForm" class="form-grid">
           ${selectField('公开状态页主题包', 'statusTheme', themePacks.active || '', packOpts)}
           <div class="form-actions">
@@ -770,8 +770,8 @@ async function viewSettings() {
           可含 <code>status.css</code> 与 <code>status.js</code>（至少一个），仅作用于公开状态页。
           <strong>主题脚本与站点同源运行，安装主题等同授予管理员权限，只使用可信来源。</strong>
         </p>
-        ${themePacks.warning ? `<p class="field-hint" style="color:var(--warn)">${esc(themePacks.warning)}</p>` : ''}
-        ${badPacks.length ? `<p class="field-hint" style="color:var(--warn)">未通过校验：${badPacks.map((p) => esc(p.name) + '（' + esc(p.error) + '）').join('；')}</p>` : ''}
+        ${themePacks.warning ? `<p class="field-hint" data-s="color:var(--warn)">${esc(themePacks.warning)}</p>` : ''}
+        ${badPacks.length ? `<p class="field-hint" data-s="color:var(--warn)">未通过校验：${badPacks.map((p) => esc(p.name) + '（' + esc(p.error) + '）').join('；')}</p>` : ''}
       </div>
     </section>
 
@@ -814,29 +814,29 @@ async function viewSettings() {
           导入会整体覆盖以上内容；告警记录与通知队列不在备份内。导入后通知配置与节点令牌立即生效，请妥善保管备份文件与密码。
         </p>
       </div>
-      <div class="panel panel-pad" style="margin-top:10px">
-        <div class="section-head" style="margin-bottom:10px">
+      <div class="panel panel-pad" data-s="margin-top:10px">
+        <div class="section-head" data-s="margin-bottom:10px">
           <div class="sub-title">自动备份</div>
           <span class="badge ${ab.enabled ? 'ok' : 'mute'}">${ab.enabled ? '已启用' : '未启用'}</span>
           ${sectionActions(ab.enabled ? `每 ${dur(ab.intervalSeconds || 86400)} · 保留 ${ab.keep || 0} 份` : '',
             ab.enabled ? '<button class="btn tiny primary" id="autoBackupRun" type="button">立即备份</button>' : '')}
         </div>
         ${ab.enabled ? `
-          <div class="grid-2" style="gap:18px">
+          <div class="grid-2" data-s="gap:18px">
             <div>
               <div class="kv-row"><span class="kv-key">最近运行</span><span class="kv-val">${ab.lastAt ? clock(ab.lastAt) : '尚未运行'}</span></div>
               <div class="kv-row"><span class="kv-key">下次运行</span><span class="kv-val">${ab.nextAt ? clock(ab.nextAt) : '—'}</span></div>
               <div class="kv-row"><span class="kv-key">累计运行</span><span class="kv-val">${ab.runs || 0} 次 · 失败 ${ab.failures || 0} 次</span></div>
-              <div class="kv-row"><span class="kv-key">最近文件</span><span class="kv-val mono" style="font-size:11.5px">${esc(ab.lastFile || '—')}</span></div>
+              <div class="kv-row"><span class="kv-key">最近文件</span><span class="kv-val mono" data-s="font-size:11.5px">${esc(ab.lastFile || '—')}</span></div>
             </div>
             <div>
-              <div class="kv-row"><span class="kv-key">备份目录</span><span class="kv-val mono" style="font-size:11.5px">${esc(ab.dir || '—')}</span></div>
+              <div class="kv-row"><span class="kv-key">备份目录</span><span class="kv-val mono" data-s="font-size:11.5px">${esc(ab.dir || '—')}</span></div>
               <div class="kv-row"><span class="kv-key">已有备份</span><span class="kv-val">${(ab.files || []).length} 份 · ${bytes(ab.totalBytes || 0)}</span></div>
-              <div class="kv-row"><span class="kv-key">最近校验</span><span class="kv-val mono" style="font-size:11.5px">${esc(ab.lastChecksum || '—')}${ab.lastSize ? ' · ' + bytes(ab.lastSize) : ''}</span></div>
+              <div class="kv-row"><span class="kv-key">最近校验</span><span class="kv-val mono" data-s="font-size:11.5px">${esc(ab.lastChecksum || '—')}${ab.lastSize ? ' · ' + bytes(ab.lastSize) : ''}</span></div>
               <div class="kv-row"><span class="kv-key">最新文件</span><span class="kv-val">${abLatest ? clock(abLatest.modTime) : '—'}</span></div>
             </div>
           </div>
-          ${ab.lastError ? `<p class="field-hint" style="color:var(--crit)">最近一次失败：${esc(ab.lastError)}</p>` : ''}
+          ${ab.lastError ? `<p class="field-hint" data-s="color:var(--crit)">最近一次失败：${esc(ab.lastError)}</p>` : ''}
           <p class="field-hint section-hint">
             自动备份使用服务端配置的备份密码加密，写入前会解密回读比对，确认文件可用后才计为成功；失败会进入通知队列。
             调整间隔与保留份数请修改服务端启动参数 <code class="code-inline">-backup-interval</code> / <code class="code-inline">-backup-keep</code>。
@@ -851,13 +851,13 @@ async function viewSettings() {
         <span class="section-meta">数据目录 ${esc(stg.dataDir || '—')} · 合计 ${bytes(stgTotal)}</span>
       </div>
       <div class="panel panel-pad">
-        <div class="grid-2" style="gap:18px">
+        <div class="grid-2" data-s="gap:18px">
           <div>
-            <div class="sub-title" style="margin-bottom:8px">目录占用</div>
+            <div class="sub-title" data-s="margin-bottom:8px">目录占用</div>
             ${storageBars}
           </div>
           <div>
-            <div class="sub-title" style="margin-bottom:8px">历史与保留</div>
+            <div class="sub-title" data-s="margin-bottom:8px">历史与保留</div>
             <div class="kv-row"><span class="kv-key">1 分钟粒度</span><span class="kv-val">${stgTotals['1m'] || 0} 点 · 保留 ${stgDays['1m'] || 0} 天</span></div>
             <div class="kv-row"><span class="kv-key">5 分钟粒度</span><span class="kv-val">${stgTotals['5m'] || 0} 点 · 保留 ${stgDays['5m'] || 0} 天</span></div>
             <div class="kv-row"><span class="kv-key">1 小时粒度</span><span class="kv-val">${stgTotals['1h'] || 0} 点 · 保留 ${stgDays['1h'] || 0} 天</span></div>
@@ -865,9 +865,9 @@ async function viewSettings() {
             <div class="kv-row"><span class="kv-key">自动备份</span><span class="kv-val">${stg.backup && stg.backup.enabled ? `${stg.backup.files || 0} 份 · ${bytes(stg.backup.totalBytes || 0)}` : '未启用'}</span></div>
           </div>
         </div>
-        <details style="margin-top:10px">
+        <details data-s="margin-top:10px">
           <summary class="sum">按节点查看历史点数</summary>
-          <div class="table-wrap" style="margin-top:8px"><table class="maint-table" data-page-size="10">
+          <div class="table-wrap" data-s="margin-top:8px"><table class="maint-table" data-page-size="10">
             <thead><tr><th>节点</th><th class="num">1 分钟</th><th class="num">5 分钟</th><th class="num">1 小时</th></tr></thead>
             <tbody>${histNodeRows}</tbody>
           </table></div>
@@ -897,7 +897,7 @@ async function viewSettings() {
           </select>
           <button class="btn" data-exp="metrics">指标 CSV</button>
         </div>
-        <div class="toolbar" style="margin-top:9px">
+        <div class="toolbar" data-s="margin-top:9px">
           <select id="expArchiveRange" aria-label="归档时间范围">
             <option value="24h" selected>归档：最近 24 小时（5 分钟粒度）</option>
             <option value="7d">归档：最近 7 天（1 小时粒度）</option>
@@ -1398,7 +1398,7 @@ async function viewSettings() {
   function renderChannels() {
     const box = $('#chList');
     if (!chState.length) {
-      box.innerHTML = `<div class="panel panel-pad" style="text-align:center;color:var(--fg-3);font-size:12.5px;margin-bottom:12px">
+      box.innerHTML = `<div class="panel panel-pad" data-s="text-align:center;color:var(--fg-3);font-size:12.5px;margin-bottom:12px">
         还没有通知通道。从下方选择类型后添加，支持企业微信 / 钉钉 / 飞书 / Telegram / Bark / Server酱 / PushPlus / Gotify / 邮件 / Webhook。
       </div>`;
       return;
@@ -1574,7 +1574,7 @@ async function showNodeUpgrade(n) {
     <p class="modal-sub">${verLine}</p>
     <div class="field">
       <span class="field-label">在 ${esc(n.name)} 上以 root 执行</span>
-      <pre class="code" style="max-height:120px;overflow:auto;word-break:break-all">${esc(cmd)}</pre>
+      <pre class="code" data-s="max-height:120px;overflow:auto;word-break:break-all">${esc(cmd)}</pre>
     </div>
     <div class="field-hint">脚本会：识别架构 → 从控制端下载 Agent → 校验 SHA-256 → 替换 /usr/local/bin/rollcall-agent → 重启服务。配置与上报令牌不受影响。</div>
     <div class="field-hint">多台设备建议先用「加入升级清单」建立批次（只做进度跟踪），再逐台执行命令；清单会按 Agent 版本自动计算完成数。</div>
@@ -1620,15 +1620,15 @@ function showImportResult(r) {
 ${c.command}`).join('\n');
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `<div class="modal" style="max-width:720px">
+  dlg.innerHTML = `<div class="modal" data-s="max-width:720px">
     <div class="modal-title">批量导入结果</div>
     <p class="modal-sub">已创建 <b>${created.length}</b> 个节点${skipped.length ? `，跳过 <b>${skipped.length}</b> 行` : ''}。
       把下面的命令逐条贴到对应服务器的 root shell（每台一条，已含该节点自己的令牌）。</p>
-    ${created.length ? `<pre class="code" style="max-height:240px;overflow:auto">${esc(cmds)}</pre>
-      <div class="form-actions" style="justify-content:flex-start">
+    ${created.length ? `<pre class="code" data-s="max-height:240px;overflow:auto">${esc(cmds)}</pre>
+      <div class="form-actions" data-s="justify-content:flex-start">
         <button class="btn tiny" id="copyImportCmds" type="button">复制全部命令</button>
       </div>` : ''}
-    ${skipped.length ? `<p class="modal-sub" style="color:var(--warn)">跳过的行：<br>${skipped
+    ${skipped.length ? `<p class="modal-sub" data-s="color:var(--warn)">跳过的行：<br>${skipped
       .map((x) => `第 ${x.index + 1} 行 ${esc(x.name || '(空)')} — ${esc(x.reason)}`).join('<br>')}</p>` : ''}
     <div class="form-actions"><button class="btn primary" id="importDone" type="button">完成</button></div>
   </div>`;
@@ -1668,7 +1668,7 @@ systemctl enable --now rollcall-agent`;
 
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `<div class="modal" style="max-width:640px">
+  dlg.innerHTML = `<div class="modal" data-s="max-width:640px">
     <div class="modal-title">节点接入 · ${esc(node.name || node.id)}</div>
     <p class="modal-sub">在目标服务器的 root shell 里执行这一行，Agent 会自动下载、注册为 systemd 服务并开始上报：</p>
     <div class="onecmd">
@@ -1677,14 +1677,14 @@ systemctl enable --now rollcall-agent`;
     </div>
     <p class="modal-sub" id="agentDirCheck" hidden></p>
     <p class="modal-sub" id="tlsPinLine" hidden></p>
-    <p class="modal-sub" style="margin-top:10px">脚本会自动识别架构（amd64/arm64）；明文 HTTP 场景需显式加 --allow-insecure（上方命令已按当前地址自动补上）才会继续安装。约 30 秒后面板即可看到该节点。</p>
-    ${insecure ? '<p class="modal-sub" style="color:var(--warn)">注意：控制端当前是明文 HTTP，节点令牌会在链路上明文传输。长期使用建议上 TLS 或保持隧道。</p>' : ''}
-    <details style="margin-top:12px">
-      <summary class="modal-sub" style="cursor:pointer">手动安装（备选）</summary>
-      <pre class="code" style="margin-top:8px">${esc(manual)}</pre>
+    <p class="modal-sub" data-s="margin-top:10px">脚本会自动识别架构（amd64/arm64）；明文 HTTP 场景需显式加 --allow-insecure（上方命令已按当前地址自动补上）才会继续安装。约 30 秒后面板即可看到该节点。</p>
+    ${insecure ? '<p class="modal-sub" data-s="color:var(--warn)">注意：控制端当前是明文 HTTP，节点令牌会在链路上明文传输。长期使用建议上 TLS 或保持隧道。</p>' : ''}
+    <details data-s="margin-top:12px">
+      <summary class="modal-sub" data-s="cursor:pointer">手动安装（备选）</summary>
+      <pre class="code" data-s="margin-top:8px">${esc(manual)}</pre>
       <pre class="code" id="manualCfg">${esc(cfg)}</pre>
     </details>
-    <p class="modal-sub" style="color:var(--warn)">令牌等同于该节点的上报凭据：轮换后旧令牌立即失效，需同步更新 agent.json 并重启 Agent。</p>
+    <p class="modal-sub" data-s="color:var(--warn)">令牌等同于该节点的上报凭据：轮换后旧令牌立即失效，需同步更新 agent.json 并重启 Agent。</p>
     <div class="form-actions">
       <button class="btn danger" id="rotateTok" type="button">轮换令牌</button>
       <button class="btn primary" id="dlgOk">完成</button>

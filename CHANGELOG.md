@@ -3,6 +3,34 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.51.0（2026-12-19，严格 CSP + 图表键盘读数 + 复选框触达目标）
+
+**CSP 去掉 `style-src 'unsafe-inline'`**（从请求头到模板全面收紧）：
+
+- 管理台、/monitor、登录层的 223 处 HTML 模板 `style="..."` 统一改为 `data-s="..."`
+  （CSSOM 赋值不受 `style-src` 限制）；`app-core.js` 与 `monitor.js` 的
+  `applyDataStyles()` 在 MutationObserver 微任务中赋值（绘制前完成），初始 DOM 启动即处理
+- 状态页 HTML 外壳的内联 `<style>` 骨架/兜底样式拆到同源 `/status-boot.css`
+  （新增公开静态路由与门禁测试）
+- CSP 变为 `style-src 'self'`；真实浏览器注入 `securitypolicyviolation` 监听遍历
+  管理台全部 14 个路由、节点详情、登录层、`/status`、`/monitor`：**0 条违规**，
+  截图核对图表/设置/告警/公开页视觉无回归
+
+**图表键盘读数**：
+
+- `.chart-wrap` 可聚焦（`tabindex="0"`、`role="group"`、`aria-roledescription="可交互图表"`、
+  `aria-label` 含点数/范围/最新值）；`←/→` 逐点、`PageUp/PageDown` 跳 10%、
+  `Home/End` 到首尾、`Esc` 收起；读数写入 `.chart-tip[role=status][aria-live=polite]`
+- 抽出 `showChartPoint()` 供指针与键盘共用，避免两套读数口径分叉
+
+**触控目标**：表格内行选择/状态页公开复选框 15px + `scale(1.6)`，实测命中盒
+24×24，满足 WCAG 2.5.8；`ui-check` 新增命中盒断言。
+
+**测试**：`ui-check` 增至 34 条（图表键盘读数、复选框命中盒）；修正「检索后回到
+第 1 页」在「20 条历史命中 1 条无分页器」时被误判为第 0 页的假红。
+
+**仍未做**：公开状态页保留 Vue runtime、`viewSettings` 继续拆（见 architecture §7）。
+
 ### v1.50.0（2026-12-19，界面与无障碍打磨 + 设计上下文）
 
 **窄屏设置页签**：≤720px 由横向滚动改为 3 列两行网格，「外观主题」「存储备份」

@@ -127,11 +127,11 @@ async function viewNodeDetail(id) {
   const winStat = (vals, fmt, p95, fleetVals) => {
     if (!vals || vals.length < 2) return '';
     let out = `<div class="chart-foot mono"${p95 ? ' title="p95 取区间内最差时段的桶内 95% 分位（直方图近似，误差 ≤ 档宽一半）"' : ''}>均值 ${fmt(vals.reduce((a, b) => a + b, 0) / vals.length)} · 峰值 ${fmt(Math.max(...vals))}`;
-    if (p95) out += ` · <span style="color:var(--fg-2)">p95 ${fmt(p95)}</span>`;
+    if (p95) out += ` · <span data-s="color:var(--fg-2)">p95 ${fmt(p95)}</span>`;
     // 机群均值（窗口内有数据的部分）：回答"是不是只有这台异常"。
     if (Array.isArray(fleetVals)) {
       const fv = fleetVals.filter((v) => typeof v === 'number' && isFinite(v));
-      if (fv.length) out += ` · <span style="color:var(--fg-2)">机群均值 ${fmt(fv.reduce((a, b) => a + b, 0) / fv.length)}</span>`;
+      if (fv.length) out += ` · <span data-s="color:var(--fg-2)">机群均值 ${fmt(fv.reduce((a, b) => a + b, 0) / fv.length)}</span>`;
     }
     return out + '</div>';
   };
@@ -160,22 +160,22 @@ async function viewNodeDetail(id) {
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
         返回
       </button>
-      <div style="flex:1">
-        <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+      <div data-s="flex:1">
+        <div data-s="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
           <span class="dot ${st.tone}"></span>
-          <h2 style="font-size:17px;font-weight:700;margin:0;letter-spacing:0">${esc(n.name)}</h2>
+          <h2 data-s="font-size:17px;font-weight:700;margin:0;letter-spacing:0">${esc(n.name)}</h2>
           <span class="nc-tag">${esc(n.provider || '—')}</span>
           <span class="nc-tag">${esc(n.group || '—')}</span>
           <span class="badge ${st.tone === 'off' ? 'mute' : st.tone}">${st.text}</span>
         </div>
-        <p style="font-size:12px;color:var(--fg-3);margin:3px 0 0">
+        <p data-s="font-size:12px;color:var(--fg-3);margin:3px 0 0">
           ${esc(host.hostname || '—')} · ${esc(host.os || '—')} · ${esc(host.kernel || '')} · ${host.cores || '?'} 核
         </p>
       </div>
       <div class="detail-actions">
         ${navList.length > 1 ? `<div class="detail-nav">
           <button class="btn sm" id="prevNode" type="button" ${prevNode ? '' : 'disabled'} title="${prevNode ? esc(prevNode.name) : ''}" aria-label="上一台节点">←</button>
-          <span class="field-hint" style="white-space:nowrap">${navIdx + 1} / ${navList.length}</span>
+          <span class="field-hint" data-s="white-space:nowrap">${navIdx + 1} / ${navList.length}</span>
           <button class="btn sm" id="nextNode" type="button" ${nextNode ? '' : 'disabled'} title="${nextNode ? esc(nextNode.name) : ''}" aria-label="下一台节点">→</button>
         </div>` : ''}
         <div class="range-tabs">
@@ -194,40 +194,40 @@ async function viewNodeDetail(id) {
         <div class="chart-card">
           <div class="chart-head"><span class="chart-title">CPU 使用率</span>
             ${cpuBand ? '<span class="chart-legend" title="阴影区间是该时段每个桶内 p50–p95 的范围：线是均值，阴影上沿是较差的 5% 样本，两者间距就是被均值抹掉的容量风险">阴影 = 桶内 p50–p95</span>' : ''}
-            <span class="chart-val mono" style="color:${hasData && (last.cpuPct || 0) > 85 ? 'var(--crit)' : 'var(--fg)'}">${hasData ? (last.cpuPct || 0).toFixed(1) + '%' : '—'}</span></div>
+            <span class="chart-val mono" data-s="color:${hasData && (last.cpuPct || 0) > 85 ? 'var(--crit)' : 'var(--fg)'}">${hasData ? (last.cpuPct || 0).toFixed(1) + '%' : '—'}</span></div>
           ${areaChart(cpuVals, 'var(--accent)', { times, label: 'CPU', fmt: (v) => v.toFixed(1) + '%', band: cpuBand, ref: fleetCPU })}
           ${winStat(cpuVals, (v) => v.toFixed(1) + '%', p95FromBuckets(pts) || p95Of(cpuVals), fleetCPU)}
         </div>
         <div class="chart-card">
           <div class="chart-head"><span class="chart-title">内存使用率</span>
-            <span class="chart-val mono">${hasData ? `${pct(memUsed, memTotal).toFixed(1)}%<span style="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(memUsed)} / ${bytes(memTotal)}</span>` : '—'}</span></div>
+            <span class="chart-val mono">${hasData ? `${pct(memUsed, memTotal).toFixed(1)}%<span data-s="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(memUsed)} / ${bytes(memTotal)}</span>` : '—'}</span></div>
           ${areaChart(memVals, 'var(--accent-2)', { times, label: '内存', fmt: (v) => v.toFixed(1) + '%', ref: fleetMem })}
           ${winStat(memVals, (v) => v.toFixed(1) + '%', null, fleetMem)}
         </div>
         <div class="chart-card">
           <div class="chart-head"><span class="chart-title">磁盘使用率</span>
-            <span class="chart-val mono">${hasData ? `${pct(diskUsed, diskTotal).toFixed(1)}%<span style="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(diskUsed)} / ${bytes(diskTotal)}</span>` : '—'}</span></div>
+            <span class="chart-val mono">${hasData ? `${pct(diskUsed, diskTotal).toFixed(1)}%<span data-s="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(diskUsed)} / ${bytes(diskTotal)}</span>` : '—'}</span></div>
           ${areaChart(diskVals, 'var(--warn)', { times, label: '磁盘', fmt: (v) => v.toFixed(1) + '%', ref: fleetDisk })}
           ${winStat(diskVals, (v) => v.toFixed(1) + '%', null, fleetDisk)}
         </div>
         ${hasTemp ? `<div class="chart-card">
           <div class="chart-head"><span class="chart-title">温度（hwmon 最高）</span>
-            <span class="chart-val mono" style="color:${lastTemp > 85 ? 'var(--crit)' : 'var(--fg)'}">${lastTemp.toFixed(1)}℃</span></div>
+            <span class="chart-val mono" data-s="color:${lastTemp > 85 ? 'var(--crit)' : 'var(--fg)'}">${lastTemp.toFixed(1)}℃</span></div>
           ${areaChart(tempVals, 'var(--warn)', { times, label: '温度', fmt: (v) => v.toFixed(0) + '℃' })}
           ${winStat(tempVals, (v) => v.toFixed(1) + '℃')}
         </div>` : (tempNote ? `<div class="chart-note" title="能力由 Agent 上报（X-Agent-Caps 请求头），服务端不做推断">${esc(tempNote)}</div>` : '')}
         <div class="chart-card">
           <div class="chart-head"><span class="chart-title">网络吞吐速率</span>
-            <span class="chart-val" style="font-size:13px">${hasData ? `<span class="mono">↓${bytes(last.netRx)} ↑${bytes(last.netTx)}</span> <span style="color:var(--fg-3);font-weight:400;letter-spacing:0">累计</span>` : '—'}</span></div>
+            <span class="chart-val" data-s="font-size:13px">${hasData ? `<span class="mono">↓${bytes(last.netRx)} ↑${bytes(last.netTx)}</span> <span data-s="color:var(--fg-3);font-weight:400;letter-spacing:0">累计</span>` : '—'}</span></div>
           ${areaChart(netVals, 'var(--ok)', { height: 110, times: netTimes, label: '速率', fmt: (v) => rate(v) + '/s' })}
           ${winStat(netVals, (v) => rate(v) + '/s')}
         </div>
         <div class="chart-card">
           <div class="chart-head"><span class="chart-title">磁盘 I/O 速率</span>
-            <span class="chart-val" style="font-size:13px">${hasData && (last.diskReadBytes || last.diskWriteBytes) ? `<span class="mono">读 ${bytes(last.diskReadBytes || 0)} · 写 ${bytes(last.diskWriteBytes || 0)}</span> <span style="color:var(--fg-3);font-weight:400;letter-spacing:0">累计</span>` : '—'}</span></div>
+            <span class="chart-val" data-s="font-size:13px">${hasData && (last.diskReadBytes || last.diskWriteBytes) ? `<span class="mono">读 ${bytes(last.diskReadBytes || 0)} · 写 ${bytes(last.diskWriteBytes || 0)}</span> <span data-s="color:var(--fg-3);font-weight:400;letter-spacing:0">累计</span>` : '—'}</span></div>
           ${bucketSec === 0
             ? areaChart(diskIoVals, 'var(--accent)', { height: 110, times: netTimes, label: '磁盘 I/O', fmt: (v) => rate(v) + '/s' }) + winStat(diskIoVals, (v) => rate(v) + '/s')
-            : '<div class="empty" style="padding:34px 0">磁盘 I/O 只保留 1 小时原始数据，长范围未聚合；切换到「1 小时」查看</div>'}
+            : '<div class="empty" data-s="padding:34px 0">磁盘 I/O 只保留 1 小时原始数据，长范围未聚合；切换到「1 小时」查看</div>'}
         </div>
         <div class="chart-card">
           <div class="chart-head"><span class="chart-title">1 分钟负载</span>
@@ -289,13 +289,13 @@ async function viewNodeDetail(id) {
             </div>
           </div>
           ${quotaBytes > 0 ? `
-            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px">
+            <div data-s="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px">
               <span class="mono">${bytes(trafficUsed)}</span>
               <span class="field-hint">配额 ${traffic.quotaGb} GB · 每月 ${traffic.resetDay || 1} 日重置</span>
             </div>
-            <div class="meter"><i style="width:${Math.min(100, quotaPctVal).toFixed(1)}%;background:${quotaPctVal >= 100 ? 'var(--crit)' : quotaPctVal >= 90 ? 'var(--warn)' : 'var(--ok)'}"></i></div>
-            <div class="field-hint" style="margin-top:6px">已用 ${quotaPctVal.toFixed(1)}% · 口径 ${esc(trafficMode)}${traffic.cycleStart ? ' · 周期起点 ' + clock(traffic.cycleStart) : ''}</div>
-            ${traffic.incomplete ? '<div class="field-hint" style="color:var(--warn);margin-top:4px">⚠ 本周期经历过网卡集合变更（如 WARP/多 WAN 切换），计数可能不准——用「校正本期」按服务商面板数字修正。</div>' : ''}
+            <div class="meter"><i data-s="width:${Math.min(100, quotaPctVal).toFixed(1)}%;background:${quotaPctVal >= 100 ? 'var(--crit)' : quotaPctVal >= 90 ? 'var(--warn)' : 'var(--ok)'}"></i></div>
+            <div class="field-hint" data-s="margin-top:6px">已用 ${quotaPctVal.toFixed(1)}% · 口径 ${esc(trafficMode)}${traffic.cycleStart ? ' · 周期起点 ' + clock(traffic.cycleStart) : ''}</div>
+            ${traffic.incomplete ? '<div class="field-hint" data-s="color:var(--warn);margin-top:4px">⚠ 本周期经历过网卡集合变更（如 WARP/多 WAN 切换），计数可能不准——用「校正本期」按服务商面板数字修正。</div>' : ''}
           ` : `
             <div class="field-hint">未设置月度配额。可在 <a href="#/settings">设置 → 节点管理 → 编辑</a> 中填写，超过阈值时由「流量配额使用率」规则告警。</div>
           `}
@@ -304,18 +304,18 @@ async function viewNodeDetail(id) {
         <div class="panel panel-pad">
           <div class="panel-head"><span class="panel-title">采集明细</span></div>
           <div class="info-list">
-            <div class="info-row"><span class="info-k">磁盘 I/O（累计）</span><span class="info-v" style="font-size:11.5px">读 <span class="mono">${bytes(last.diskReadBytes || 0)}</span><br>写 <span class="mono">${bytes(last.diskWriteBytes || 0)}</span></span></div>
+            <div class="info-row"><span class="info-k">磁盘 I/O（累计）</span><span class="info-v" data-s="font-size:11.5px">读 <span class="mono">${bytes(last.diskReadBytes || 0)}</span><br>写 <span class="mono">${bytes(last.diskWriteBytes || 0)}</span></span></div>
           </div>
-          <div class="sub-title" style="margin:12px 0 6px">挂载点</div>
+          <div class="sub-title" data-s="margin:12px 0 6px">挂载点</div>
           ${mounts.length ? mounts.map((m) => `
             <div class="mount-row">
               <span class="mount-path mono" title="${esc(m.path)}">${esc(m.path)}</span>
-              <div class="meter" style="flex:1"><i style="width:${Math.min(100, pct(m.used, m.total)).toFixed(1)}%;background:${pct(m.used, m.total) >= 90 ? 'var(--crit)' : pct(m.used, m.total) >= 80 ? 'var(--warn)' : 'var(--ok)'}"></i></div>
+              <div class="meter" data-s="flex:1"><i data-s="width:${Math.min(100, pct(m.used, m.total)).toFixed(1)}%;background:${pct(m.used, m.total) >= 90 ? 'var(--crit)' : pct(m.used, m.total) >= 80 ? 'var(--warn)' : 'var(--ok)'}"></i></div>
               <span class="mount-val mono">${pct(m.used, m.total).toFixed(0)}%</span>
             </div>`).join('') : '<div class="field-hint">Agent 尚未上报挂载点（需 v1.10+）</div>'}
-          <div class="sub-title" style="margin:12px 0 6px">网卡</div>
+          <div class="sub-title" data-s="margin:12px 0 6px">网卡</div>
           ${nics.length ? nics.map((x) => `
-            <div class="info-row"><span class="info-k mono">${esc(x.name)}</span><span class="info-v mono" style="font-size:11.5px">↓ ${bytes(x.rx)} / ↑ ${bytes(x.tx)}</span></div>`).join('') : '<div class="field-hint">Agent 尚未上报网卡明细</div>'}
+            <div class="info-row"><span class="info-k mono">${esc(x.name)}</span><span class="info-v mono" data-s="font-size:11.5px">↓ ${bytes(x.rx)} / ↑ ${bytes(x.tx)}</span></div>`).join('') : '<div class="field-hint">Agent 尚未上报网卡明细</div>'}
         </div>
       </div>
     </div>`;

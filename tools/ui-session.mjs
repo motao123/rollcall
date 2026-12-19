@@ -131,6 +131,11 @@ export async function openSession(opts = {}) {
     base,
     port,
 
+    /** 注入「每次新文档创建时执行」的脚本（需在 goto 之前调用；用于 CSP 违规收集等） */
+    async newDocumentScript(source) {
+      return send('Page.addScriptToEvaluateOnNewDocument', { source });
+    },
+
     /** 直接执行表达式，返回解析后的 JSON（表达式应产出 JSON 字符串或可序列化值） */
     async eval(expr) {
       const r = await send('Runtime.evaluate', {

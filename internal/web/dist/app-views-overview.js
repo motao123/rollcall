@@ -109,12 +109,12 @@ function overviewRowCells(n) {
   return `<td data-cell="state"><span class="dot ${st.tone}"></span> <span class="state-text">${st.text}</span></td>
             <td class="strong" data-cell="name">${esc(n.name)}${days != null && days <= 30 ? ` <span class="badge ${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}" title="到期 ${esc(n.expireAt)}">${days < 0 ? '已过期' : days + ' 天'}</span>` : ''}${n.agentOutdated ? ` <span class="badge warn" title="Agent ${esc(n.agentVersion || '')} 低于控制端">可升级</span>` : ''}</td>
             <td data-cell="region">${esc(n.region || '—')}</td>
-            <td style="font-size:11.5px" data-cell="os">${esc(n.host?.os || '—')}</td>
+            <td data-s="font-size:11.5px" data-cell="os">${esc(n.host?.os || '—')}</td>
             <td class="num" data-cell="cpu">${tbar(cpu)}</td>
             <td class="num" data-cell="mem">${tbar(mem, 80, 92)}</td>
             <td class="num" data-cell="disk">${tbar(disk, 80, 90)}</td>
             <td class="num mono" data-cell="load">${hasData ? (n.latest.load1 || 0).toFixed(2) : '—'}</td>
-            <td class="num mono" style="font-size:11px" data-cell="traffic">${hasData ? bytes(n.latest.netRx) + ' / ' + bytes(n.latest.netTx) : '—'}</td>
+            <td class="num mono" data-s="font-size:11px" data-cell="traffic">${hasData ? bytes(n.latest.netRx) + ' / ' + bytes(n.latest.netTx) : '—'}</td>
             <td class="num" data-cell="uptime">${hasData ? dur(n.latest.uptime) : '—'}</td>
             <td data-cell="spark"><div class="tspark">${sparkline((n.spark || []).slice(-40).map((p) => p.v), st.tone === 'ok' ? 'var(--accent)' : 'var(--fg-3)', 26)}</div></td>`;
 }
@@ -265,7 +265,7 @@ function topListHTML(trend, metric) {
     <div class="top-row row-click" data-node="${esc(n.id)}">
       <span class="top-rank">${i + 1}</span>
       <span class="top-name" title="${esc(n.name)}">${esc(n.name)}</span>
-      <span class="top-bar"><i style="width:${Math.max(2, (n.value / max) * 100).toFixed(1)}%"></i></span>
+      <span class="top-bar"><i data-s="width:${Math.max(2, (n.value / max) * 100).toFixed(1)}%"></i></span>
       <span class="top-val mono">${esc(fmt(n.value))}</span>
     </div>`).join('');
 }
@@ -350,9 +350,9 @@ async function viewOverview() {
       </div>
       <div class="panel">
         ${alertPageItems.map((n) => `
-          <div class="alert-item" style="cursor:pointer" data-node="${esc(n.id)}">${alertItemInner(n)}</div>`).join('')}
+          <div class="alert-item" data-s="cursor:pointer" data-node="${esc(n.id)}">${alertItemInner(n)}</div>`).join('')}
         ${alertPages > 1 ? `
-        <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
+        <div data-s="display:flex;align-items:center;gap:10px;margin-top:10px">
           <button class="btn tiny" id="alertPrev" type="button"${state.alertPage <= 1 ? ' disabled' : ''}>‹ 上一页</button>
           <span class="section-meta">${state.alertPage} / ${alertPages}</span>
           <button class="btn tiny" id="alertNext" type="button"${state.alertPage >= alertPages ? ' disabled' : ''}>下一页 ›</button>
@@ -377,7 +377,7 @@ async function viewOverview() {
         <tbody>
           ${providerRows.map((r) => `
             <tr class="prov-row" id="provrow-${esc(r.p)}"><td colspan="11">${provRowInner(r)}</td></tr>
-            ${r.ns.map((n) => `<tr data-node="${esc(n.id)}" style="cursor:pointer">${overviewRowCells(n)}</tr>`).join('')}
+            ${r.ns.map((n) => `<tr data-node="${esc(n.id)}" data-s="cursor:pointer">${overviewRowCells(n)}</tr>`).join('')}
           `).join('') || `<tr><td colspan="11"><div class="empty">没有匹配的节点</div></td></tr>`}
         </tbody>
       </table></div>
@@ -468,12 +468,12 @@ async function viewNodes() {
         ${(f.provider || f.group || f.state || state.search) ? `<span class="section-meta">已启用筛选</span>` : ''}
       </div>
       ${viewMode === 'cards'
-        ? `<div class="node-grid">${list.map(nodeCard).join('') || '<div class="empty" style="grid-column:1/-1">没有匹配的节点</div>'}</div>
-           <p class="field-hint" style="margin-top:8px">批量操作请切换到表格视图</p>`
+        ? `<div class="node-grid">${list.map(nodeCard).join('') || '<div class="empty" data-s="grid-column:1/-1">没有匹配的节点</div>'}</div>
+           <p class="field-hint" data-s="margin-top:8px">批量操作请切换到表格视图</p>`
         : `
       <div id="batchBar" hidden class="batch-bar">
-        <span style="font-size:12px;color:var(--fg-2)">已选 <b id="batchCount" class="mono">0</b> 台</span>
-        <span style="flex:1"></span>
+        <span data-s="font-size:12px;color:var(--fg-2)">已选 <b id="batchCount" class="mono">0</b> 台</span>
+        <span data-s="flex:1"></span>
         <button class="btn tiny" data-batch="group">改分组</button>
         <button class="btn tiny" data-batch="provider">改服务商</button>
         <button class="btn tiny" data-batch="region">改地区</button>

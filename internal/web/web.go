@@ -309,6 +309,9 @@ func (s *Server) routes(static http.Handler) []route {
 		// 公开页的全部静态资源都必须显式登记：启用 -auth 时 "/" 受保护，
 		// 少登记一个就会让页面卡在骨架屏或裸样式。
 		{"/status.js", authPublic, s.publicGate(static)},
+		// 状态页骨架/首屏兜底样式：从 HTML 内联 <style> 拆出为同源文件，
+		// 让 CSP style-src 可以去掉 'unsafe-inline'。
+		{"/status-boot.css", authPublic, s.publicGate(static)},
 		{"/status.css", authPublic, s.publicGate(static)},
 		{"/theme-boot.js", authPublic, s.publicGate(static)},
 		{"/vendor/", authPublic, s.publicGate(static)},
@@ -711,8 +714,10 @@ func withCommon(h http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 		// 本项目无外部资源依赖，可直接上严格 CSP；同时禁止被第三方 iframe 嵌入。
+		// style-src 不含 'unsafe-inline'：模板内联 style 已改为 data-s + CSSOM 赋值，
+		// 状态页骨架样式拆到 /status-boot.css；内联 <style>/style 属性一律被拦截。
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "+
+			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "+
 				"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 		// 不使用相机/麦克风/定位/支付等敏感能力：显式关闭，缩小被注入脚本后的可用面。
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")

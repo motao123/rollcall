@@ -12,7 +12,7 @@ function serviceCompareSection(data) {
     const hint = singles > 0
       ? `当前 ${singles} 个目标只有一条探测。为同一主机配置多条探测（例如 HTTPS + TCP）后，这里会并排展示。`
       : '为同一主机配置多条探测（例如 HTTPS + TCP）后，这里会并排展示。';
-    body = `<div class="empty" style="padding:28px 20px">${esc(hint)}</div>`;
+    body = `<div class="empty" data-s="padding:28px 20px">${esc(hint)}</div>`;
   } else {
     body = `<div class="table-wrap"><table class="services-table svc-compare-table">
       <thead><tr><th>探测</th><th>归属节点</th><th>类型</th><th>目标</th><th>状态</th>

@@ -60,7 +60,7 @@ async function viewAssets() {
     </div>`).join('');
 
   $('#view').innerHTML = `
-    <div class="kpis" style="margin-bottom:20px">
+    <div class="kpis" data-s="margin-bottom:20px">
       ${kpi('资产总数', rows.length, '台', '含监控与未监控')}
       ${kpi('月度成本', '$' + total.toFixed(1), '', '按年付折算')}
       ${kpi('剩余价值', '$' + remainingTotal.toFixed(0), '', '未到期资产按剩余天数折算')}
@@ -212,7 +212,7 @@ async function viewCompare() {
   }).join('') || `<tr><td colspan="11"><div class="empty">没有匹配的节点</div></td></tr>`;
 
   $('#view').innerHTML = `
-    <div class="kpis" style="margin-bottom:20px">
+    <div class="kpis" data-s="margin-bottom:20px">
       ${kpi('参与对比', sum.nodes || 0, '台', `在线 ${sum.online || 0} · 不可用 ${sum.unavailable || 0}`)}
       ${kpi('平均 CPU', (sum.avgCpu || 0).toFixed(1), '%', `峰值 ${(sum.maxCpu || 0).toFixed(1)}%`)}
       ${kpi('平均内存', (sum.avgMem || 0).toFixed(1), '%', `峰值 ${(sum.maxMem || 0).toFixed(1)}%`)}
@@ -226,7 +226,7 @@ async function viewCompare() {
         ${sectionActions(`${rows.length}/${rowsAll.length} 台节点`)}
       </div>
       <div class="panel panel-pad compare-filter">
-        <label class="field" style="margin:0">
+        <label class="field" data-s="margin:0">
           <span class="field-label">分组</span>
           <select id="compareGroup">
             <option value="">全部分组</option>

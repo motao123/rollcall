@@ -66,7 +66,7 @@ async function viewAudit() {
   const fmtTime = (ts) => new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false });
 
   $('#view').innerHTML = `
-    <div class="kpis" style="margin-bottom:20px">
+    <div class="kpis" data-s="margin-bottom:20px">
       ${kpi('匹配记录', total, '条', `当前筛选 · 每页 ${limit} 条`)}
       ${kpi('内存保留', stats.count || 0, '条', '最近操作可直接检索')}
       ${kpi('保留期', stats.retentionDays || 90, '天', '过期自动清理')}
@@ -78,7 +78,7 @@ async function viewAudit() {
         <h2 class="section-title">管理操作</h2>
         ${sectionActions('只记录元数据，不保存请求体与密码')}
       </div>
-      <div class="panel panel-pad" style="margin-bottom:12px">
+      <div class="panel panel-pad" data-s="margin-bottom:12px">
         <div class="toolbar">
           <select id="auditRange">
             ${[['24h', '最近 24 小时'], ['7d', '最近 7 天'], ['30d', '最近 30 天'], ['90d', '最近 90 天'], ['', '全部时间']]
@@ -94,14 +94,14 @@ async function viewAudit() {
         <table class="audit-table" data-page-size="10">
           <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>方式</th><th>方法</th><th>路径</th><th class="num">状态</th><th>IP</th></tr></thead>
           <tbody>${entries.map((e) => `<tr>
-            <td class="mono" style="font-size:11.5px;white-space:nowrap">${esc(fmtTime(e.ts))}</td>
+            <td class="mono" data-s="font-size:11.5px;white-space:nowrap">${esc(fmtTime(e.ts))}</td>
             <td class="strong">${esc(e.action)}${e.detail ? `<div class="field-hint">${esc(e.detail)}</div>` : ''}</td>
             <td>${esc(e.actor || '—')}</td>
             <td>${roleLabel[e.role] ? `<span class="badge mute">${roleLabel[e.role]}</span>` : '—'}</td>
-            <td class="mono" style="font-size:11px">${esc(e.method || '—')}</td>
-            <td class="mono" style="font-size:11.5px">${esc(e.path || '—')}</td>
+            <td class="mono" data-s="font-size:11px">${esc(e.method || '—')}</td>
+            <td class="mono" data-s="font-size:11.5px">${esc(e.path || '—')}</td>
             <td class="num">${statusBadge(e.status)}</td>
-            <td class="mono" style="font-size:11.5px">${esc(e.ip || '—')}</td>
+            <td class="mono" data-s="font-size:11.5px">${esc(e.ip || '—')}</td>
           </tr>`).join('') || `<tr><td colspan="8"><div class="empty">没有匹配的审计记录</div></td></tr>`}</tbody>
         </table>
       </div>

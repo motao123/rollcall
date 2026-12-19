@@ -54,7 +54,7 @@ async function viewAlerts() {
   const pageItems = items;
 
   $('#view').innerHTML = `
-    <div class="kpis" style="margin-bottom:20px">
+    <div class="kpis" data-s="margin-bottom:20px">
       ${kpi('活跃告警', d.active, '', d.active ? '需要处理' : '全部恢复')}
       ${kpi('启用规则', (rules || []).filter((r) => r.enabled).length, '', `共 ${(rules || []).length} 条`)}
       ${kpi('历史记录', totalRecords, '', '可翻页至最早记录')}
@@ -78,13 +78,13 @@ async function viewAlerts() {
           const sil = silenceMap[r.id];
           return `<tr>
             <td class="strong">${esc(r.name)}${sil ? ` <span class="badge warn" title="${esc(silLabel(sil))}">通知静默中</span>` : ''}</td>
-            <td style="font-size:12px">${cond}${scope ? `<div class="field-hint">${esc(scope)}</div>` : ''}</td>
+            <td data-s="font-size:12px">${cond}${scope ? `<div class="field-hint">${esc(scope)}</div>` : ''}</td>
             <td class="num">${durText(r.duration)}</td>
             <td><span class="badge ${r.severity === 'critical' ? 'crit' : r.severity === 'warn' ? 'warn' : 'mute'}">${sevLabel[r.severity] || r.severity}</span></td>
             <td class="num">
               <label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? ' checked' : ''}><span></span></label>
             </td>
-            <td class="num" style="white-space:nowrap">
+            <td class="num" data-s="white-space:nowrap">
               <button class="btn tiny" data-rule-silence="${esc(r.id)}">${sil ? '静默设置' : '静默'}</button>
               <button class="btn tiny" data-rule-edit="${esc(r.id)}">编辑</button>
               <button class="btn tiny danger" data-rule-del="${esc(r.id)}">删除</button>
@@ -118,7 +118,7 @@ async function viewAlerts() {
             </div>
           </div>`;
         }).join('') || `<div class="empty">${state.search ? '没有匹配的告警记录' : '暂无告警记录'}</div>`}
-        ${alertPages > 1 ? `<div class="table-pager" style="padding:0 14px 14px">
+        ${alertPages > 1 ? `<div class="table-pager" data-s="padding:0 14px 14px">
           <button class="btn tiny" data-alert-page="-1" ${alertPage <= 1 ? 'disabled' : ''}>上一页</button>
           <span class="pager-info">第 <b class="mono">${alertPage}</b> / ${alertPages} 页 · 共 ${totalRecords} 条</span>
           <button class="btn tiny" data-alert-page="1" ${alertPage >= alertPages ? 'disabled' : ''}>下一页</button>
@@ -131,11 +131,11 @@ async function viewAlerts() {
         <h2 class="section-title">通知投递</h2>
         <span class="section-meta">告警始终记录；静默仅拦截通知</span>
       </div>
-      <div class="panel panel-pad" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <div class="panel panel-pad" data-s="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
         <span class="badge ${globalSil ? 'warn' : 'ok'}">${globalSil ? '全局静默 ' + esc(silLabel(globalSil)) : '全局通知正常'}</span>
         <span class="section-meta">队列：待投递 ${nq.pending || 0} · 已送达 ${nq.sent || 0} · 失败 ${nq.failed || 0} · 重试 ${nq.retries || 0}</span>
         <span class="section-meta">${nq.lastSuccess ? '最近成功 ' + clock(nq.lastSuccess) : '尚无成功记录'}</span>
-        ${canManage ? `<div style="margin-left:auto;display:flex;gap:8px">
+        ${canManage ? `<div data-s="margin-left:auto;display:flex;gap:8px">
           <button class="btn tiny" id="notifyJobsAllBtn" title="分页查看全部投递记录（队列最多保留 2000 条）">全部投递记录</button>
           <button class="btn tiny" id="globalSilenceBtn">${globalSil ? '调整全局静默' : '全局静默'}</button>
           ${globalSil ? '<button class="btn tiny danger" id="globalUnsilenceBtn">取消静默</button>' : ''}
@@ -240,7 +240,7 @@ function openSilenceDialog(scope, label, current) {
   dlg.innerHTML = `<div class="modal">
     <div class="modal-title">${current ? '调整通知静默' : '通知静默'} · ${esc(label)}</div>
     <p class="modal-sub">静默期间告警仍会正常记录与恢复，只是不再外发通知；到期后自动恢复投递。</p>
-    ${current ? `<p class="modal-sub" style="color:var(--warn)">当前静默至 ${clock(current.until)}${current.reason ? ' · ' + esc(current.reason) : ''}</p>` : ''}
+    ${current ? `<p class="modal-sub" data-s="color:var(--warn)">当前静默至 ${clock(current.until)}${current.reason ? ' · ' + esc(current.reason) : ''}</p>` : ''}
     <form id="silenceForm" class="form-grid">
       ${selectField('静默时长', 'minutes', '60', presets)}
       ${field('备注', 'reason', '', { placeholder: '例如：机房维护、迁移窗口' })}
@@ -389,7 +389,7 @@ function openRuleDialog(rule, meta, nodes) {
         <input name="groups" value="${esc((r.groups || []).join(', '))}" placeholder="prod, test">
         <span class="field-hint">节点与分组建「或」关系；两者都留空表示全部节点</span>
       </label>
-      <label class="field" id="svcScope" style="display:none">
+      <label class="field" id="svcScope" data-s="display:none">
         <span class="field-label">定向服务（可多选，留空=全部服务）</span>
         <select name="serviceIds" multiple size="4">${svcOptions}</select>
         <span class="field-hint">仅服务类指标生效；服务未配置时保持为空</span>
@@ -509,25 +509,25 @@ function openRuleTemplateDialog(meta, rules) {
 
   const rows = tpls.map((t) => {
     const on = existing.has(t.id);
-    return `<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line)">
-      <div style="flex:1;min-width:0">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    return `<div data-s="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line)">
+      <div data-s="flex:1;min-width:0">
+        <div data-s="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <span class="strong">${esc(t.name)}</span>
           <span class="badge ${t.severity === 'critical' ? 'crit' : t.severity === 'warn' ? 'warn' : 'mute'}">${sevLabel[t.severity] || esc(t.severity)}</span>
-          <span style="font-size:11.5px;color:var(--fg-3)">${esc(ruleCondText(t, metricMap))}${t.duration > 0 ? ' · 持续 ' + durText(t.duration) : ''}</span>
+          <span data-s="font-size:11.5px;color:var(--fg-3)">${esc(ruleCondText(t, metricMap))}${t.duration > 0 ? ' · 持续 ' + durText(t.duration) : ''}</span>
         </div>
-        <div class="field-hint" style="margin-top:3px">${esc(t.desc || '')}</div>
+        <div class="field-hint" data-s="margin-top:3px">${esc(t.desc || '')}</div>
       </div>
       ${on
-        ? '<span class="badge ok" style="flex-shrink:0">已启用</span>'
-        : `<button class="btn tiny primary" type="button" data-tpl-create="${esc(t.id)}" style="flex-shrink:0">创建</button>`}
+        ? '<span class="badge ok" data-s="flex-shrink:0">已启用</span>'
+        : `<button class="btn tiny primary" type="button" data-tpl-create="${esc(t.id)}" data-s="flex-shrink:0">创建</button>`}
     </div>`;
   }).join('');
 
   const dlg = openDialog('规则模板', `
     <p class="modal-sub">这些是最常见的故障场景，阈值与持续时长都按经验设好；创建后仍可照常编辑阈值、级别与定向范围。模板使用固定 ID，重复套用不会产生同名规则。</p>
-    <div style="max-height:52vh;overflow:auto">${rows || '<div class="empty">服务端未下发模板（可能是旧版本）</div>'}</div>
-    <div class="form-actions" style="margin-top:12px">
+    <div data-s="max-height:52vh;overflow:auto">${rows || '<div class="empty">服务端未下发模板（可能是旧版本）</div>'}</div>
+    <div class="form-actions" data-s="margin-top:12px">
       <button class="btn" type="button" data-close>关闭</button>
       ${missing > 0 ? `<button class="btn primary" type="button" id="tplCreateAll">一键补齐缺失的 ${missing} 条</button>` : ''}
     </div>`);

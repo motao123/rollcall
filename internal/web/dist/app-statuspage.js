@@ -53,11 +53,11 @@ function openNotifyJobsDialog() {
     const canRetry = j.status === 'failed' || j.status === 'suppressed';
     return `<tr>
       <td><span class="badge ${cls}">${label}</span></td>
-      <td class="strong" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.title)}">${esc(j.title)}</td>
-      <td style="font-size:11.5px">${esc(j.ruleName || j.ruleId || '—')}<div class="field-hint">${esc(j.nodeName || j.nodeId || '—')}${j.resolved ? ' · 恢复通知' : ''}</div></td>
+      <td class="strong" data-s="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.title)}">${esc(j.title)}</td>
+      <td data-s="font-size:11.5px">${esc(j.ruleName || j.ruleId || '—')}<div class="field-hint">${esc(j.nodeName || j.nodeId || '—')}${j.resolved ? ' · 恢复通知' : ''}</div></td>
       <td class="num mono">${j.attempts || 0}</td>
-      <td class="mono" style="font-size:11.5px">${clock(j.createdAt)}</td>
-      <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.lastError || '')}">${esc(j.lastError || '—')}</td>
+      <td class="mono" data-s="font-size:11.5px">${clock(j.createdAt)}</td>
+      <td data-s="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.lastError || '')}">${esc(j.lastError || '—')}</td>
       <td class="num">${canRetry ? `<button class="btn tiny" data-qjob-retry="${esc(j.id)}">重试</button>` : '<span class="state-text">—</span>'}</td>
     </tr>`;
   };
@@ -82,7 +82,7 @@ function openNotifyJobsDialog() {
         <thead><tr><th>状态</th><th>通知</th><th>规则 / 节点</th><th class="num" title="已投递尝试次数">尝试</th><th>创建时间</th><th>最近错误</th><th class="num">操作</th></tr></thead>
         <tbody>${jobs.map(rowHTML).join('') || `<tr><td colspan="7"><div class="empty">该状态下没有记录</div></td></tr>`}</tbody>
       </table></div>
-      <div class="table-pager" style="padding:10px 0 0">
+      <div class="table-pager" data-s="padding:10px 0 0">
         <button class="btn tiny" data-qp="-1" ${page <= 1 ? 'disabled' : ''}>上一页</button>
         <span class="pager-info">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${total} 条</span>
         <button class="btn tiny" data-qp="1" ${page >= pages ? 'disabled' : ''}>下一页</button>
@@ -389,7 +389,7 @@ async function viewStatusPage() {
             ${checkbox('启用公开页（关闭后 /status 与 /api/status* 一律 404）', 'spEnabled', !!cfg.enabled)}
             <div>
               <span class="field-label">访问令牌（可选；留空表示知道地址即可访问）</span>
-              <div class="row-actions" style="gap:8px">
+              <div class="row-actions" data-s="gap:8px">
                 <input id="spToken" name="spToken" type="text" maxlength="64" value="${esc(cfg.token || '')}"
                   placeholder="16–64 位字母 / 数字 / - / _">
                 <button type="button" class="btn sm" id="spTokenGen">生成</button>
@@ -402,7 +402,7 @@ async function viewStatusPage() {
           <span class="field-label">逐台可见性</span>
           <p class="field-hint">取消「对外公开」即从公开页隐藏（连详情页一起 404）；备注只在公开页显示，与台账里的内部备注互不影响。</p>
           <div class="table-wrap"><table class="maint-table" data-page-size="10">
-            <thead><tr><th>节点</th><th style="width:96px">对外公开</th><th>公开备注</th></tr></thead>
+            <thead><tr><th>节点</th><th data-s="width:96px">对外公开</th><th>公开备注</th></tr></thead>
             <tbody>${spNodeRows}</tbody>
           </table></div>
         </div>
@@ -711,7 +711,7 @@ function openIncidentDialog(nodes, inc) {
 function openIncidentUpdateDialog(inc) {
   const updates = inc.updates || [];
   const history = updates.length
-    ? `<div class="info-list" style="margin-bottom:4px">${updates.slice().reverse().map((u) => `
+    ? `<div class="info-list" data-s="margin-bottom:4px">${updates.slice().reverse().map((u) => `
         <div class="kv-row"><span class="kv-key mono">${esc(fullTs(u.ts))}</span>
         <span class="kv-val"><b>${esc(INC_UPDATE_LABELS[u.status] || u.status)}</b> · ${esc(u.text)}</span></div>`).join('')}</div>`
     : '<div class="field-hint">还没有进展记录。</div>';
@@ -758,7 +758,7 @@ function openUpgradeBatchDialog(nodes, presetIDs, after) {
   const current = state.serverVersion || '';
   const rows = nodes.map((n) => `<label class="check">
       <input type="checkbox" name="upNode" value="${esc(n.id)}"${picked.has(n.id) ? ' checked' : ''}>
-      <span>${esc(n.name)} <span class="mono" style="color:var(--fg-3);font-size:11px">${esc(n.agentVersion || '未上报')}</span></span>
+      <span>${esc(n.name)} <span class="mono" data-s="color:var(--fg-3);font-size:11px">${esc(n.agentVersion || '未上报')}</span></span>
     </label>`).join('');
   const dlg = openDialog('新建 Agent 升级清单', `
     <form id="upBatchForm" class="form-stack">
@@ -768,7 +768,7 @@ function openUpgradeBatchDialog(nodes, presetIDs, after) {
       </div>
       <div class="field">
         <span class="field-label">选择节点（${nodes.length} 台）</span>
-        <div class="row-actions" style="margin-bottom:8px">
+        <div class="row-actions" data-s="margin-bottom:8px">
           <button class="btn tiny" type="button" id="upPickOutdated">仅选可升级</button>
           <button class="btn tiny" type="button" id="upPickAll">全选</button>
           <button class="btn tiny" type="button" id="upPickNone">清空</button>
@@ -856,7 +856,7 @@ function showNodeEdit(n, after) {
       ${field('月度流量配额（GB）', 'trafficQuotaGb', n.trafficQuotaGb || '', { type: 'number', placeholder: '0 = 不限制' })}
       ${field('流量重置日', 'trafficResetDay', n.trafficResetDay == null ? 1 : n.trafficResetDay, { type: 'number', hint: '每月 1–28 日' })}
       ${selectField('流量计费口径', 'trafficMode', n.trafficMode || 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}
-      <div class="field-hint" style="grid-column:1/-1;margin-top:-6px">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。切换后本周期已用量会立即按新口径重算。</div>
+      <div class="field-hint" data-s="grid-column:1/-1;margin-top:-6px">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。切换后本周期已用量会立即按新口径重算。</div>
       ${field('备注', 'note', n.note, { placeholder: '可选' })}
       ${field('标签', 'tags', (n.tags || []).join(', '), { placeholder: '例如：cn2, 高防, 备机', hint: '逗号分隔，最多 8 个；公开页开启「节点标签」后可见' })}
       ${field('排序权重', 'weight', n.weight, { type: 'number', placeholder: '0' })}
