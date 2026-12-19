@@ -275,8 +275,8 @@ func (s *Server) buildTimeline(since int64, limit int, nameOf func(string) strin
 		if a == nil {
 			continue
 		}
-		// 控制面自检告警是运营内部状态，不进入公开状态页的时间线。
-		if a.NodeID == model.SelfNodeID {
+		// 控制面自检 / 心跳项的告警是运营内部状态，不进入公开状态页的时间线。
+		if model.IsVirtualNode(a.NodeID) {
 			continue
 		}
 		// 时间窗只筛"已恢复"的历史。未解决的告警必须始终出现：

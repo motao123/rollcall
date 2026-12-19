@@ -1587,7 +1587,18 @@ html[data-density="compact"] .form-grid { gap: 9px 12px; }
 .nodes-table { min-width: 1120px; }
 
 /* 其余页面的多列表格同样保底宽度，避免手机上被压成逐字换行。 */
-.services-table { min-width: 900px; }
+.services-table { min-width: 980px; }
+/* 心跳项 / 多视角探测表格的最小宽度：窄屏由 .table-wrap 横向滚动，不挤压按钮 */
+.heartbeat-table, .vantage-table { min-width: 820px; }
+.heartbeat-table input[readonly], .vantage-table input[readonly] {
+  min-height: 26px;
+  padding: 3px 6px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg-2);
+}
 .svc-compare-table { min-width: 980px; }
 /* 同目标并排：组头行把不同主机分开，行内密度与主服务表一致。 */
 .svc-group-row td {

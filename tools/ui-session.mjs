@@ -156,7 +156,12 @@ export async function openSession(opts = {}) {
 
     /** 打开路由（path 以 / 开头，可为 #/xxx 形式的 hash 路由）并等待渲染 */
     async goto(route, waitMs = 5000) {
-      // 同文档的 hash 变化不会触发整页加载，先切空白页确保重新渲染
+      // 同文档的 hash 变化不会触发整页加载，先切空白页确保重新渲染。
+      // 离开前显式关闭页面的 SSE（__closeStream）并稍等：只依赖页面卸载时
+      // 浏览器回收连接时，连续导航 5+ 次会触发同源 6 连接上限，
+      // 下一页的请求被排队约 10 秒（面板停在静态骨架，实测偶发假失败）。
+      await send('Runtime.evaluate', { expression: 'window.__closeStream && window.__closeStream(); 1' }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 80));
       await send('Page.navigate', { url: 'about:blank' });
       await sleep(200);
       await send('Page.navigate', { url: base + '/' + route.replace(/^\/+/, '') });

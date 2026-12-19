@@ -37,3 +37,20 @@ func appBundle(t *testing.T) string {
 	}
 	return b.String()
 }
+
+// TestAppClosesStreamOnPagehide 管理台页面卸载时必须主动关闭 SSE：
+// Chromium 同源 HTTP/1.1 连接上限为 6，只依赖浏览器回收连接时，连续整页刷新
+// 5 次后新页面的 /api/admin/settings 等请求会被排队约 10 秒（面板停在骨架）。
+func TestAppClosesStreamOnPagehide(t *testing.T) {
+	raw, err := assets.ReadFile("dist/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	if !strings.Contains(src, "window.__closeStream") {
+		t.Fatal("app.js 缺少 __closeStream 定义")
+	}
+	if !strings.Contains(src, "addEventListener('pagehide'") || !strings.Contains(src, "__closeStream();") {
+		t.Fatal("app.js 缺少 pagehide 时关闭 SSE 的监听")
+	}
+}

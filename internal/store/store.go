@@ -1942,9 +1942,9 @@ func (s *Store) ActiveAlertsByService(serviceID string) []*model.Alert {
 func (s *Store) OpenAlert(a *model.Alert) (created, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// 控制面自检告警（SelfNodeID）不对应任何真实节点，跳过节点存在性检查；
-	// 规则仍必须存在，避免留下孤儿告警。
-	if a.NodeID != model.SelfNodeID {
+	// 虚拟节点（控制面自检 __control__ / 心跳项 hb_*）不对应真实节点，
+	// 跳过节点存在性检查；规则仍必须存在，避免留下孤儿告警。
+	if !model.IsVirtualNode(a.NodeID) {
 		if _, exists := s.nodes[a.NodeID]; !exists {
 			return false, false
 		}

@@ -157,6 +157,10 @@ func auditAction(method, p string) string {
 		resource = "nodes"
 	case strings.HasPrefix(p, "/api/admin/agent-upgrades"):
 		resource = "agent-upgrades"
+	case strings.HasPrefix(p, "/api/admin/heartbeats"):
+		resource = "heartbeats"
+	case strings.HasPrefix(p, "/api/admin/vantages"):
+		resource = "vantages"
 	case strings.HasPrefix(p, "/api/admin/services"):
 		resource = "services"
 	case strings.HasPrefix(p, "/api/admin/settings"):

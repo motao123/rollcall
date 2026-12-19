@@ -394,6 +394,111 @@ try {
     rb.init.dav === 'none' && rb.init.s3 === 'none' && rb.dav === 'contents' && rb.s3.dav === 'none' && rb.s3.s3 === 'contents' && rb.test,
     JSON.stringify(rb));
 
+  /* ---------- 8. 心跳监控 / 多视角探测 / 更新提示（v1.56.0） ---------- */
+  const waitExpr = async (expr, ms = 9000) => {
+    const end = Date.now() + ms;
+    let last = null;
+    for (let i = 0; i < Math.ceil(ms / 200); i++) {
+      last = await sess.eval(expr);
+      if (last) return last;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return last;
+  };
+  await sess.goto('#/settings?tab=monitor', 1800);
+  await sess.waitStableView({ selector: '#hbPanel' });
+  const hbVgReady = await waitExpr(`(document.querySelector('#hbAddBtn') && document.querySelector('#vgAddBtn')) ? 'ready' : ''`);
+  await sess.ok('设置页含心跳监控与多视角探测入口', hbVgReady === 'ready',
+    `hbAddBtn/vgAddBtn=${hbVgReady || 'missing'}`);
+
+  // 新增心跳项 → 行内出现 /api/ping/<48hex> → 公开 ping → 回来显示「正常」且备注回显 → 删除
+  await sess.eval(`document.querySelector('#hbAddBtn').click()`);
+  const hbFormOk = await waitExpr(`document.querySelector('#hbForm') ? 'open' : ''`);
+  if (hbFormOk === 'open') {
+    await sess.eval(`(()=>{const f=document.querySelector('#hbForm');
+      f.querySelector('[name=name]').value='ui-check 备份心跳';
+      f.querySelector('[name=note]').value='浏览器校验';
+      f.querySelector('[name=intervalSec]').value='120';
+      f.querySelector('[name=graceSec]').value='30';
+      f.querySelector('button[type=submit]').click();})()`);
+  }
+  const hbRow = await waitExpr(`(()=>{const tr=Array.from(document.querySelectorAll('#hbPanel table tbody tr')).find(r=>(r.textContent||'').includes('ui-check 备份心跳')); if(!tr) return '';
+    const inp=tr.querySelector('input[readonly]'); return inp ? inp.value : 'noinput';})()`);
+  const hbToken = typeof hbRow === 'string' && hbRow.includes('/api/ping/') ? hbRow.split('/api/ping/')[1] : '';
+  await sess.ok('心跳项可创建并生成本地上报地址', hbToken.length === 48 && hbRow.startsWith('http'),
+    `url=${typeof hbRow === 'string' ? hbRow.slice(0, 60) : hbRow}`);
+  let pingOk = false;
+  let hbAfter = '';
+  if (hbToken) {
+    const pingRes = await sess.eval(`fetch(${JSON.stringify(hbRow)} + '?msg=browser-check', { method: 'POST' }).then(r => r.json()).then(j => JSON.stringify(j))`);
+    pingOk = !!pingRes && pingRes.ok === true && pingRes.lastAt > 0;
+    await sess.goto('#/settings?tab=monitor', 1500);
+    hbAfter = await waitExpr(`(()=>{const tr=Array.from(document.querySelectorAll('#hbPanel table tbody tr')).find(r=>(r.textContent||'').includes('ui-check 备份心跳')); if(!tr) return '';
+      const txt=tr.textContent||''; return (txt.includes('正常') && txt.includes('browser-check')) ? 'ok' : '';})()`);
+    // 删除（确认弹窗 → 行消失）
+    const delClicked = await sess.eval(`(()=>{const tr=Array.from(document.querySelectorAll('#hbPanel table tbody tr')).find(r=>(r.textContent||'').includes('ui-check 备份心跳')); if(!tr) return 'notr'; const b=tr.querySelector('[data-hb-del]'); if(!b) return 'nobtn'; b.click(); return 'clicked';})()`);
+    const confirmReady = await waitExpr(`document.querySelector('.modal-mask [data-ok]') ? 'btn' : ''`);
+    if (confirmReady === 'btn') await sess.eval(`document.querySelector('.modal-mask [data-ok]').click()`);
+    else hbAfter = 'del=' + delClicked + ',confirm-missing';
+    await new Promise((r) => setTimeout(r, 500));
+    await sess.goto('#/settings?tab=monitor', 1200);
+    const gone = await waitExpr(`(!Array.from(document.querySelectorAll('#hbPanel table tbody tr')).some(r=>(r.textContent||'').includes('ui-check 备份心跳'))) ? 'gone' : ''`);
+    hbAfter = hbAfter === 'ok' && gone === 'gone' ? 'ok' : (hbAfter || gone);
+  }
+  await sess.ok('心跳公开 ping 生效后显示正常并可删除', hbToken.length === 48 && pingOk && hbAfter === 'ok',
+    `ping=${pingOk} after=${hbAfter}`);
+
+  // 多视角探测 worker：创建 → 接入命令含 -token → 行出现 → 删除
+  await waitExpr(`document.querySelector('#vgAddBtn') ? 'btn' : ''`);
+  await sess.eval(`document.querySelector('#vgAddBtn').click()`);
+  const vgFormOk = await waitExpr(`document.querySelector('#vgForm') ? 'open' : ''`);
+  if (vgFormOk === 'open') {
+    await sess.eval(`(()=>{const f=document.querySelector('#vgForm');
+      f.querySelector('[name=name]').value='ui-check 探针';
+      f.querySelector('[name=region]').value='lab';
+      f.querySelector('button[type=submit]').click();})()`);
+  }
+  const vgCmd = await waitExpr(`(()=>{const t=document.querySelector('#vgCmdText'); return t && t.value.includes('-token ') ? t.value : '';})()`);
+  await sess.eval(`(()=>{const d=Array.from(document.querySelectorAll('.modal-mask')).pop(); if(d){const b=d.querySelector('[data-close]'); if(b) b.click();}})()`);
+  const vgRow = await waitExpr(`(()=>{const tr=Array.from(document.querySelectorAll('#vgPanel table tbody tr')).find(r=>(r.textContent||'').includes('ui-check 探针')); if(!tr) return '';
+    const inp=tr.querySelector('input[readonly]'); return inp ? inp.value : '';})()`);
+  await sess.ok('多视角探测节点可创建并返回 worker 接入命令',
+    typeof vgCmd === 'string' && vgCmd.includes('rollcall-vantage -server ') && vgCmd.includes('-token ') &&
+    typeof vgRow === 'string' && vgRow.includes('rollcall-vantage -server ') && vgRow.includes('-token '),
+    `cmd=${typeof vgCmd === 'string' ? vgCmd.slice(0, 70) : vgCmd}`);
+  await sess.eval(`(()=>{const tr=Array.from(document.querySelectorAll('#vgPanel table tbody tr')).find(r=>(r.textContent||'').includes('ui-check 探针')); if(tr) tr.querySelector('[data-vg-del]').click();})()`);
+  await waitExpr(`document.querySelector('.modal-mask [data-ok]') ? 'btn' : ''`);
+  await sess.eval(`document.querySelector('.modal-mask [data-ok]').click()`);
+  await new Promise((r) => setTimeout(r, 500));
+  await sess.goto('#/settings?tab=monitor', 1200);
+  await waitExpr(`(document.querySelector('#vgAddBtn') && document.querySelector('#vgPanel')) ? 'ready' : ''`);
+  // 删掉最后一个 worker 后 #vgPanel 渲染为 .empty（没有 table），不能用「table 存在」当前提。
+  const vgGone = await waitExpr(`(()=>{const p=document.querySelector('#vgPanel'); if(!p) return ''; const rows=Array.from(p.querySelectorAll('tbody tr')); if(rows.some(r=>(r.textContent||'').includes('ui-check 探针'))) return ''; return (p.querySelector('.empty') || rows.length===0) ? 'gone' : '';})()`);
+  await sess.ok('多视角探测节点可删除', vgGone === 'gone', `gone=${vgGone || 'still-there'}`);
+
+  // 服务探测页出现「外部视角」列
+  await sess.goto('#/services', 1600);
+  await sess.waitStableView({ selector: '#view .services-table' });
+  const svcExt = await sess.eval(`JSON.stringify((()=>{
+    // #view 里还有「同目标对比」表格也可能带同一 class：只看主表第一行表头。
+    const tbl = document.querySelector('#view .services-table');
+    const ths = tbl ? Array.from(tbl.querySelectorAll('thead tr:first-child th')) : [];
+    const tr = tbl ? tbl.querySelector('tbody tr') : null;
+    return { head: ths.map((t) => (t.textContent || '').trim()), cols: ths.length, rowCells: tr ? tr.children.length : 0 };
+  })())`);
+  await sess.ok('服务探测页含「外部视角」列', svcExt.head.includes('外部视角') && svcExt.rowCells === svcExt.cols,
+    `cols=${svcExt.cols} cells=${svcExt.rowCells}`);
+
+  // 实例状态页含更新提示槽位；更新检查默认关闭（未用 -update-check 启动时不外呼）
+  await sess.goto('#/settings?tab=health', 1500);
+  const slotSeen = await waitExpr(`document.querySelector('#ucSlot') ? 'slot' : ''`);
+  const uc = await sess.eval(`fetch('/api/admin/update-check', { credentials: 'include' }).then(r => r.json()).then(j => JSON.stringify({
+    enabled: j.enabled, current: j.current, hasSlot: !!document.querySelector('#ucSlot'),
+    hash: location.hash, active: (document.querySelector('.settings-tab.active')||{}).textContent || '',
+  }))`);
+  await sess.ok('更新检查默认关闭且实例状态页含提示槽位', slotSeen === 'slot' && uc.hasSlot === true && uc.enabled === false && typeof uc.current === 'string' && uc.current.length > 0,
+    JSON.stringify(uc));
+
   await sess.goto('/', 2000);
   await sess.shot('ui-check-final');
 } finally {

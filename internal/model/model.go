@@ -346,6 +346,18 @@ type AlertRule struct {
 // 不会出现在 Nodes() 中——节点列表、容量统计、公开状态页都按节点表计算。
 const SelfNodeID = "__control__"
 
+// HeartbeatNodePrefix 是心跳项（心跳/被动监测）告警使用的节点 ID 前缀。
+// 心跳项不是被监控节点，但复用 Alert 的 (rule, 节点) 结构接入既有告警链路；
+// 引导卡片与公开页过滤时按这个前缀识别「虚拟节点」。
+const HeartbeatNodePrefix = "hb_"
+
+// IsVirtualNode 判断节点 ID 是否为非真实节点（控制面自检 / 心跳项）。
+// 这类 ID 不出现在 Nodes() 里，告警/事件接入了既有存储与通知链路，
+// 但不应出现在公开状态页时间线，也不应生成节点详情链接。
+func IsVirtualNode(id string) bool {
+	return id == SelfNodeID || strings.HasPrefix(id, HeartbeatNodePrefix)
+}
+
 // SelfNodeName 是控制面自检告警的展示名称。
 const SelfNodeName = "控制面"
 

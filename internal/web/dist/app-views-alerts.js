@@ -103,8 +103,9 @@ async function viewAlerts() {
         ${pageItems.map((a) => {
           const active = !a.resolvedAt;
           const acked = !!a.ackedAt;
-          // 控制面自检告警的节点 ID 是保留值 __control__，没有节点详情页可跳。
-          const isSelf = a.nodeId === '__control__';
+          // 控制面自检告警（__control__）与心跳项（hb_*）是虚拟节点，
+          // 没有节点详情页可跳，也不能生成 #/nodes/hb_xxx 这类死链。
+          const isSelf = a.nodeId === '__control__' || String(a.nodeId || '').indexOf('hb_') === 0;
           return `<div class="alert-item">
             <div class="alert-bar ${a.severity}"></div>
             <div class="alert-main">

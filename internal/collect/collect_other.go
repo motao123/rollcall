@@ -1,7 +1,7 @@
-//go:build !linux
+//go:build !linux && !windows
 
-// 非 Linux 平台的占位实现：仅用于在本机（Windows/macOS）编译校验与联调。
-// 生产部署目标是 Linux，实际采集逻辑见 collect_linux.go。
+// 非 Linux / 非 Windows 平台（macOS 等）的占位实现：仅用于编译校验与联调。
+// Linux 真实采集见 collect_linux.go，Windows 核心指标见 collect_windows.go。
 package collect
 
 import (

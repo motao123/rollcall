@@ -26,6 +26,7 @@ import (
 	"github.com/motao123/rollcall/internal/alert"
 	"github.com/motao123/rollcall/internal/auth"
 	"github.com/motao123/rollcall/internal/backupjob"
+	"github.com/motao123/rollcall/internal/heartbeat"
 	"github.com/motao123/rollcall/internal/instancelock"
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/notify"
@@ -34,6 +35,8 @@ import (
 	"github.com/motao123/rollcall/internal/probe"
 	"github.com/motao123/rollcall/internal/schedule"
 	"github.com/motao123/rollcall/internal/store"
+	"github.com/motao123/rollcall/internal/updatecheck"
+	"github.com/motao123/rollcall/internal/vantage"
 	"github.com/motao123/rollcall/internal/version"
 	"github.com/motao123/rollcall/internal/web"
 )
@@ -59,6 +62,7 @@ func main() {
 	insecureProbeTLS := flag.Bool("insecure-probe-tls", false, "探测 HTTPS 时跳过证书校验（仅用于自签名目标）")
 	allowPrivateNotify := flag.Bool("allow-private-notify", false, "允许通知通道访问回环/私网目标（自建 Gotify/Bark/Webhook 时使用）")
 	allowPrivateOffsite := flag.Bool("allow-private-offsite", false, "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用）")
+	updateCheckFlag := flag.Bool("update-check", false, "在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼）")
 	agentDir := flag.String("agent-dir", "", "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」）")
 	backupDir := flag.String("backup-dir", "", "自动备份目录（默认 <data>/backups；需同时配置备份密码才启用）")
 	backupEvery := flag.Duration("backup-interval", 24*time.Hour, "自动备份间隔（1m–30d）")
@@ -432,6 +436,13 @@ func main() {
 		}
 	}
 
+	// 心跳 / 被动监测项：公开 ping URL 记录最近上报时间，引擎按
+	// heartbeat_missed 规则评估是否超时。
+	hb := heartbeat.New(filepath.Join(*dataDir, "heartbeats.json"))
+	engine.SetHeartbeats(func() []heartbeat.Item { return hb.List() })
+	// 多视角探测 worker / 结果（独立令牌，不复用 Agent 通道）。
+	vtg := vantage.New(filepath.Join(*dataDir, "vantage"))
+
 	// 控制面自检指标提供者：把面板自身状态接入告警引擎（self_* 规则）。
 	// 某项数据暂不可得时不写入 map，该项按"暂无数据"处理、不触发告警。
 	engine.SetSelfMetrics(func() map[string]float64 {
@@ -467,6 +478,7 @@ func main() {
 		User: panelUser, UserPath: userPath, Sessions: sessions, PanelLink: *panelLink,
 		CNYRate: *cnyRate, Outbox: ob, TrustedProxies: trustedNets, AgentDir: *agentDir,
 		DataDir: *dataDir, SaveInterval: *saveInterval, AutoBackup: autoBackup,
+		Heartbeats: hb, Vantages: vtg, UpdateCheck: newUpdateChecker(*updateCheckFlag),
 		CertPin: certPin,
 	})
 	if err := ws.NotifyErr(); err != nil {
@@ -593,7 +605,8 @@ func ensureDefaultRules(st *store.Store) {
 	// 自检规则（self_*）用独立标记单独播种一次：老版本升级上来时
 	// rulesInitialized 已存在，不能借它跳过新增的控制面自检规则。
 	seeded := false
-	seed := func(marker string, onlySelf bool) {
+	// prefix 为空表示全量播种；否则只补该前缀的指标（self_ / pred_）。
+	seed := func(marker, prefix string) {
 		if st.GetSetting(marker) != "" {
 			return
 		}
@@ -602,7 +615,7 @@ func ensureDefaultRules(st *store.Store) {
 			have[r.ID] = true
 		}
 		for _, r := range alert.DefaultRules() {
-			if onlySelf && !strings.HasPrefix(r.Metric, "self_") {
+			if prefix != "" && !strings.HasPrefix(r.Metric, prefix) {
 				continue
 			}
 			if !have[r.ID] {
@@ -612,8 +625,13 @@ func ensureDefaultRules(st *store.Store) {
 		st.SetSetting(marker, "1")
 		seeded = true
 	}
-	seed("rulesInitialized", false)
-	seed("selfRulesInitialized", true)
+	seed("rulesInitialized", "")
+	seed("selfRulesInitialized", "self_")
+	// 趋势预测规则（pred_*）同样独立播种：老版本升级后自动补齐
+	// 「磁盘即将写满（趋势预测）」「流量配额即将耗尽（趋势预测）」。
+	seed("predRulesInitialized", "pred_")
+	// 心跳规则（heartbeat_missed）同样独立播种。
+	seed("heartbeatRulesInitialized", "heartbeat_")
 	if !seeded {
 		return
 	}
@@ -725,4 +743,13 @@ func displayAddr(a string) string {
 		return "localhost" + a
 	}
 	return a
+}
+
+// newUpdateChecker 仅在 -update-check 开启时创建检查器；关闭时返回 nil，
+// 设置页显示「未开启」，服务端不发起任何外部请求。
+func newUpdateChecker(enabled bool) *updatecheck.Checker {
+	if !enabled {
+		return nil
+	}
+	return updatecheck.New(updatecheck.Config{Current: version.Version})
 }

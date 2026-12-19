@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/motao123/rollcall/internal/heartbeat"
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/notify"
 	"github.com/motao123/rollcall/internal/store"
@@ -56,6 +57,9 @@ type Engine struct {
 	escalateAfter    int64
 	escalateChannels []string
 	escAt            map[string]bool // alertID -> 已发过升级通知
+
+	// 心跳项来源：评估 heartbeat_missed 规则时逐个检查。nil=未接入（不评估）。
+	heartbeats func() []heartbeat.Item
 }
 
 // batchItem 是一条待合并的离线/恢复通知。
@@ -155,6 +159,13 @@ func isServiceMetric(metric string) bool {
 // isSelfMetric 判断规则是否评估控制面自身状态（不依赖任何节点/服务）。
 func isSelfMetric(metric string) bool {
 	return strings.HasPrefix(metric, "self_")
+}
+
+// SetHeartbeats 注入心跳项提供者（心跳/被动监测）。
+func (e *Engine) SetHeartbeats(fn func() []heartbeat.Item) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.heartbeats = fn
 }
 
 // SetSelfMetrics 注入控制面自检指标提供者。
@@ -639,6 +650,11 @@ func (e *Engine) Evaluate() {
 			// 控制面自检规则不挂在任何节点上，稍后单独评估一轮。
 			continue
 		}
+		if isHeartbeatMetric(rule.Metric) {
+			// 心跳规则按心跳项评估（不挂任何节点）。
+			e.evaluateHeartbeats(rule, now, seen)
+			continue
+		}
 		for _, n := range nodes {
 			key := rule.ID + "|" + n.ID
 			// 全局窗口覆盖所有节点；节点级窗口优先用于展示更具体的标题。
@@ -1046,6 +1062,22 @@ func (e *Engine) check(rule *model.AlertRule, n *model.Node, now int64) (float64
 		return 0, false
 	}
 
+	// 趋势预测指标（pred_*）：基于历史/周期用量外推，不要求当前越线。
+	// 在线检查必须在它之前：节点离线时历史不再更新，不能拿过期趋势继续告警。
+	if isTrendMetric(rule.Metric) {
+		if !ok || now-ts > store.OnlineWindow {
+			return 0, false
+		}
+		v, valid := e.trendValue(rule.Metric, nodeID, now)
+		if !valid {
+			return 0, false
+		}
+		if rule.Op == "lt" {
+			return v, v < rule.Threshold
+		}
+		return v, v > rule.Threshold
+	}
+
 	if rule.Metric == "traffic_quota" {
 		if n.TrafficQuotaGB <= 0 {
 			return 0, false
@@ -1194,6 +1226,10 @@ func describe(rule *model.AlertRule, node string, v float64) string {
 		}
 		return fmt.Sprintf("%s 本月流量使用率 %.1f%%，%s阈值 %.0f%%（配额按节点设置）",
 			node, v, rel, rule.Threshold)
+	case "pred_disk_days":
+		return fmt.Sprintf("%s 按最近趋势预计 %.1f 天后磁盘写满，%s阈值 %.0f 天", node, v, rel, rule.Threshold)
+	case "pred_traffic_days":
+		return fmt.Sprintf("%s 按当前周期速率预计 %.1f 天后流量配额耗尽，%s阈值 %.0f 天", node, v, rel, rule.Threshold)
 	}
 	return fmt.Sprintf("%s %s = %.2f", node, rule.Metric, v)
 }
@@ -1256,6 +1292,11 @@ func DefaultRules() []*model.AlertRule {
 		{ID: "r_service_down", Name: "服务探测失败", Metric: "service_down", Op: "gt", Threshold: 1, Duration: 120, Severity: "critical", Enabled: true},
 		{ID: "r_cert_days", Name: "TLS 证书临近过期", Metric: "cert_days", Op: "lt", Threshold: 14, Duration: 3600, Severity: "warn", Enabled: true},
 		{ID: "r_traffic_quota", Name: "流量配额超限", Metric: "traffic_quota", Op: "gt", Threshold: 100, Duration: 0, Severity: "warn", Enabled: true},
+		// 心跳/被动监测：任一心跳项超时未上报即告警。没有心跳项时不产生任何告警。
+		{ID: "r_heartbeat", Name: "心跳超时未上报", Metric: "heartbeat_missed", Op: "gt", Threshold: 0, Duration: 0, Severity: "critical", Enabled: true},
+		// 容量趋势预测：只在样本充足且趋势确实增长时触发（默认 warn，仅作提前提示）。
+		{ID: "r_pred_disk", Name: "磁盘即将写满（趋势预测）", Metric: "pred_disk_days", Op: "lt", Threshold: 7, Duration: 0, Severity: "warn", Enabled: true},
+		{ID: "r_pred_traffic", Name: "流量配额即将耗尽（趋势预测）", Metric: "pred_traffic_days", Op: "lt", Threshold: 3, Duration: 0, Severity: "warn", Enabled: true},
 		// 控制面自检：评估的是监控平台自身，不依赖任何节点。
 		{ID: "r_self_disk", Name: "控制面数据盘空间不足", Metric: "self_disk_free", Op: "lt", Threshold: 10, Duration: 600, Severity: "critical", Enabled: true},
 		{ID: "r_self_save", Name: "控制面状态快照落盘停滞", Metric: "self_save_age", Op: "gt", Threshold: 300, Duration: 0, Severity: "critical", Enabled: true},

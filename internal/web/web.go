@@ -25,12 +25,15 @@ import (
 	"github.com/motao123/rollcall/internal/alert"
 	"github.com/motao123/rollcall/internal/auth"
 	"github.com/motao123/rollcall/internal/backupjob"
+	"github.com/motao123/rollcall/internal/heartbeat"
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/notify"
 	"github.com/motao123/rollcall/internal/outbox"
 	"github.com/motao123/rollcall/internal/probe"
 	"github.com/motao123/rollcall/internal/selfupdate"
 	"github.com/motao123/rollcall/internal/store"
+	"github.com/motao123/rollcall/internal/updatecheck"
+	"github.com/motao123/rollcall/internal/vantage"
 	"github.com/motao123/rollcall/internal/version"
 	// 包内已有一个同名函数 sanitize（清理 Content-Disposition 文件名），
 	// 故此处带别名引入。
@@ -136,6 +139,13 @@ type Server struct {
 	// autoBackup 为 nil 表示自动备份未配置（缺少密码/目录）。
 	autoBackup *backupjob.Manager
 
+	// heartbeats 是心跳/被动监测项管理器；nil 表示未启用。
+	heartbeats *heartbeat.Manager
+	// vantages 是多视角探测 worker / 结果管理器；nil 表示未启用。
+	vantages *vantage.Manager
+	// updateCheck 是版本更新提示检查器；nil 表示未开启（-update-check 未设置）。
+	updateCheck *updatecheck.Checker
+
 	// http 汇总请求量、状态码与延迟分布，供 /metrics 输出。
 	http *httpMetrics
 }
@@ -163,6 +173,12 @@ type Config struct {
 	TrustedProxies []*net.IPNet
 	// AutoBackup 为自动备份调度器；nil 表示未启用。
 	AutoBackup *backupjob.Manager
+	// Heartbeats 为心跳项管理器；nil 表示未启用。
+	Heartbeats *heartbeat.Manager
+	// Vantages 为多视角探测管理器；nil 表示未启用。
+	Vantages *vantage.Manager
+	// UpdateCheck 为版本更新提示检查器；nil 表示未开启。
+	UpdateCheck *updatecheck.Checker
 }
 
 func New(st *store.Store, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
@@ -187,6 +203,9 @@ func New(st *store.Store, r *probe.Runner, e *alert.Engine, cfg Config) *Server 
 		dataDir:        cfg.DataDir,
 		saveInterval:   cfg.SaveInterval,
 		autoBackup:     cfg.AutoBackup,
+		heartbeats:     cfg.Heartbeats,
+		vantages:       cfg.Vantages,
+		updateCheck:    cfg.UpdateCheck,
 		events:         newEventHub(),
 		http:           newHTTPMetrics(),
 		startedAt:      time.Now()}
@@ -361,6 +380,11 @@ func (s *Server) routes(static http.Handler) []route {
 		// v1 分页接口：老路由原样保留（"取最近 N 条"，兼容旧前端与外部脚本），
 		// v1 提供 offset 分页 + 统一信封。两者数据源与排序一致。
 		{"/api/v1/alerts", authReadonly, http.HandlerFunc(s.handleV1Alerts)},
+		{"/api/v1/nodes", authReadonly, http.HandlerFunc(s.handleV1Nodes)},
+		{"/api/v1/services", authReadonly, http.HandlerFunc(s.handleV1Services)},
+		{"/api/v1/rules", authReadonly, http.HandlerFunc(s.handleV1Rules)},
+		// OpenAPI 描述（公开，无敏感信息）：与路由表里的 /api/v1/ 路由双向校验防漂移。
+		{"/api/v1/openapi.json", authPublic, http.HandlerFunc(s.handleV1OpenAPI)},
 		// 告警历史归档（滚动 JSONL 文件，内存 500 条上限之外的可查历史）
 		{"/api/v1/alerts/archive", authReadonly, http.HandlerFunc(s.handleV1AlertsArchive)},
 		{"/api/v1/admin/audit", authAdmin, http.HandlerFunc(s.handleV1Audit)},
@@ -430,8 +454,22 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/maintenance/", authAdmin, http.HandlerFunc(s.handleAdminMaintenanceByID)},
 		{"/api/admin/incidents", authAdmin, http.HandlerFunc(s.handleAdminIncidents)},
 		{"/api/admin/incidents/", authAdmin, http.HandlerFunc(s.handleAdminIncidentByID)},
+		// 心跳 / 被动监测项（管理端）与公开 ping 端点（authPublic，见下方）。
+		{"/api/admin/heartbeats", authAdmin, http.HandlerFunc(s.handleAdminHeartbeats)},
+		{"/api/admin/heartbeats/", authAdmin, http.HandlerFunc(s.handleAdminHeartbeatByID)},
+		// 多视角探测：管理端 CRUD；worker 端接口用 X-Vantage-Token（路由表记为
+		// authPublic，handler 内部做独立令牌鉴权，不接受管理会话/管理令牌）。
+		{"/api/admin/vantages", authAdmin, http.HandlerFunc(s.handleAdminVantages)},
+		{"/api/admin/vantages/", authAdmin, http.HandlerFunc(s.handleAdminVantageByID)},
+		// 控制端版本更新提示（仅提示，不自动替换；需 -update-check 开启外部查询）。
+		{"/api/admin/update-check", authAdmin, http.HandlerFunc(s.handleAdminUpdateCheck)},
+		{"/api/vantage/targets", authPublic, http.HandlerFunc(s.handleVantageTargets)},
+		{"/api/vantage/report", authPublic, http.HandlerFunc(s.handleVantageReport)},
 		{"/api/admin/notify/jobs", authAdmin, http.HandlerFunc(s.handleAdminNotifyJobs)},
 		{"/api/admin/notify/jobs/", authAdmin, http.HandlerFunc(s.handleAdminNotifyJobByID)},
+		// 公开心跳上报：URL 里的 token 即凭据（48 位十六进制随机数）。
+		// 不走 publicGate：它不属于公开状态页，也不依赖状态页开关。
+		{"/api/ping/", authPublic, http.HandlerFunc(s.handlePing)},
 		{"/api/export/", authAdmin, http.HandlerFunc(s.handleExport)},
 		{"/metrics", authMetrics, http.HandlerFunc(s.handleMetrics)},
 
@@ -1507,8 +1545,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			default:
 				continue
 			}
-			// 控制面自检事件不进入公开活动流。
-			if ev.NodeID == model.SelfNodeID {
+			// 控制面自检 / 心跳项的事件不进入公开活动流。
+			if model.IsVirtualNode(ev.NodeID) {
 				continue
 			}
 			feed = append(feed, map[string]any{
@@ -2427,6 +2465,8 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 				Hint: "按节点设置的月度配额计算；常用阈值 90–100"},
 			{Value: "service_down", Label: "服务探测失败", Unit: "", Op: "gt", NoVal: true,
 				Hint: "HTTP/TCP/DNS 探测失败即触发；阈值固定为 1"},
+			{Value: "heartbeat_missed", Label: "心跳超时未上报", Unit: "秒", Op: "gt", NoVal: true,
+				Hint: "按每条心跳项自己的「间隔 + 宽限」判定；不作用于节点或服务，无心跳项时不触发"},
 			{Value: "latency", Label: "服务延迟", Unit: "ms", Op: "gt", Min: 1, Max: 600000, Step: 10,
 				Hint: "作用于服务探测；常用阈值 1000–3000"},
 			{Value: "loss", Label: "服务丢包率", Unit: "%", Op: "gt", Min: 1, Max: 100, Step: 1,
@@ -2435,6 +2475,11 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 				Hint: "最近 1 小时相邻成功探测的延迟差均值"},
 			{Value: "cert_days", Label: "证书剩余天数", Unit: "天", Op: "lt", Min: 1, Max: 3650, Step: 1,
 				Hint: "仅作用于 HTTPS 服务；常用阈值 7–30"},
+			// 容量趋势预测（pred_*）：样本不足/趋势不增长时不触发，仅作提前提示。
+			{Value: "pred_disk_days", Label: "预测磁盘写满天数", Unit: "天", Op: "lt", Min: 1, Max: 3650, Step: 1,
+				Hint: "按最近 7 天磁盘用量线性外推；样本不足或趋势持平/下降时不触发，常用阈值 3–7"},
+			{Value: "pred_traffic_days", Label: "预测流量配额耗尽天数", Unit: "天", Op: "lt", Min: 1, Max: 3650, Step: 1,
+				Hint: "按当前计费周期消耗速度外推；仅对设置月度配额的节点生效，常用阈值 1–3"},
 			// 控制面自检指标（self_*）：不作用于节点或服务，由控制端自身状态评估。
 			{Value: "self_disk_free", Label: "控制面数据盘剩余", Unit: "%", Op: "lt", Min: 1, Max: 100, Step: 1,
 				Hint: "控制端数据目录所在磁盘的剩余空间百分比；常用阈值 10–15"},
@@ -2511,7 +2556,7 @@ func (s *Server) handleAdminRules(w http.ResponseWriter, r *http.Request) {
 
 		// offline / service_down 规则不需要阈值；其余指标必须提供且在合理区间
 		threshold := 0.0
-		if req.Metric != "offline" && req.Metric != "service_down" {
+		if req.Metric != "offline" && req.Metric != "service_down" && req.Metric != "heartbeat_missed" {
 			if req.Threshold == nil {
 				fail(w, 400, "该指标必须提供 threshold")
 				return
@@ -2557,8 +2602,8 @@ func (s *Server) handleAdminRules(w http.ResponseWriter, r *http.Request) {
 		if req.Enabled != nil {
 			rule.Enabled = *req.Enabled
 		}
-		if isControlMetric(rule.Metric) {
-			// 控制面自检规则不作用于任何节点/服务：定向字段一律忽略。
+		if isControlMetric(rule.Metric) || isScopelessMetric(rule.Metric) {
+			// 控制面自检 / 心跳规则不作用于任何节点/服务：定向字段一律忽略。
 			rule.NodeIDs, rule.Groups, rule.ServiceIDs = nil, nil, nil
 		}
 		if rule.ID == "" {
@@ -2652,7 +2697,7 @@ func (s *Server) handleAdminRuleByID(w http.ResponseWriter, r *http.Request) {
 			// offline 规则的阈值是「失联多少秒」，与 cpu/mem 的量纲无关。
 			// 原来这里借道 thresholdRange 拿到 (0,0)，导致前端整体回传规则时
 			// 被 400 拒绝；改为按秒数区间单独校验，并归一化为 0。
-			if updated.Metric == "offline" || updated.Metric == "service_down" {
+			if updated.Metric == "offline" || updated.Metric == "service_down" || updated.Metric == "heartbeat_missed" {
 				if *req.Threshold != 0 && *req.Threshold != 1 {
 					fail(w, 400, "该指标的阈值固定为 1，无需填写")
 					return
@@ -2694,7 +2739,7 @@ func (s *Server) handleAdminRuleByID(w http.ResponseWriter, r *http.Request) {
 			}
 			updated.Channels = chans
 		}
-		if updated.Metric == "offline" || updated.Metric == "service_down" {
+		if updated.Metric == "offline" || updated.Metric == "service_down" || updated.Metric == "heartbeat_missed" {
 			updated.Threshold = 0
 			updated.Op = "gt"
 		} else {
@@ -2708,7 +2753,7 @@ func (s *Server) handleAdminRuleByID(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		if isControlMetric(updated.Metric) {
+		if isControlMetric(updated.Metric) || isScopelessMetric(updated.Metric) {
 			updated.NodeIDs, updated.Groups, updated.ServiceIDs = nil, nil, nil
 		}
 		metricChanged := updated.Metric != existing.Metric
@@ -2839,11 +2884,15 @@ func normalizeScope(values []string) []string {
 // isControlMetric 判断是否控制面自检指标（不作用于节点/服务）。
 func isControlMetric(m string) bool { return strings.HasPrefix(m, "self_") }
 
+// isScopelessMetric 判断是否不按节点/服务作用域评估的指标（心跳）。
+func isScopelessMetric(m string) bool { return m == "heartbeat_missed" }
+
 func validMetric(m string) bool {
 	switch m {
 	case "offline", "cpu", "mem", "disk", "swap", "load", "load5", "load15",
 		"tcp_conn", "procs", "traffic_quota", "temp",
-		"service_down", "latency", "loss", "jitter", "cert_days",
+		"service_down", "latency", "loss", "jitter", "cert_days", "heartbeat_missed",
+		"pred_disk_days", "pred_traffic_days",
 		"self_disk_free", "self_save_age", "self_backup_failed", "self_notify_failed":
 		return true
 	}
@@ -2886,6 +2935,8 @@ func thresholdRange(metric string) (float64, float64) {
 		return 0, 1
 	case "self_notify_failed":
 		return 0, 100000
+	case "pred_disk_days", "pred_traffic_days":
+		return 1, 3650
 	case "offline", "service_down":
 		return 0, 0
 	}
@@ -2900,7 +2951,7 @@ func normalizeOp(op, metric string) string {
 	if op == "lt" || op == "gt" {
 		return op
 	}
-	if metric == "cert_days" || metric == "self_disk_free" {
+	if metric == "cert_days" || metric == "self_disk_free" || metric == "pred_disk_days" || metric == "pred_traffic_days" {
 		return "lt"
 	}
 	return "gt"

@@ -762,6 +762,13 @@ async function boot() {
     }
     state.streamAlive = false;
   };
+  // 页面卸载/进入往返缓存前主动关闭 SSE：Chromium 同源 HTTP/1.1 连接上限为 6，
+  // 实测连续整页刷新 5 次后旧 EventSource 连接仍占着连接池，新页面的
+  // /api/admin/settings 等请求被排队约 10 秒（面板停在加载骨架）。
+  // pagehide 在 beforeunload/unload 之前且对 bfcache 友好；close() 是幂等的。
+  window.addEventListener('pagehide', function () {
+    if (window.__closeStream) window.__closeStream();
+  });
   // 暴露给运维/调试：不开 DevTools 也能从控制台手动触发一次刷新。
   window.__tickLive = tickLive;
   // 启动时就尝试建连。不能只依赖 render()：render 是异步的，

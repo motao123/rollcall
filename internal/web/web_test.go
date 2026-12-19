@@ -564,6 +564,18 @@ func TestRouteAuthMatrix(t *testing.T) {
 			}
 			continue
 		}
+		// 多视角探测 worker 端点：路由表登记为公开（不走管理会话/管理令牌），
+		// 但 handler 内部用独立令牌 X-Vantage-Token 校验 —— 匿名请求必须 401。
+		if rt.pattern == "/api/vantage/targets" || rt.pattern == "/api/vantage/report" {
+			method := http.MethodGet
+			if rt.pattern == "/api/vantage/report" {
+				method = http.MethodPost
+			}
+			if code := do(method, path, false, false, nil); code != http.StatusUnauthorized {
+				t.Errorf("%s 无 worker 令牌应 401，实际 %d", rt.pattern, code)
+			}
+			continue
+		}
 		if strings.HasSuffix(path, "/") && path != "/" {
 			path += "probe"
 		}

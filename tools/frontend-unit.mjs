@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+// 前端纯逻辑单测 + 文档一致性护栏（零依赖，node tools/frontend-unit.mjs）。
+//
+// 为什么需要：
+//   - status-ui.js（公开页自研运行时）与 ep-shim.js 是纯 JS，没有构建链，
+//     行为一直只靠真实浏览器 ui-check 间接覆盖；本脚本用 node:vm 直接加载
+//     两个文件，锁住响应式、vnode、组件属性转发与按钮 link 语义等纯逻辑。
+//   - 文档里的数字（断言条数、版本号、Go 版本）曾多次与代码脱节
+//     （architecture 写 31 条断言实际 34、README 仍写 Go >= 1.24）。
+//     这里把「文档数字 == 代码事实」做成机器校验。
+import vm from 'node:vm';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..');
+const dist = path.join(root, 'internal', 'web', 'dist');
+
+let pass = 0;
+let fail = 0;
+function ok(name, cond, detail = '') {
+  if (cond) {
+    pass++;
+    console.log('  ✓ ' + name);
+  } else {
+    fail++;
+    console.error('  ✗ ' + name + (detail ? ' — ' + detail : ''));
+  }
+}
+
+/* ---------------- 1. 加载公开页运行时与组件垫片 ---------------- */
+
+function loadRuntime() {
+  const sandbox = { console, setTimeout, clearTimeout, Promise, queueMicrotask };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  for (const name of ['status-ui.js', 'ep-shim.js']) {
+    const src = fs.readFileSync(path.join(dist, name), 'utf8');
+    vm.runInContext(src, sandbox, { filename: name });
+  }
+  return {
+    UI: vm.runInContext('window.RollcallUI', sandbox),
+    EP: vm.runInContext('window.ElementPlus', sandbox),
+    run: (code) => vm.runInContext(code, sandbox),
+  };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function testRuntime() {
+  const { UI, EP } = loadRuntime();
+  ok('status-ui 导出 RollcallUI 五个 API', !!UI && typeof UI.h === 'function' && typeof UI.reactive === 'function' &&
+    typeof UI.computed === 'function' && typeof UI.watchEffect === 'function' && typeof UI.createApp === 'function');
+  ok('ep-shim 导出 ElementPlus 组件表', !!EP && typeof EP.ElCard === 'function' && typeof EP.ElButton === 'function' &&
+    typeof EP.ElTag === 'function' && typeof EP.ElInput === 'function' && typeof EP.ElRadioGroup === 'function');
+
+  // reactive 深层追踪 + computed 按需 + watchEffect 微任务合并
+  const state = UI.reactive({ n: 1, nested: { v: 2 }, tags: ['a'], flag: false });
+  let runs = 0;
+  let seen = '';
+  const sum = UI.computed(() => state.n + state.nested.v);
+  const stop = UI.watchEffect(() => {
+    runs++;
+    seen = sum.value + ':' + state.tags.join(',');
+  });
+  ok('watchEffect 首次同步执行', runs === 1 && seen === '3:a', `runs=${runs} seen=${seen}`);
+
+  state.n = 10;
+  state.nested.v = 20;
+  state.tags.push('b');
+  await tick();
+  await tick();
+  ok('多个同步变更合并为一次微任务重跑', runs === 2, `runs=${runs}`);
+  ok('computed 依赖更新后读到新值', seen === '30:a,b', `seen=${seen}`);
+
+  delete state.nested.v;
+  await tick();
+  await tick();
+  // 删除嵌套属性后 computed 读到 undefined（10 + undefined = NaN），但依赖确实被触发重跑
+  ok('deleteProperty 触发依赖更新', runs === 3 && seen === 'NaN:a,b', `runs=${runs} seen=${seen}`);
+
+  stop();
+  state.n = 99;
+  await tick();
+  await tick();
+  ok('stop() 之后不再重跑', runs === 3, `runs=${runs}`);
+
+  // h()：原生元素 vnode 规整
+  const v = UI.h('div', { class: 'box', 'data-x': '1' }, ['a', 2, null, false, UI.h('span', {}, 'inner')]);
+  ok('h() 生成元素 vnode 并规整子节点', v.__vnode === 1 && v.kind === 'elem' && v.tag === 'div' &&
+    v.children.map((c) => c.kind).join(',') === 'text,text,comment,comment,elem' &&
+    v.children[0].text === 'a' && v.children[1].text === '2' && v.children[4].tag === 'span');
+
+  // h()：innerHTML 模式忽略 children
+  const hh = UI.h('div', { innerHTML: '<b>x</b>' }, 'ignored');
+  ok('h() 带 innerHTML 时 children 为空', hh.props.innerHTML === '<b>x</b>' && hh.children.length === 0);
+
+  // h()：组件为纯函数并接收 slots
+  let captured = null;
+  const comp = (props, ctx) => {
+    captured = { props, keys: Object.keys(ctx.slots), hasAttrs: ctx.attrs === props };
+    return UI.h('em', {}, ctx.slots.default());
+  };
+  const cv = UI.h(comp, { a: 1 }, { default: () => ['hi', UI.h('i', {}, '!')], header: () => 'H' });
+  ok('h() 组件纯函数：slots 包装为非函数时不误当 slots', !!captured && !captured.keys.includes('__vnode'));
+  // 刚才 children 不是纯 slots 对象（数组），应只有 default；再测对象 slots：
+  const cv2 = UI.h(comp, {}, { default: () => ['x'], header: () => 'H' });
+  ok('h() 对象形式的具名 slots 被识别', captured.keys.sort().join(',') === 'default,header' && cv2.tag === 'em');
+  ok('h() 组件返回 null 时得到注释占位', UI.h(() => null, {}).kind === 'comment');
+
+  // ep-shim：ElTag 样式类与默认插槽
+  const tag = UI.h(EP.ElTag, { type: 'success', round: true }, { default: () => '正常' });
+  ok('ElTag 生成 ep-tag--success 圆角标签', tag.tag === 'span' && /ep-tag ep-tag--success ep-tag--round/.test(tag.props.class) &&
+    tag.children[0].text === '正常');
+
+  // ep-shim：ElButton link 形态必须是 href="#" + preventDefault（禁止 javascript:）
+  let clicked = 0;
+  let prevented = 0;
+  const btnV = UI.h(EP.ElButton, { link: true, onClick: () => { clicked++; } }, { default: () => '查看' });
+  ok('ElButton link 用 href="#" 而非 javascript:', btnV.tag === 'a' && btnV.props.href === '#' &&
+    btnV.props.type === null && !/javascript:/i.test(JSON.stringify(btnV.props)));
+  btnV.props.onClick({ preventDefault() { prevented++; } });
+  ok('ElButton link 点击时调用回调并阻止默认跳转', clicked === 1 && prevented === 1,
+    `clicked=${clicked} prevented=${prevented}`);
+
+  // ep-shim：ElCard 必须转发交互与无障碍属性（节点卡片依赖）
+  const card = UI.h(EP.ElCard, {
+    role: 'button', tabindex: 0, 'aria-label': '节点 香港', onClick: () => {}, onKeydown: () => {}, class: 'node-card',
+  }, { default: () => 'body', header: () => 'head' });
+  ok('ElCard 透传 role/tabindex/aria-label/onClick/onKeydown 与 header', card.tag === 'div' &&
+    /ep-card node-card/.test(card.props.class) && card.props.role === 'button' && card.props.tabindex === 0 &&
+    card.props['aria-label'] === '节点 香港' && typeof card.props.onClick === 'function' &&
+    typeof card.props.onKeydown === 'function' && card.children.length === 2 &&
+    card.children[0].props.class === 'ep-card__header');
+
+  // ep-shim：ElAlert role=alert
+  const alert = UI.h(EP.ElAlert, { type: 'warning', title: '注意' }, {});
+  ok('ElAlert 带 role=alert 与类型类名', alert.props.role === 'alert' && /ep-alert--warning/.test(alert.props.class));
+}
+
+/* ---------------- 2. 文档数字与代码事实保持一致 ---------------- */
+
+function testDocsGuard() {
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+  // 断言条数：ui-check.mjs 中 sess.ok( 调用数 == 两处文档记载
+  const uiCheck = read('tools/ui-check.mjs');
+  const okCount = (uiCheck.match(/\bsess\.ok\(/g) || []).length;
+  const arch = read('docs/architecture.md');
+  const archM = arch.match(/共\s*(\d+)\s*条断言/);
+  ok('architecture.md 断言条数与 ui-check.mjs 一致', !!archM && Number(archM[1]) === okCount,
+    `文档=${archM ? archM[1] : '未记载'} 实际=${okCount}`);
+  const checklist = read('docs/release-checklist.md');
+  const clM = checklist.match(/共\s*(\d+)\s*条断言/);
+  ok('release-checklist.md 断言条数与 ui-check.mjs 一致', !!clM && Number(clM[1]) === okCount,
+    `文档=${clM ? clM[1] : '未记载'} 实际=${okCount}`);
+
+  // 版本号：README 顶部 == CHANGELOG 最新条目标题
+  const readme = read('README.md');
+  const rm = readme.match(/当前版本\s*\*\*(v[\d.]+)\*\*/);
+  const changelog = read('CHANGELOG.md');
+  const cm = changelog.match(/^###\s+(v[\d.]+)/m);
+  ok('README 版本号与 CHANGELOG 最新条目一致', !!rm && !!cm && rm[1] === cm[1],
+    `README=${rm ? rm[1] : '未找到'} CHANGELOG=${cm ? cm[1] : '未找到'}`);
+
+  // Go 版本：README 快速开始注释 == go.mod
+  const goMod = read('go.mod');
+  const gm = goMod.match(/^go\s+([\d.]+)/m);
+  const rv = readme.match(/go version\s+#\s*确认\s*>=\s*([\d.]+)/);
+  ok('README 的 Go 版本要求与 go.mod 一致', !!gm && !!rv && gm[1] === rv[1],
+    `go.mod=${gm ? gm[1] : '?'} README=${rv ? rv[1] : '?'}`);
+  const stale = readme.match(/Go\s*>=?\s*1\.24|go 1\.24\+/);
+  ok('README 不再残留过时的 Go 1.24 要求', !stale, stale ? stale[0] : '');
+
+  // index.html 引用的管理台脚本都真实存在，且目录内 app-*.js 全部被引用
+  const html = read('internal/web/dist/index.html');
+  const scripts = [...html.matchAll(/<script src="\/(app[^"]+)"><\/script>/g)].map((m) => m[1]);
+  const missing = scripts.filter((s) => !fs.existsSync(path.join(dist, s)));
+  const onDisk = fs.readdirSync(dist).filter((f) => /^app.*\.js$/.test(f)).sort();
+  const notLoaded = onDisk.filter((f) => !scripts.includes(f));
+  ok('index.html 的管理台脚本全部存在且无遗漏', scripts.length >= 13 && missing.length === 0 && notLoaded.length === 0,
+    `missing=${missing.join(',')} notLoaded=${notLoaded.join(',')}`);
+}
+
+/* ---------------- 主流程 ---------------- */
+
+console.log('前端纯逻辑单测：');
+await testRuntime();
+console.log('文档一致性护栏：');
+testDocsGuard();
+console.log(`\n结果：${pass} 通过，${fail} 失败`);
+if (fail > 0) process.exit(1);

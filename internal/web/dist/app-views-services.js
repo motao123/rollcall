@@ -82,11 +82,13 @@ function serviceCompareGroupHTML(g) {
 }
 
 async function viewServices() {
-  const [svcs, nodes, svcCompare] = await Promise.all([
+  const [svcs, nodes, svcCompare, vantages] = await Promise.all([
     api('/api/services'),
     api('/api/nodes').catch(() => []),
     api('/api/services/compare').catch(() => null),
+    adminApi('/api/admin/vantages').catch(() => null),
   ]);
+  const vSummary = (vantages && vantages.summary) || {};
   state.data.nodes = nodes;
   const list = svcs.filter((s) => matchesSearch([s.name, s.target, s.type, s.enabled === false ? '已停用' : '']));
   $('#view').innerHTML = `
@@ -97,7 +99,8 @@ async function viewServices() {
       </div>
       <div class="table-wrap"><table class="services-table" data-page-size="10">
         <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th>
-          <th class="num" title="最近一次探测的往返延迟">延迟</th><th class="num" title="ICMP 探测的丢包率与延迟抖动">丢包 / 抖动</th><th class="num" title="HTTPS 目标的证书剩余天数">证书</th><th class="num" title="最近 24 小时探测成功率">24 小时可用率</th><th>最近 2 小时</th><th class="num">操作</th></tr></thead>
+          <th class="num" title="最近一次探测的往返延迟">延迟</th><th class="num" title="ICMP 探测的丢包率与延迟抖动">丢包 / 抖动</th><th class="num" title="HTTPS 目标的证书剩余天数">证书</th><th class="num" title="最近 24 小时探测成功率">24 小时可用率</th><th>最近 2 小时</th>
+          <th title="由独立部署的多视角探测 worker 从其他网络位置上报的结果（与左侧「状态」列的服务端视角不同）">外部视角</th><th class="num">操作</th></tr></thead>
         <tbody>${list.map((s) => {
           const spark = (s.spark || []).slice(-120).map((p) => p[1]);
           const up = s.uptime || 0;
@@ -110,6 +113,10 @@ async function viewServices() {
               : '—';
           const loss = Number(s.lossPct || 0);
           const jitter = Number(s.jitterMs || 0);
+          const vs = vSummary[s.id];
+          const vCell = vs && vs.total > 0
+            ? `<span class="badge ${vs.down === 0 ? 'ok' : vs.ok > 0 ? 'warn' : 'crit'}" title="${esc((vs.results || []).map((r) => (r.workerName || r.workerId) + '：' + (r.ok ? '可达 ' + (r.latencyMs || 0) + 'ms' : '失败')).join('；'))}">${vs.ok}/${vs.total}${vs.down === 0 ? ' 可达' : ' 异常'}</span>`
+            : '<span class="state-text" title="尚无外部 worker 上报该服务结果">—</span>';
           return `<tr>
             <td><span class="dot ${!enabled ? 'off' : s.ok ? 'ok' : 'crit'}"></span>${enabled ? '' : ' <span class="badge mute">已停用</span>'}</td>
             <td class="strong">${esc(s.name)}</td>
@@ -120,6 +127,7 @@ async function viewServices() {
             <td class="num">${certCell}</td>
             <td class="num"><span class="badge ${up >= 99 ? 'ok' : up >= 95 ? 'warn' : 'crit'}">${up.toFixed(1)}%</span></td>
             <td class="spark-cell"><div class="spark-box">${sparkline(spark, s.ok ? 'var(--ok)' : 'var(--crit)', 22)}</div></td>
+            <td>${vCell}</td>
             <td class="num"><div class="row-actions">
               <button class="btn tiny" data-svc-test="${esc(s.id)}">检测</button>
               <button class="btn tiny" data-svc-edit="${esc(s.id)}">编辑</button>
@@ -127,7 +135,7 @@ async function viewServices() {
               <button class="btn tiny danger" data-svc-del="${esc(s.id)}">删除</button>
             </div></td>
           </tr>`;
-        }).join('') || `<tr><td colspan="10"><div class="empty">尚未配置服务探测目标</div></td></tr>`}</tbody>
+        }).join('') || `<tr><td colspan="11"><div class="empty">尚未配置服务探测目标</div></td></tr>`}</tbody>
       </table></div>
     </section>
     ${serviceCompareSection(svcCompare)}`;

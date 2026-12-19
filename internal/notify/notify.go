@@ -713,6 +713,16 @@ func dispatch(ch ChannelConfig, subject, body string, m Message) error {
 		return sendEmail(ch.Options, subject, body)
 	case "webhook":
 		return sendWebhook(ch.Options, subject, body, m)
+	case "slack":
+		return sendSlack(ch.Options, subject, body)
+	case "discord":
+		return sendDiscord(ch.Options, subject, body)
+	case "ntfy":
+		return sendNtfy(ch.Options, subject, body)
+	case "pushover":
+		return sendPushover(ch.Options, subject, body)
+	case "wecomapp":
+		return sendWecomApp(ch.Options, subject, body)
 	}
 	if p, ok := pluginOf(ch.Type); ok {
 		return runPlugin(p, ch, subject, body, m)

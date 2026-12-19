@@ -67,6 +67,10 @@ jobs:
       - name: contrast (WCAG 2.1)
         run: node tools/check-contrast.mjs
 
+      # 前端纯逻辑（status-ui 运行时 / ep-shim 组件）+ 文档数字与代码事实一致性。
+      - name: frontend unit + docs guard
+        run: node tools/frontend-unit.mjs
+
       # 前端没有构建步骤（go:embed 原样嵌入），语法错误只能靠这里拦。
       # 管理台 app.js 七千行、公开页 status.js 与 /monitor 均手写，一次括号
       # 写错就会让整个页面停在骨架屏，而 Go 侧测试全程无感。
@@ -177,14 +181,14 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS
-          # 16 = server/agent/mcp/rollsign × amd64/arm64/arm/386。
+          # 20 = server/agent/mcp/vantage/rollsign × amd64/arm64/arm/386。
           # rollsign 是签发 Agent 更新清单的工具，少一条校验和就等于
           # 发布包里留了一个没人核对的二进制（Makefile 曾用 rollcall-*
           # 通配，正好把它漏掉）。
           # ★ 这里的计数必须与 Makefile linux 目标的产物清单同步改，
           #   v1.21.0 加 rollcall-mcp 时漏改导致 tag CI 红而 main 绿
           #   （该 job 只在 tag 上跑）。
-          test "$(wc -l < SHA256SUMS)" -eq 16
+          test "$(wc -l < SHA256SUMS)" -eq 20
 
       - name: publish release
         env:

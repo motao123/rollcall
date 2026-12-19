@@ -9,7 +9,8 @@
 //
 // 通道清单：企业微信 / 钉钉 / 飞书 / Telegram / Bark / Server酱 /
 //
-//	PushPlus / Gotify / 邮件(SMTP) / 通用 Webhook
+//	PushPlus / Gotify / 邮件(SMTP) / Slack / Discord / ntfy / Pushover /
+//	企业微信应用消息 / 通用 Webhook
 package notify
 
 // Field 描述一个配置字段，前端据此动态渲染表单。
@@ -124,6 +125,64 @@ var channelDefs = []ChannelDef{
 			{Key: "from", Label: "发件人", Type: "text", Hint: "留空则用用户名"},
 			{Key: "to", Label: "收件人", Type: "text", Required: true,
 				Placeholder: "a@x.com,b@y.com", Hint: "多个用英文逗号分隔"},
+		},
+	},
+	{
+		Type: "slack", Label: "Slack",
+		Desc: "频道 → 集成 → Incoming Webhooks 创建并复制 Webhook URL",
+		Fields: []Field{
+			{Key: "webhookUrl", Label: "Webhook URL", Type: "password", Required: true, Secret: true,
+				Placeholder: "https://hooks.slack.com/services/T…/B…/…"},
+		},
+	},
+	{
+		Type: "discord", Label: "Discord",
+		Desc: "频道设置 → 整合 → Webhook → 新 Webhook → 复制 Webhook URL",
+		Fields: []Field{
+			{Key: "webhookUrl", Label: "Webhook URL", Type: "password", Required: true, Secret: true,
+				Placeholder: "https://discord.com/api/webhooks/…"},
+		},
+	},
+	{
+		Type: "ntfy", Label: "ntfy（自建 / ntfy.sh）",
+		Desc: "发到 ntfy 的指定 topic；受保护 topic 需要填写 access token",
+		Fields: []Field{
+			{Key: "serverUrl", Label: "服务地址", Type: "url", Default: "https://ntfy.sh",
+				Placeholder: "https://ntfy.sh", Hint: "留空使用官方服务；可填自建 ntfy 地址"},
+			{Key: "topic", Label: "Topic", Type: "text", Required: true,
+				Placeholder: "rollcall-alerts", Hint: "只允许字母、数字、-、_、.；不要带斜杠"},
+			{Key: "token", Label: "访问令牌（可选）", Type: "password", Secret: true,
+				Hint: "受保护 topic 的 tk_… 令牌；以 Authorization: Bearer 发送"},
+			{Key: "priority", Label: "优先级（可选）", Type: "number", Default: "3",
+				Hint: "1–5，越大越紧急；默认 3"},
+		},
+	},
+	{
+		Type: "pushover", Label: "Pushover",
+		Desc: "pushover.net 注册应用获得 API Token；账号首页可见 User Key",
+		Fields: []Field{
+			{Key: "token", Label: "API Token", Type: "password", Required: true, Secret: true},
+			{Key: "user", Label: "User Key", Type: "password", Required: true, Secret: true,
+				Hint: "个人 Key 或群组 Key"},
+			{Key: "priority", Label: "优先级（可选）", Type: "number", Default: "0",
+				Hint: "-2 到 1；1 为高优先级（绕过静音）"},
+			{Key: "apiUrl", Label: "API 地址（可选）", Type: "url",
+				Default: "https://api.pushover.net/1/messages.json", Hint: "仅自建反向代理时修改"},
+		},
+	},
+	{
+		Type: "wecomapp", Label: "企业微信应用消息",
+		Desc: "企业微信管理后台 → 应用管理 → 自建应用，获取企业 ID、Secret 与 AgentId",
+		Fields: []Field{
+			{Key: "corpid", Label: "企业 ID（corpid）", Type: "text", Required: true,
+				Placeholder: "ww1234567890abcdef"},
+			{Key: "corpsecret", Label: "应用 Secret", Type: "password", Required: true, Secret: true},
+			{Key: "agentid", Label: "AgentId", Type: "number", Required: true,
+				Placeholder: "1000002", Hint: "自建应用的整数 AgentId"},
+			{Key: "touser", Label: "接收人（可选）", Type: "text", Default: "@all",
+				Placeholder: "@all", Hint: "成员账号用逗号分隔；留空发送给全部成员"},
+			{Key: "apiBase", Label: "API 地址（可选）", Type: "url", Default: "https://qyapi.weixin.qq.com",
+				Hint: "默认官方地址；仅私有代理时修改"},
 		},
 	},
 	{
