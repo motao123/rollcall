@@ -156,11 +156,7 @@ func TestServiceCompareAPI(t *testing.T) {
 }
 
 func TestServiceCompareFrontendWiring(t *testing.T) {
-	b, err := assets.ReadFile("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	js := string(b)
+	js := appBundle(t)
 	for _, want := range []string{
 		"/api/services/compare",
 		"同目标并排",
@@ -168,7 +164,7 @@ func TestServiceCompareFrontendWiring(t *testing.T) {
 		"svc-group-row",
 	} {
 		if !strings.Contains(js, want) {
-			t.Fatalf("app.js 缺少同目标对比接线: %q", want)
+			t.Fatalf("管理台前端缺少同目标对比接线: %q", want)
 		}
 	}
 }

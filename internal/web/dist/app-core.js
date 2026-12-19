@@ -1,0 +1,526 @@
+/* ============================================================
+   Rollcall 前端（零依赖，纯原生 JS）
+   - 无框架、无图表库：曲线用内联 SVG 自绘
+   - 无外部请求：全部同源 /api
+   ============================================================ */
+'use strict';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+const state = {
+  route: 'overview',
+  param: null,
+  range: '1h',
+  ovRange: '24h',
+  ovTopMetric: 'cpu',
+  search: '',
+  // 概览「正在告警」节点分页。历史上与告警记录列表共用同一个计数器，
+  // 导致在一处翻页会影响另一处（进告警页时莫名从第 3 页开始）。
+  alertPage: 1,
+  // 告警记录（历史）分页：服务端分页，与上面的节点分页完全独立。
+  alertRecPage: 1,
+  // 创建升级清单后置 true：设置页渲染时滚动到 Agent 升级批次并高亮。
+  scrollToAgentUpgrades: false,
+  auditPage: 1,
+  auditFilters: { range: '7d', action: '', q: '' },
+  nodeFilter: { provider: '', group: '', state: '' },
+  data: {},
+  panelLink: '',
+  timezone: '',
+  timezoneOffsetMin: null,
+  authRequired: false,
+  authenticated: false,
+  user: null,
+  rendering: false,
+  renderPending: false,
+  livePending: false,
+  liveNodeSig: null,
+  detailSig: '',
+  detailCache: null,
+  timers: [],
+};
+
+const VALID_RANGES = ['1h', '6h', '24h', '7d', '30d', '365d'];
+// 概览「正在告警」分页：机群规模大时异常节点可能远超一屏。
+const ALERT_PAGE_SIZE = 10;
+
+/* ---------------- 工具 ---------------- */
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) { /* 回退到 execCommand */ }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+function pct(used, total) {
+  if (!total) return 0;
+  return (used / total) * 100;
+}
+
+function bytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB', 'PB'];
+  let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(n >= 100 ? 0 : n >= 10 ? 1 : 2) + ' ' + u[i];
+}
+
+function fixed(v, n = 0) {
+  return (Number(v) || 0).toFixed(n);
+}
+
+/** 坐标轴用的紧凑速率格式：293K / 1.2M / 45B */
+function rate(v) {
+  v = Number(v) || 0;
+  if (v >= 1048576) return (v / 1048576).toFixed(1) + 'M';
+  if (v >= 1024) return Math.round(v / 1024) + 'K';
+  return Math.round(v) + 'B';
+}
+
+// 流量口径文案。服务商计费方式不同：收发合计 / 只算下行 / 只算上行 / 取较大者。
+// 服务端返回的 mode 已归一化，这里只需映射成中文。
+const TRAFFIC_MODES = [
+  { v: 'sum', t: '收发合计（默认）' },
+  { v: 'rx', t: '只计下行' },
+  { v: 'tx', t: '只计上行' },
+  { v: 'max', t: '取收发较大者' },
+];
+function trafficModeLabel(mode) {
+  const m = TRAFFIC_MODES.find((x) => x.v === (mode || 'sum'));
+  return m ? m.t : '收发合计';
+}
+
+function dur(sec) {  sec = Number(sec) || 0;
+  if (sec < 60) return sec + ' 秒';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return d + ' 天' + (h > 0 ? ' ' + h + ' 小时' : '');
+  if (h > 0) return h + ' 小时' + (m > 0 ? ' ' + m + ' 分' : '');
+  return m + ' 分钟';
+}
+
+function ago(ts) {
+  if (!ts) return '从未';
+  const s = Math.floor(Date.now() / 1000) - ts;
+  if (s < 60) return s + ' 秒前';
+  if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+  if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
+  return Math.floor(s / 86400) + ' 天前';
+}
+
+// 节点状态：后端 state 与 online 同时下发；旧数据缺少 state 时退回 online。
+function nodeState(n) {
+  const s = n.state || (n.online ? 'online' : 'offline');
+  const labels = {
+    online: { text: '在线', tone: 'ok' },
+    stale: { text: '数据延迟', tone: 'warn' },
+    offline: { text: '离线', tone: 'off' },
+    no_data: { text: '待接入', tone: 'off' },
+  };
+  const base = labels[s] || labels.offline;
+  if (s === 'online' && n.alerts > 0) return { text: `${n.alerts} 告警`, tone: 'crit' };
+  return base;
+}
+
+function hasNodeData(n) {
+  return (n.state || (n.online ? 'online' : 'offline')) !== 'no_data';
+}
+
+// ISO 3166-1 alpha-2 → 地区旗帜 emoji（区域指示符拼字）。
+// country 未登记时返回空串，调用方无需再判空。
+function flagEmoji(code) {
+  if (!code || !/^[A-Za-z]{2}$/.test(code)) return '';
+  const cc = code.toUpperCase();
+  return String.fromCodePoint(...[...cc].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
+// OS 家族短标签：卡片/表格里代替完整发行版字符串（悬停可见全名）。
+// 顺序即优先级：先匹配具体发行版，兜底取首词。
+function osBadge(os) {
+  const s = (os || '').toLowerCase();
+  if (!s) return '';
+  const table = [
+    ['windows', 'Windows'], ['darwin|mac os|macos', 'macOS'],
+    ['debian', 'Debian'], ['ubuntu', 'Ubuntu'], ['centos', 'CentOS'],
+    ['rocky', 'Rocky'], ['almalinux|alma ', 'Alma'], ['fedora', 'Fedora'],
+    ['alpine', 'Alpine'], ['arch', 'Arch'], ['opensuse|suse', 'openSUSE'],
+    ['oracle', 'Oracle'], ['deepin', 'Deepin'], ['openwrt', 'OpenWrt'],
+    ['freebsd', 'FreeBSD'], ['nixos', 'NixOS'],
+  ];
+  for (const [re, label] of table) {
+    if (new RegExp(re).test(s)) return label;
+  }
+  return esc((os || '').split(/[ /]/)[0].slice(0, 10));
+}
+
+function clock(ts) {
+  const d = new Date(ts * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// 顶栏同步时间：每次成功拉取（含静默轮询）都刷新，
+// 让"页面是否还在自动更新"可见，而不是只能靠观察数字变化。
+function markSynced() {
+  const now = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const hms = `${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;
+  const text = $('#liveText');
+  const badge = $('#liveBadge');
+  const time = $('#liveTime');
+  if (text) text.textContent = '实时';
+  if (badge) {
+    badge.classList.remove('live-off');
+    badge.title = '上次同步 ' + hms;
+  }
+  if (time) time.textContent = ' · ' + hms;
+}
+
+function markOffline() {
+  const text = $('#liveText');
+  const badge = $('#liveBadge');
+  const time = $('#liveTime');
+  if (text) text.textContent = '离线';
+  if (badge) badge.classList.add('live-off');
+  if (time) time.textContent = '';
+}
+
+// 本地日期（YYYY-MM-DD）。toISOString 是 UTC，东八区凌晨会落到前一天。
+function localDate(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function tone(v, warnAt, critAt) {
+  if (v >= critAt) return 'crit';
+  if (v >= warnAt) return 'warn';
+  return 'ok';
+}
+
+// 顶栏搜索是全局的：各列表页只需要声明参与匹配的字段。
+function matchesSearch(parts) {
+  if (!state.search) return true;
+  return parts.some((v) => String(v ?? '').toLowerCase().includes(state.search));
+}
+
+function sectionActions(meta, buttons = '') {
+  return `<div class="section-actions">
+    ${meta ? `<span class="section-meta">${meta}</span>` : ''}
+    ${buttons}
+  </div>`;
+}
+
+/* ---------------- 请求 ---------------- */
+
+async function api(path) {
+  // 没有超时的 fetch 会永久挂起：轮询回调 await 住之后再也不返回，
+  // 表现为"页面卡在旧数据上，手动刷新才恢复"。
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  let r;
+  try {
+    r = await fetch(path, {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: ctl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (r.status === 401) {
+    authLost();
+    const e = new Error('登录状态已失效');
+    e.status = 401;
+    throw e;
+  }
+  if (!r.ok) {
+    const e = new Error(r.status + ' ' + r.statusText);
+    e.status = r.status;
+    throw e;
+  }
+  return r.json();
+}
+
+// 会话失效统一入口：停掉轮询并弹出登录页。authRequired 同时是
+// "登录页已显示" 的标记，重复触发不再重绘，避免抹掉用户正在输入的内容。
+function authLost() {
+  state.authenticated = false;
+  state.user = null;
+  updateUserMenu();
+  if (state.authRequired) return;
+  state.authRequired = true;
+  setTimeout(() => { if (state.authRequired) showLoginGate(); }, 0);
+}
+
+/* ---------------- SVG 绘图 ---------------- */
+
+function scale(vals, h, pad = 2) {
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (!isFinite(min) || !isFinite(max)) { min = 0; max = 1; }
+  if (max - min < 0.001) { max = min + 1; }
+  return (v) => h - pad - ((v - min) / (max - min)) * (h - pad * 2);
+}
+
+function pathFrom(values, w, h, pad = 2) {
+  if (!values.length) return '';
+  const y = scale(values, h, pad);
+  const step = values.length > 1 ? w / (values.length - 1) : w;
+  return values.map((v, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+}
+
+/** 迷你曲线：带渐变填充 */
+function sparkline(values, color, h = 34) {
+  if (!values || values.length < 2) {
+    return `<svg viewBox="0 0 100 ${h}" preserveAspectRatio="none"><line x1="0" y1="${h / 2}" x2="100" y2="${h / 2}" stroke="var(--line-2)" stroke-width="1" stroke-dasharray="2 3"/></svg>`;
+  }
+  const w = 100;
+  const d = pathFrom(values, w, h, 3);
+  const area = `${d} L${w},${h} L0,${h} Z`;
+  const id = 'g' + Math.random().toString(36).slice(2, 8);
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${color}" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${area}" fill="url(#${id})"/>
+    <path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+  </svg>`;
+}
+
+/* ---------------- 图表交互 ----------------
+   曲线是 innerHTML 渲染出来的，事件不能内联（CSP 禁止）。
+   图表数据存入 registry，由绑定在 #view 上的委托监听统一处理悬停。 */
+const chartRegistry = new Map();
+let chartSeq = 0;
+let activeChart = null;
+
+function chartAxisTime(ts, spanSec) {
+  const d = new Date(ts * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  if (spanSec > 180 * 86400) return `${d.getFullYear()}-${p(d.getMonth() + 1)}`;
+  if (spanSec > 2 * 86400) return `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function chartTipTime(ts) {
+  const d = new Date(ts * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function hideChartTips() {
+  $$('.chart-tip').forEach((t) => { t.hidden = true; });
+  if (activeChart) {
+    activeChart.querySelector('.chart-cross')?.setAttribute('opacity', '0');
+    activeChart = null;
+  }
+}
+
+function bindChartHover() {
+  const view = $('#view');
+  if (!view || view.dataset.chartBound) return;
+  view.dataset.chartBound = '1';
+  view.addEventListener('pointermove', (e) => {
+    const wrap = e.target.closest ? e.target.closest('.chart-wrap') : null;
+    if (!wrap) { hideChartTips(); return; }
+    const c = chartRegistry.get(wrap.dataset.chartId);
+    if (!c || !c.pts.length) return;
+    const box = wrap.getBoundingClientRect();
+    const svg = wrap.querySelector('svg');
+    if (!svg) return;
+    // viewBox 的绘图区换算到屏幕坐标后再取最近点，
+    // 避免 preserveAspectRatio=none 时直接用 offsetX 造成偏移。
+    const left = box.left + box.width * (c.padL / c.w);
+    const right = box.left + box.width * ((c.padL + c.iw) / c.w);
+    const x = Math.max(left, Math.min(right, e.clientX));
+    const ratio = (x - left) / Math.max(1, right - left);
+    const idx = Math.round(ratio * (c.pts.length - 1));
+    const pt = c.pts[idx];
+    if (activeChart && activeChart !== wrap) {
+      activeChart.querySelector('.chart-cross')?.setAttribute('opacity', '0');
+    }
+    activeChart = wrap;
+    const cross = wrap.querySelector('.chart-cross');
+    if (cross) {
+      cross.setAttribute('opacity', '1');
+      cross.querySelector('line').setAttribute('x1', pt.x);
+      cross.querySelector('line').setAttribute('x2', pt.x);
+      cross.querySelector('circle').setAttribute('cx', pt.x);
+      cross.querySelector('circle').setAttribute('cy', pt.y);
+    }
+    const tip = wrap.querySelector('.chart-tip');
+    if (tip) {
+      const time = c.times ? chartTipTime(c.times[idx]) : '';
+      const value = c.fmt(pt.v);
+      // 分位带存在时补一行 p50–p95：鼠标停在某个点上就能看到
+      // "这个时刻的桶里，尾部样本到了多少"，不用回头对照统计行。
+      let bandTxt = '';
+      if (c.band) {
+        const lo = c.band.lo[idx], hi = c.band.hi[idx];
+        if (typeof lo === 'number' && typeof hi === 'number' && hi > 0) {
+          bandTxt = `<span class="tip-val mono" style="color:var(--fg-2)">p50–p95 ${esc(c.fmt(lo))}–${esc(c.fmt(hi))}</span>`;
+        }
+      }
+      tip.innerHTML = `${time ? `<span class="tip-time">${esc(time)}</span>` : ''}<span class="tip-val mono">${esc(c.label ? c.label + ' ' : '')}${esc(value)}</span>${bandTxt}`;
+      tip.hidden = false;
+      const px = Math.max(70, Math.min(box.width - 70, e.clientX - box.left));
+      tip.style.left = px + 'px';
+    }
+  });
+  view.addEventListener('pointerleave', hideChartTips);
+}
+
+/** 大图：带网格、坐标、面积填充；可传入 times/label 启用横轴与悬停读数 */
+function areaChart(values, color, opts = {}) {
+  const w = 640, h = opts.height || 132, padL = 34, padR = 6, padT = 8, padB = 18;
+  if (!values || values.length < 2) {
+    return `<div class="empty" style="padding:34px 0">暂无数据</div>`;
+  }
+  const iw = w - padL - padR, ih = h - padT - padB;
+  // 分位带（可选）：opts.band = { lo, hi }，与 values 等长的两个数组。
+  // 用途是把「均值」与「较差的 5% 样本」之间的分布形态画出来 ——
+  // 一条贴着平均值的线看不出容量风险，p95 与 mean 的间距才是风险本身。
+  // 缺值用 null 表示（老桶没有直方图），不能补 0，否则会画出一条从 0 起算的假阴影。
+  const rawLo = opts.band && Array.isArray(opts.band.lo) && opts.band.lo.length === values.length ? opts.band.lo : null;
+  const rawHi = opts.band && Array.isArray(opts.band.hi) && opts.band.hi.length === values.length ? opts.band.hi : null;
+  const bandVals = [];
+  if (rawLo && rawHi) {
+    for (let i = 0; i < values.length; i++) {
+      const lo = rawLo[i], hi = rawHi[i];
+      if (typeof lo === 'number' && typeof hi === 'number' && hi > 0 && lo >= 0) {
+        bandVals.push(lo, hi);
+      }
+    }
+  }
+  const scaleVals = bandVals.length ? values.concat(bandVals) : values;
+  // 机群均值参考线（可选）：opts.ref 与 values 等长，null 表示该点无机群数据。
+  // 参考值计入纵轴缩放，否则虚线可能画出可视区外。
+  const ref = Array.isArray(opts.ref) && opts.ref.length === values.length ? opts.ref : null;
+  if (ref) {
+    for (const v of ref) {
+      if (typeof v === 'number' && isFinite(v)) scaleVals.push(v);
+    }
+  }
+  let min = Math.min(...scaleVals), max = Math.max(...scaleVals);
+  if (max - min < 0.001) { max = min + 1; }
+  // 留 10% 顶部余量，纵轴取整
+  const span = max - min;
+  min = Math.max(0, min - span * 0.12);
+  max = max + span * 0.12;
+  const y = (v) => padT + ih - ((v - min) / (max - min)) * ih;
+  const step = values.length > 1 ? iw / (values.length - 1) : iw;
+  const pts = values.map((v, i) => `${(padL + i * step).toFixed(1)},${y(v).toFixed(1)}`);
+  const line = 'M' + pts.join(' L');
+  const area = `${line} L${(padL + iw).toFixed(1)},${padT + ih} L${padL},${padT + ih} Z`;
+  const id = 'a' + Math.random().toString(36).slice(2, 8);
+
+  // 分位带路径：按「连续有效区段」分段绘制。中间缺一段（例如只有最近几天
+  // 才有直方图）时不能把两端连起来，否则会跨过整个空缺画出一条错误的斜带。
+  let bandPaths = [];
+  let edgePaths = [];
+  if (rawLo && rawHi) {
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const top = run.map((p) => `${p.x.toFixed(1)},${p.hi.toFixed(1)}`).join(' L');
+        const bottom = run.slice().reverse().map((p) => `${p.x.toFixed(1)},${p.lo.toFixed(1)}`).join(' L');
+        bandPaths.push('M' + top + ' L' + bottom + ' Z');
+        edgePaths.push('M' + top);
+      }
+      run = [];
+    };
+    for (let i = 0; i < values.length; i++) {
+      const lo = rawLo[i], hi = rawHi[i];
+      if (typeof lo === 'number' && typeof hi === 'number' && hi > 0 && lo >= 0) {
+        run.push({ x: padL + i * step, lo: y(lo), hi: y(hi) });
+      } else {
+        flush();
+      }
+    }
+    flush();
+  }
+
+  // 4 条横向网格
+  const fmt = opts.fmt || ((v) => v.toFixed(0));
+  let grid = '';
+  for (let i = 0; i <= 3; i++) {
+    const gv = min + ((max - min) / 3) * i;
+    const gy = y(gv);
+    grid += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${w - padR}" y2="${gy.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>
+             <text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--fg-3)" font-family="ui-monospace,monospace">${fmt(gv)}</text>`;
+  }
+
+  const times = Array.isArray(opts.times) && opts.times.length === values.length ? opts.times : null;
+  let xAxis = '';
+  if (times) {
+    const spanSec = times[times.length - 1] - times[0];
+    const picks = [...new Set([0, Math.floor((values.length - 1) / 3), Math.floor(2 * (values.length - 1) / 3), values.length - 1])];
+    xAxis = `<div class="chart-x">${picks.map((i) => `<span>${esc(chartAxisTime(times[i], spanSec))}</span>`).join('')}</div>`;
+  }
+  const cid = 'c' + (++chartSeq);
+  // 机群均值虚线路径：连续非空区段分段绘制（机群数据可能有缺口）。
+  let refPath = '';
+  if (ref) {
+    let run = [];
+    const flushRef = () => {
+      if (run.length >= 2) refPath += 'M' + run.join(' L');
+      run = [];
+    };
+    for (let i = 0; i < values.length; i++) {
+      const v = ref[i];
+      if (typeof v === 'number' && isFinite(v)) {
+        run.push(`${(padL + i * step).toFixed(1)},${y(v).toFixed(1)}`);
+      } else {
+        flushRef();
+      }
+    }
+    flushRef();
+  }
+  chartRegistry.set(cid, {
+    padL, iw, w, label: opts.label || '', fmt, times,
+    pts: values.map((v, i) => ({ x: +(padL + i * step).toFixed(1), y: +y(v).toFixed(1), v })),
+    // 悬停读数要能显示 p50–p95，因此把原始值一并存起来（不用屏幕坐标）
+    band: rawLo && rawHi ? { lo: rawLo, hi: rawHi } : null,
+  });
+
+  return `<div class="chart-wrap" data-chart-id="${cid}">
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:${h}px;display:block">
+      <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.20"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+      </linearGradient></defs>
+      ${grid}
+      ${bandPaths.map((d) => `<path d="${d}" fill="${color}" fill-opacity="0.13"/>`).join('')}
+      ${edgePaths.map((d) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="3 3"/>`).join('')}
+      <path d="${area}" fill="url(#${id})"/>
+      ${refPath ? `<path d="${refPath}" fill="none" stroke="var(--fg-3)" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.85"/>` : ''}
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <g class="chart-cross" opacity="0" pointer-events="none">
+        <line x1="0" y1="${padT}" x2="0" y2="${padT + ih}" stroke="var(--fg-3)" stroke-width="1" stroke-dasharray="3 3"/>
+        <circle cx="0" cy="0" r="3" fill="${color}" stroke="var(--panel)" stroke-width="1.5"/>
+      </g>
+    </svg>
+    <div class="chart-tip" hidden></div>
+    ${xAxis}
+  </div>`;
+}

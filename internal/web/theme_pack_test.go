@@ -204,11 +204,7 @@ func TestThemePackWithoutDataDir(t *testing.T) {
 
 // 设置页的主题包入口容易被后续改版删掉，这里固定住前端接线。
 func TestThemePackFrontendWiring(t *testing.T) {
-	b, err := assets.ReadFile("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	js := string(b)
+	js := appBundle(t)
 	for _, want := range []string{
 		"/api/admin/theme-packs",
 		"themePackForm",
@@ -216,7 +212,7 @@ func TestThemePackFrontendWiring(t *testing.T) {
 		"安装主题等同授予管理员权限",
 	} {
 		if !strings.Contains(js, want) {
-			t.Fatalf("app.js 缺少主题包接线: %q", want)
+			t.Fatalf("管理台前端缺少主题包接线: %q", want)
 		}
 	}
 }

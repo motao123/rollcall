@@ -9,11 +9,7 @@ import (
 // 结构变化才整页重绘。这些断言防止后续重构把局部路径悄悄删掉，
 // 退化成"功能正常但每次上报都整页重建"的性能回退。
 func TestLivePatchWiring(t *testing.T) {
-	raw, err := assets.ReadFile("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
+	src := appBundle(t)
 
 	block := func(name, from, to string) string {
 		t.Helper()
@@ -29,7 +25,7 @@ func TestLivePatchWiring(t *testing.T) {
 		return rest[:j]
 	}
 
-	tick := block("tickLive", "const tickLive = async () => {", "// 节点详情页每 5 秒")
+	tick := block("tickLive", "const tickLive = async () => {", "// 节点详情页每 30 秒兜底比对一次数据")
 	patchAt := strings.Index(tick, "if (patchLive(ov, nodes)) {")
 	if patchAt < 0 {
 		t.Fatal("tickLive 必须先尝试 patchLive，再退回 render()")
