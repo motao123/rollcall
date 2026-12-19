@@ -3,6 +3,34 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.49.0（2026-12-19，管理台按功能二级拆分 + 移动端「更多」导航）
+
+**管理台脚本按功能拆细**（零构建链、`go:embed` 分发不变）：
+
+- `app-views.js`（2295 行）→ `app-views-overview.js`（概览/节点/批量操作）、
+  `app-views-detail.js`（节点详情）、`app-views-services.js`（探测/同目标对比）、
+  `app-views-alerts.js`（告警/静默/规则）、`app-views-assets.js`（台账/节点对比）
+- `app-settings.js`（3163 行）→ `app-admin.js`（后台助手/管理员账号/TOTP）、
+  `app-settings.js`（实例健康/设置页/接入导入升级，约 1.7k 行）、
+  `app-statuspage.js`（状态页管理/维护/故障/节点编辑弹窗）、`app-audit.js`（审计）
+- 合计 13 个经典脚本，`index.html` 按固定顺序加载；`appBundle()` 测试清单与
+  `docs/architecture.md` 同步更新
+
+**移动端底部导航**（≤720px）：
+
+- 底部栏由 9 项改为 6 个主入口（概览/节点/对比/服务/告警/台账）+「更多」；
+  状态页 / 审计 / 设置收进「更多」浮层，375px 下每项约 50px，不再挤成 41px
+- 「更多」按钮 `aria-haspopup/aria-expanded/aria-controls`，浮层 `role="menu"`、
+  每项 ≥44px 触达高度；当前路由属于三项之一时「更多」按钮带激活态与
+  `aria-current="page"`；选完自动收起，点外部 / Esc / 路由切换 / 转横屏均收起
+- 桌面端三项仍为普通侧栏项，行为不变；390px 实测无横向溢出
+
+**评估后保留项**（写入 `docs/architecture.md` §7 已知取舍）：
+
+- 公开状态页保留 Vue runtime（约 2.1k 行 `status.js` 基于 `h()`，重写风险大于 ~40KB 收益）
+- CSP `style-src` 暂保留 `'unsafe-inline'`（约 170 处内联 style 需逐处迁移 + 视觉回归手段）
+- 视图级拆分采用领域分文件；`viewSettings` 单函数 1.3k 行，继续拆需函数级重构，留待功能迭代
+
 ### v1.48.0（2026-12-19，前端拆分、首屏加载态、轮询去重与文档整理）
 
 **管理台脚本拆分**（零构建链保持不变）：

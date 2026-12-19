@@ -24,12 +24,23 @@ function bindNodeClicks() {
 }
 
 function setActiveNav(route) {
-  $$('.nav-item').forEach((a) => {
-    const active = a.dataset.route === route;
+  // 侧栏项（桌面）与移动端「更多」浮层项共用同一路由集合
+  $$('.nav-item, .nav-more-item').forEach((a) => {
+    const r = a.dataset.route || a.dataset.moreRoute;
+    const active = !!r && r === route;
     a.classList.toggle('active', active);
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  // 移动端：当前路由属于「更多」里的三项时，给「更多」按钮加激活态，
+  // 否则停在状态页/审计/设置时底部栏看不出自己在哪一档。
+  const moreBtn = document.getElementById('navMoreBtn');
+  if (moreBtn) {
+    const inMore = route === 'statuspage' || route === 'audit' || route === 'settings';
+    moreBtn.classList.toggle('active', inMore);
+    if (inMore) moreBtn.setAttribute('aria-current', 'page');
+    else moreBtn.removeAttribute('aria-current');
+  }
 }
 
 // 登录层关闭：恢复后台骨架并清空登录页内容。
@@ -583,7 +594,31 @@ async function boot() {
     if (e.key === 'g') { location.hash = '#/overview'; }
   });
 
-  window.addEventListener('hashchange', render);
+  // 移动端「更多」浮层（≤720px）：状态页/审计/设置收进浮层，避免底部栏挤 9 项
+  const moreBtn = $('#navMoreBtn');
+  const moreMenu = $('#navMoreMenu');
+  const setMoreOpen = (open) => {
+    if (!moreBtn || !moreMenu) return;
+    moreMenu.hidden = !open;
+    moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  if (moreBtn && moreMenu) {
+    moreBtn.onclick = (e) => { e.stopPropagation(); setMoreOpen(moreMenu.hidden); };
+    moreMenu.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('a')) setMoreOpen(false);
+    });
+    document.addEventListener('click', (e) => {
+      if (moreMenu.hidden) return;
+      if (moreMenu.contains(e.target) || moreBtn.contains(e.target)) return;
+      setMoreOpen(false);
+    });
+    // 竖屏转横屏/放大窗口后浮层失去意义，收起避免遮挡内容
+    window.addEventListener('resize', () => { if (window.innerWidth > 720) setMoreOpen(false); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !moreMenu.hidden) { setMoreOpen(false); moreBtn.focus(); }
+    });
+  }
+  window.addEventListener('hashchange', () => { setMoreOpen(false); render(); });
 
   // 手工 createElement 的弹窗（迁移、接入向导、账号编辑等）也走同一套增强
   new MutationObserver((muts) => {

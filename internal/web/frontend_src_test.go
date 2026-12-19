@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// appBundle 按 index.html 的加载顺序拼接管理台全部脚本（app-core → app-tables →
-// app-ui → app-views → app-settings → app.js）。
+// appBundle 按 index.html 的加载顺序拼接管理台全部脚本（与管理台模块拆分保持同步）。
 //
 // 前端拆分为多个经典脚本后，只读 dist/app.js 的接线断言会漏掉其他文件里的
 // 代码（后台入口、主题包设置等），必须按实际加载顺序拼起来再断言。
@@ -16,8 +15,15 @@ func appBundle(t *testing.T) string {
 		"dist/app-core.js",
 		"dist/app-tables.js",
 		"dist/app-ui.js",
-		"dist/app-views.js",
+		"dist/app-admin.js",
+		"dist/app-views-overview.js",
+		"dist/app-views-detail.js",
+		"dist/app-views-services.js",
+		"dist/app-views-alerts.js",
+		"dist/app-views-assets.js",
 		"dist/app-settings.js",
+		"dist/app-statuspage.js",
+		"dist/app-audit.js",
 		"dist/app.js",
 	}
 	var b strings.Builder

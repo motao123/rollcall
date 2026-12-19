@@ -60,18 +60,25 @@
     </a>
 
     <div class="nav-label">系统管理</div>
-    <a class="nav-item" data-route="statuspage" href="#/statuspage" aria-label="状态页">
+    <a class="nav-item nav-more-target" data-route="statuspage" href="#/statuspage" aria-label="状态页">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
       <span>状态页</span>
     </a>
-    <a class="nav-item" data-route="audit" href="#/audit" aria-label="审计">
+    <a class="nav-item nav-more-target" data-route="audit" href="#/audit" aria-label="审计">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l1 2h3a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h3l1-2z"/><path d="M8 11h8M8 15h5"/></svg>
       <span>审计</span>
     </a>
-    <a class="nav-item" data-route="settings" href="#/settings" aria-label="设置">
+    <a class="nav-item nav-more-target" data-route="settings" href="#/settings" aria-label="设置">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1A1.7 1.7 0 007 19.4a1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H1a2 2 0 110-4h.1A1.7 1.7 0 002.6 9a1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H7a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
       <span>设置</span>
     </a>
+    <!-- 移动端底部栏：低频三项（状态页/审计/设置）收进「更多」浮层，
+         375px 宽度下每项不再被压到 41px。桌面端此按钮隐藏、三项照常显示。 -->
+    <button type="button" class="nav-item nav-more-btn" id="navMoreBtn" aria-haspopup="true"
+      aria-expanded="false" aria-controls="navMoreMenu" aria-label="更多页面">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      <span>更多</span>
+    </button>
 
     <div class="sidebar-foot">
       <button class="icon-btn" id="themeBtn" title="切换主题 (T)">
@@ -129,6 +136,13 @@
   </main>
 </div>
 
+<!-- 移动端「更多」浮层：仅 ≤720px 且点开时显示（样式在 style.css 的移动端段） -->
+<div class="nav-more-menu" id="navMoreMenu" role="menu" aria-label="更多页面" hidden>
+  <a class="nav-more-item" role="menuitem" data-more-route="statuspage" href="#/statuspage">状态页</a>
+  <a class="nav-more-item" role="menuitem" data-more-route="audit" href="#/audit">审计</a>
+  <a class="nav-more-item" role="menuitem" data-more-route="settings" href="#/settings">设置</a>
+</div>
+
 <!-- 登录层：全屏独立页，避免"侧栏还在、正文一块小卡"的半登录观感。
      由 app.js 在 401 时填充并显示，验证通过后隐藏。 -->
 <div id="loginLayer" hidden></div>
@@ -136,8 +150,15 @@
 <script src="/app-core.js"></script>
 <script src="/app-tables.js"></script>
 <script src="/app-ui.js"></script>
-<script src="/app-views.js"></script>
+<script src="/app-admin.js"></script>
+<script src="/app-views-overview.js"></script>
+<script src="/app-views-detail.js"></script>
+<script src="/app-views-services.js"></script>
+<script src="/app-views-alerts.js"></script>
+<script src="/app-views-assets.js"></script>
 <script src="/app-settings.js"></script>
+<script src="/app-statuspage.js"></script>
+<script src="/app-audit.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

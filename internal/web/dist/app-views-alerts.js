@@ -1,0 +1,585 @@
+/* Rollcall 管理台模块：告警、静默与规则编辑
+ * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ */
+'use strict';
+async function viewAlerts() {
+  const canManage = state.authenticated;
+  // 告警历史改为服务端分页（/api/v1/alerts）：存储保留 500 条，而老接口
+  // /api/alerts 只给最近 200 条，更早的记录在界面上完全不可达。
+  // 检索词一并交给服务端，这样 total 与翻页在"全量"上计算，
+  // 而不是"先取 200 条再在本地筛"——后者会让用户以为只有几十条历史。
+  const pageSize = 10;
+  const wantPage = Math.max(1, state.alertRecPage || 1);
+  const qs = new URLSearchParams({
+    limit: String(pageSize),
+    offset: String((wantPage - 1) * pageSize),
+  });
+  if (state.search) qs.set('q', state.search);
+  const [d, rules, meta, nodes] = await Promise.all([
+    api('/api/v1/alerts?' + qs.toString()),
+    api('/api/rules').catch(() => []),
+    adminApi('/api/admin/rule-meta').catch(() => ({ metrics: [], severities: [], durations: [] })),
+    canManage ? adminApi('/api/admin/nodes').catch(() => []) : Promise.resolve([]),
+  ]);
+  const items = d.items || [];
+  const totalRecords = d.total || 0;
+  setAlertBadge(d.active || 0);
+  const rulesAll = rules || [];
+  const filteredRules = rulesAll.filter((r) => matchesSearch([r.name, r.metric, r.severity, ...(r.groups || [])]));
+
+  const metricMap = {};
+  (meta.metrics || []).forEach((m) => { metricMap[m.value] = m; });
+  const sevLabel = { critical: '严重', warn: '警告', info: '信息' };
+
+  const silences = d.silences || [];
+  const silenceMap = {};
+  silences.forEach((s) => { silenceMap[s.scope] = s; });
+  const globalSil = silenceMap.global;
+  const nq = d.notify || {};
+  const silLabel = (s) => `至 ${clock(s.until)}${s.reason ? ' · ' + s.reason : ''}`;
+
+  // 告警记录是卡片列表而不是表格，通用表格分页覆盖不到，单独分页。
+  // 分页由服务端完成：本页 items 就是这一页的 10 条，不再本地切片。
+  const alertPageSize = pageSize;
+  const alertPages = Math.max(1, Math.ceil(totalRecords / alertPageSize));
+  const alertPage = Math.max(1, Math.min(alertPages, wantPage));
+  state.alertRecPage = alertPage;
+  // 页码越界（例如记录过期后总量变少）时夹回最后一页重新取，
+  // 否则用户会停在一个空页上，误以为记录被删了。
+  // 检索词变化不走这条路径 —— 那种情况应该回到第 1 页（见搜索框处理）。
+  if (alertPage !== wantPage) {
+    state.alertRecPage = alertPage;
+    return viewAlerts();
+  }
+  const pageItems = items;
+
+  $('#view').innerHTML = `
+    <div class="kpis" style="margin-bottom:20px">
+      ${kpi('活跃告警', d.active, '', d.active ? '需要处理' : '全部恢复')}
+      ${kpi('启用规则', (rules || []).filter((r) => r.enabled).length, '', `共 ${(rules || []).length} 条`)}
+      ${kpi('历史记录', totalRecords, '', '可翻页至最早记录')}
+      ${kpi('待投递通知', nq.pending || 0, '条', `失败 ${nq.failed || 0} · 静默拦截 ${nq.suppressed || 0}`)}
+    </div>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">告警规则</h2>
+        ${sectionActions(`${filteredRules.length}/${rulesAll.length} 条 · 阈值、持续时间与级别均可调整`, '<button class="btn sm" id="ruleTplBtn">规则模板</button> <button class="btn sm primary" id="addRuleBtn">＋ 新增规则</button>')}
+      </div>
+      <div class="table-wrap"><table class="alerts-table" data-page-size="10">
+        <thead><tr><th>规则</th><th>条件</th><th class="num">持续</th><th>级别</th><th class="num">启用</th><th class="num">操作</th></tr></thead>
+        <tbody>${filteredRules.map((r) => {
+          const m = metricMap[r.metric];
+          const unit = m ? m.unit : '';
+          const cond = r.metric === 'offline'
+            ? `超过 ${r.duration > 0 ? durText(r.duration) : '即刻'} 未上报`
+            : `${esc(m ? m.label : r.metric)} ${r.op === 'lt' ? '低于' : '高于'} ${r.threshold}${unit}`;
+          const scope = ruleScopeText(r, nodes, meta.services);
+          const sil = silenceMap[r.id];
+          return `<tr>
+            <td class="strong">${esc(r.name)}${sil ? ` <span class="badge warn" title="${esc(silLabel(sil))}">通知静默中</span>` : ''}</td>
+            <td style="font-size:12px">${cond}${scope ? `<div class="field-hint">${esc(scope)}</div>` : ''}</td>
+            <td class="num">${durText(r.duration)}</td>
+            <td><span class="badge ${r.severity === 'critical' ? 'crit' : r.severity === 'warn' ? 'warn' : 'mute'}">${sevLabel[r.severity] || r.severity}</span></td>
+            <td class="num">
+              <label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? ' checked' : ''}><span></span></label>
+            </td>
+            <td class="num" style="white-space:nowrap">
+              <button class="btn tiny" data-rule-silence="${esc(r.id)}">${sil ? '静默设置' : '静默'}</button>
+              <button class="btn tiny" data-rule-edit="${esc(r.id)}">编辑</button>
+              <button class="btn tiny danger" data-rule-del="${esc(r.id)}">删除</button>
+            </td>
+          </tr>`;
+        }).join('') || `<tr><td colspan="6"><div class="empty">暂无规则</div></td></tr>`}</tbody>
+      </table></div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">告警记录</h2>
+        ${sectionActions(`${state.search ? `检索命中 ${totalRecords} 条` : `共 ${totalRecords} 条`}`)}
+      </div>
+      <div class="panel">
+        ${pageItems.map((a) => {
+          const active = !a.resolvedAt;
+          return `<div class="alert-item">
+            <div class="alert-bar ${a.severity}"></div>
+            <div class="alert-main">
+              <div class="alert-title">
+                ${esc(a.ruleName)}
+                <span class="badge ${active ? (a.severity === 'critical' ? 'crit' : 'warn') : 'mute'}">${active ? '进行中' : '已恢复'}</span>
+                ${a.nodeId
+                  ? `<a class="alert-link" href="#/nodes/${encodeURIComponent(a.nodeId)}">${esc(a.nodeName)}</a>`
+                  : `<span class="alert-node">${esc(a.nodeName)}</span>`}
+                ${a.serviceName ? `<span class="alert-node">· ${esc(a.serviceName)}</span>` : ''}
+              </div>
+              <div class="alert-msg">${esc(a.message)}</div>
+              <div class="alert-time">${clock(a.startedAt)} 开始${a.resolvedAt ? ` · ${clock(a.resolvedAt)} 恢复` : ''}</div>
+            </div>
+          </div>`;
+        }).join('') || `<div class="empty">${state.search ? '没有匹配的告警记录' : '暂无告警记录'}</div>`}
+        ${alertPages > 1 ? `<div class="table-pager" style="padding:0 14px 14px">
+          <button class="btn tiny" data-alert-page="-1" ${alertPage <= 1 ? 'disabled' : ''}>上一页</button>
+          <span class="pager-info">第 <b class="mono">${alertPage}</b> / ${alertPages} 页 · 共 ${totalRecords} 条</span>
+          <button class="btn tiny" data-alert-page="1" ${alertPage >= alertPages ? 'disabled' : ''}>下一页</button>
+        </div>` : ''}
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">通知投递</h2>
+        <span class="section-meta">告警始终记录；静默仅拦截通知</span>
+      </div>
+      <div class="panel panel-pad" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+        <span class="badge ${globalSil ? 'warn' : 'ok'}">${globalSil ? '全局静默 ' + esc(silLabel(globalSil)) : '全局通知正常'}</span>
+        <span class="section-meta">队列：待投递 ${nq.pending || 0} · 已送达 ${nq.sent || 0} · 失败 ${nq.failed || 0} · 重试 ${nq.retries || 0}</span>
+        <span class="section-meta">${nq.lastSuccess ? '最近成功 ' + clock(nq.lastSuccess) : '尚无成功记录'}</span>
+        ${canManage ? `<div style="margin-left:auto;display:flex;gap:8px">
+          <button class="btn tiny" id="notifyJobsAllBtn" title="分页查看全部投递记录（队列最多保留 2000 条）">全部投递记录</button>
+          <button class="btn tiny" id="globalSilenceBtn">${globalSil ? '调整全局静默' : '全局静默'}</button>
+          ${globalSil ? '<button class="btn tiny danger" id="globalUnsilenceBtn">取消静默</button>' : ''}
+        </div>` : ''}
+      </div>
+    </section>`;
+
+  // ---- 事件绑定 ----
+  $$('[data-rule-toggle]').forEach((el) => {
+    el.onchange = async () => {
+      if (!canManage) { toast('当前会话没有管理权限', 'err'); el.checked = !el.checked; return; }
+      try {
+        await adminApi('/api/admin/rules/' + el.dataset.ruleToggle, {
+          method: 'PUT', body: JSON.stringify({ enabled: el.checked }),
+        });
+        toast(el.checked ? '规则已启用' : '规则已停用');
+      } catch (e) {
+        el.checked = !el.checked;
+        toast('操作失败：' + e.message, 'err');
+      }
+    };
+  });
+
+  $$('[data-rule-del]').forEach((b) => {
+    b.onclick = async () => {
+      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      if (!(await modalConfirm('删除告警规则', '确认删除该规则？其进行中的告警会一并关闭。',
+        { danger: true, okText: '删除' }))) return;
+      try {
+        await adminApi('/api/admin/rules/' + b.dataset.ruleDel, { method: 'DELETE' });
+        toast('规则已删除'); viewAlerts();
+      } catch (e) { toast('删除失败：' + e.message, 'err'); }
+    };
+  });
+
+  $$('[data-rule-edit]').forEach((b) => {
+    b.onclick = () => {
+      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      const r = (rules || []).find((x) => x.id === b.dataset.ruleEdit);
+      if (r) openRuleDialog(r, meta, nodes);
+    };
+  });
+
+  $('#addRuleBtn').onclick = () => {
+    if (!canManage) { toast('请先在「设置」页配置管理令牌', 'err'); return; }
+    openRuleDialog(null, meta, nodes);
+  };
+
+  const ruleTplBtn = $('#ruleTplBtn');
+  if (ruleTplBtn) {
+    ruleTplBtn.onclick = () => {
+      if (!canManage) { toast('请先在「设置」页配置管理令牌', 'err'); return; }
+      openRuleTemplateDialog(meta, rules);
+    };
+  }
+
+  const notifyJobsBtn = $('#notifyJobsAllBtn');
+  if (notifyJobsBtn) notifyJobsBtn.onclick = () => openNotifyJobsDialog();
+  const globalSilenceBtn = $('#globalSilenceBtn');
+  if (globalSilenceBtn) {
+    globalSilenceBtn.onclick = () => {
+      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      openSilenceDialog('global', '全局通知', globalSil);
+    };
+  }
+  const globalUnsilenceBtn = $('#globalUnsilenceBtn');
+  if (globalUnsilenceBtn) {
+    globalUnsilenceBtn.onclick = async () => {
+      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      try {
+        await adminApi('/api/admin/silences/global', { method: 'DELETE' });
+        toast('全局静默已取消');
+        viewAlerts();
+      } catch (e) { toast('取消失败：' + e.message, 'err'); }
+    };
+  }
+  $$('[data-rule-silence]').forEach((b) => {
+    b.onclick = () => {
+      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      const r = (rules || []).find((x) => x.id === b.dataset.ruleSilence);
+      if (r) openSilenceDialog(r.id, r.name, silenceMap[r.id]);
+    };
+  });
+  $$('[data-alert-page]').forEach((b) => {
+    b.onclick = () => {
+      state.alertRecPage = alertPage + Number(b.dataset.alertPage);
+      viewAlerts();
+    };
+  });
+}
+
+// openSilenceDialog 设置或取消某个范围（global / 规则）的通知静默。
+function openSilenceDialog(scope, label, current) {
+  const presets = [
+    { v: '60', t: '1 小时' },
+    { v: '360', t: '6 小时' },
+    { v: '1440', t: '24 小时' },
+    { v: '10080', t: '7 天' },
+  ];
+  const dlg = document.createElement('div');
+  dlg.className = 'modal-mask';
+  dlg.innerHTML = `<div class="modal">
+    <div class="modal-title">${current ? '调整通知静默' : '通知静默'} · ${esc(label)}</div>
+    <p class="modal-sub">静默期间告警仍会正常记录与恢复，只是不再外发通知；到期后自动恢复投递。</p>
+    ${current ? `<p class="modal-sub" style="color:var(--warn)">当前静默至 ${clock(current.until)}${current.reason ? ' · ' + esc(current.reason) : ''}</p>` : ''}
+    <form id="silenceForm" class="form-grid">
+      ${selectField('静默时长', 'minutes', '60', presets)}
+      ${field('备注', 'reason', '', { placeholder: '例如：机房维护、迁移窗口' })}
+      <div class="form-actions">
+        <button class="btn primary" type="submit">${current ? '重新静默' : '开始静默'}</button>
+        ${current ? '<button class="btn danger" type="button" id="silenceRemove">取消静默</button>' : ''}
+        <button class="btn" type="button" id="silenceCancel">关闭</button>
+      </div>
+    </form>
+  </div>`;
+  document.body.appendChild(dlg);
+
+  const close = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) close(); };
+  $('#silenceCancel', dlg).onclick = close;
+
+  const path = '/api/admin/silences/' + encodeURIComponent(scope);
+  const removeBtn = $('#silenceRemove', dlg);
+  if (removeBtn) {
+    removeBtn.onclick = async () => {
+      removeBtn.disabled = true;
+      try {
+        await adminApi(path, { method: 'DELETE' });
+        toast('静默已取消');
+        close();
+        viewAlerts();
+      } catch (e) {
+        toast('取消失败：' + e.message, 'err');
+        removeBtn.disabled = false;
+      }
+    };
+  }
+
+  $('#silenceForm', dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    const d = formData(e.target);
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      await adminApi(path, {
+        method: 'PUT',
+        body: JSON.stringify({ minutes: Number(d.minutes) || 60, reason: d.reason || '' }),
+      });
+      toast('静默已生效');
+      close();
+      viewAlerts();
+    } catch (err) {
+      toast('设置失败：' + err.message, 'err');
+      btn.disabled = false;
+    }
+  };
+}
+
+// ruleScopeText 把规则的定向范围转成可读文案。
+function ruleScopeText(r, nodes, services) {
+  const ids = r.nodeIds || [], groups = r.groups || [], svcIDs = r.serviceIds || [];
+  const parts = [];
+  if (ids.length || groups.length) {
+    const nameOf = {};
+    (nodes || []).forEach((n) => { nameOf[n.id] = n.name; });
+    const sub = [];
+    if (ids.length) sub.push('节点：' + ids.map((id) => nameOf[id] || id).join('、'));
+    if (groups.length) sub.push('分组：' + groups.join('、'));
+    parts.push(sub.join('；'));
+  }
+  if (svcIDs.length) {
+    const svcName = {};
+    (services || []).forEach((s) => { svcName[s.id] = s.name; });
+    parts.push('服务：' + svcIDs.map((id) => svcName[id] || id).join('、'));
+  }
+  return parts.join('；');
+}
+
+function durText(sec) {
+  if (!sec || sec <= 0) return '—';
+  if (sec < 60) return sec + ' 秒';
+  if (sec < 3600) return (sec / 60) + ' 分钟';
+  return (sec / 3600) + ' 小时';
+}
+
+// openRuleDialog 打开规则新建/编辑弹窗
+function openRuleDialog(rule, meta, nodes) {
+  const editing = !!rule;
+  const metrics = meta.metrics || [];
+  const severities = meta.severities || [];
+  const r = rule || { name: '', metric: 'cpu', op: 'gt', threshold: 90, duration: 300, severity: 'warn', enabled: true, nodeIds: [], groups: [], serviceIds: [] };
+  const scopedIDs = r.nodeIds || [];
+  const knownIDs = new Set((nodes || []).map((n) => n.id));
+  const nodeOptions = (nodes || []).map((n) =>
+    `<option value="${esc(n.id)}"${scopedIDs.includes(n.id) ? ' selected' : ''}>${esc(n.name)}</option>`)
+    .concat(scopedIDs.filter((id) => !knownIDs.has(id)).map((id) =>
+      `<option value="${esc(id)}" selected>${esc(id)}（节点已不存在）</option>`)).join('');
+  const services = meta.services || [];
+  const scopedSvc = r.serviceIds || [];
+  const svcOptions = services.map((s) =>
+    `<option value="${esc(s.id)}"${scopedSvc.includes(s.id) ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+  // 通知渠道：按 ID 选。留空=全部启用渠道，与旧行为一致。
+  const chanList = meta.channelList || [];
+  const scopedChan = r.channels || [];
+  const knownChan = new Set(chanList.map((c) => c.id));
+  const chanOptions = chanList.map((c) =>
+    `<option value="${esc(c.id)}"${scopedChan.includes(c.id) ? ' selected' : ''}>${esc(c.name)}（${esc(c.type)}${c.enabled ? '' : '，已停用'}）</option>`)
+    .concat(scopedChan.filter((id) => !knownChan.has(id)).map((id) =>
+      `<option value="${esc(id)}" selected>${esc(id)}（渠道已不存在）</option>`)).join('');
+  const chanField = chanList.length
+    ? `<label class="field" id="chanScope">
+        <span class="field-label">通知渠道（可多选，留空=全部）</span>
+        <select name="channels" multiple size="4">${chanOptions}</select>
+        <span class="field-hint">只发到选中的渠道；渠道在「设置 → 通知」里配置</span>
+      </label>`
+    : `<label class="field" id="chanScope">
+        <span class="field-label">通知渠道</span>
+        <span class="field-hint">还没有配置通知渠道，规则将发送到全部渠道（当前为空）。
+          先到「设置 → 通知」添加 Telegram / 企业微信 / Webhook 等渠道。</span>
+      </label>`;
+
+  const dlg = document.createElement('div');
+  dlg.className = 'modal-mask';
+  dlg.innerHTML = `<div class="modal">
+    <div class="modal-title">${editing ? '编辑规则' : '新增规则'}</div>
+    <p class="modal-sub">阈值需持续满足指定时长才会触发，避免瞬时抖动误报。</p>
+    <form id="ruleForm" class="form-grid">
+      ${field('规则名称', 'name', r.name, { required: true, placeholder: '例如 CPU 持续高负载' })}
+      ${selectField('监控指标', 'metric', r.metric, metrics.map((m) => ({ v: m.value, t: m.label + (m.unit ? '（' + m.unit + '）' : '') })))}
+      <label class="field" id="opWrap">
+        <span class="field-label">比较方式</span>
+        <select name="op">
+          <option value="gt"${r.op === 'gt' ? ' selected' : ''}>高于阈值时触发</option>
+          <option value="lt"${r.op === 'lt' ? ' selected' : ''}>低于阈值时触发</option>
+        </select>
+      </label>
+      <label class="field" id="thWrap">
+        <span class="field-label">阈值 <span id="thUnit"></span></span>
+        <input type="number" name="threshold" value="${r.threshold}" step="any" min="0">
+        <span class="field-hint" id="thHint"></span>
+      </label>
+      ${selectField('持续时间', 'duration', String(r.duration), (meta.durations || []).map((x) => ({ v: String(x.value), t: x.label })))}
+      ${selectField('告警级别', 'severity', r.severity, severities.map((x) => ({ v: x.value, t: x.label })))}
+      <label class="field" id="nodeScope">
+        <span class="field-label">定向节点（可多选，留空=全部）</span>
+        <select name="nodeIds" multiple size="4">${nodeOptions}</select>
+        <span class="field-hint">按住 Ctrl / Cmd 多选</span>
+      </label>
+      <label class="field" id="groupScope">
+        <span class="field-label">定向分组（逗号分隔，留空=全部）</span>
+        <input name="groups" value="${esc((r.groups || []).join(', '))}" placeholder="prod, test">
+        <span class="field-hint">节点与分组建「或」关系；两者都留空表示全部节点</span>
+      </label>
+      <label class="field" id="svcScope" style="display:none">
+        <span class="field-label">定向服务（可多选，留空=全部服务）</span>
+        <select name="serviceIds" multiple size="4">${svcOptions}</select>
+        <span class="field-hint">仅服务类指标生效；服务未配置时保持为空</span>
+      </label>
+      ${chanField}
+      ${checkbox('启用该规则', 'enabled', r.enabled)}
+      <div class="form-actions">
+        <button class="btn primary" type="submit">${editing ? '保存修改' : '创建规则'}</button>
+        <button class="btn" type="button" id="ruleCancel">取消</button>
+      </div>
+    </form>
+  </div>`;
+  document.body.appendChild(dlg);
+
+  const close = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) close(); };
+  $('#ruleCancel', dlg).onclick = close;
+
+  const metricSel = dlg.querySelector('[name=metric]');
+  const opSel = dlg.querySelector('[name=op]');
+  const thWrap = $('#thWrap', dlg);
+  const opWrap = $('#opWrap', dlg);
+  const thUnit = $('#thUnit', dlg);
+  const thHint = $('#thHint', dlg);
+  const thInput = dlg.querySelector('[name=threshold]');
+  const svcWrap = $('#svcScope', dlg);
+  const nodeWrap = $('#nodeScope', dlg);
+  const groupWrap = $('#groupScope', dlg);
+  const serviceMetrics = new Set(['service_down', 'latency', 'loss', 'jitter', 'cert_days']);
+
+  // offline / service_down 规则没有阈值与比较符，需隐藏；
+  // 服务类指标只显示服务定向，节点/分组定向只对节点指标有意义。
+  let firstSync = true;
+  function syncMetricFields() {
+    const m = (meta.metrics || []).find((x) => x.value === metricSel.value);
+    const noVal = !!(m && m.noVal);
+    const isSvc = serviceMetrics.has(metricSel.value);
+    thWrap.style.display = noVal ? 'none' : '';
+    opWrap.style.display = noVal ? 'none' : '';
+    svcWrap.style.display = isSvc ? '' : 'none';
+    nodeWrap.style.display = isSvc ? 'none' : '';
+    groupWrap.style.display = isSvc ? 'none' : '';
+    if (m) {
+      thUnit.textContent = m.unit ? '(' + m.unit + ')' : '';
+      thHint.textContent = m.hint || '';
+      if (m.min !== undefined) thInput.min = m.min;
+      if (m.max !== undefined) thInput.max = m.max;
+      if (m.step !== undefined) thInput.step = m.step;
+      if (!firstSync && !noVal && m.op) opSel.value = m.op;
+    }
+    thInput.disabled = noVal;
+    firstSync = false;
+  }
+  metricSel.onchange = syncMetricFields;
+  syncMetricFields();
+
+  $('#ruleForm', dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    const d = formData(e.target);
+    const isOffline = d.metric === 'offline';
+    const isSvcDown = d.metric === 'service_down';
+    const noVal = isOffline || isSvcDown;
+    const nodeSel = e.target.querySelector('[name=nodeIds]');
+    const svcSel = e.target.querySelector('[name=serviceIds]');
+    const payload = {
+      name: d.name,
+      metric: d.metric,
+      op: isOffline ? 'gt' : d.op,
+      duration: Number(d.duration) || 0,
+      severity: d.severity,
+      enabled: d.enabled,
+      nodeIds: nodeSel ? Array.from(nodeSel.selectedOptions).map((o) => o.value) : [],
+      groups: String(d.groups || '').split(',').map((s) => s.trim()).filter(Boolean),
+      serviceIds: svcSel ? Array.from(svcSel.selectedOptions).map((o) => o.value) : [],
+    };
+    const chanSel = e.target.querySelector('[name=channels]');
+    if (chanSel) payload.channels = Array.from(chanSel.selectedOptions).map((o) => o.value);
+    if (!noVal) payload.threshold = Number(d.threshold) || 0;
+
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      if (editing) {
+        await adminApi('/api/admin/rules/' + rule.id, { method: 'PUT', body: JSON.stringify(payload) });
+        toast('规则已更新');
+      } else {
+        await adminApi('/api/admin/rules', { method: 'POST', body: JSON.stringify(payload) });
+        toast('规则已创建');
+      }
+      close();
+      viewAlerts();
+    } catch (err) {
+      toast('保存失败：' + err.message, 'err');
+      btn.disabled = false;
+    }
+  };
+}
+
+// ruleCondText 把一条规则/模板的条件写成一行可读文案，模板列表与规则表共用同一口径。
+function ruleCondText(r, metricMap) {
+  const m = metricMap ? metricMap[r.metric] : null;
+  const unit = m ? m.unit : '';
+  if (r.metric === 'offline') return `超过 ${r.duration > 0 ? durText(r.duration) : '即刻'} 未上报`;
+  const op = r.op === 'lt' ? '低于' : '高于';
+  return `${m ? m.label : r.metric} ${op} ${r.threshold}${unit}`;
+}
+
+// openRuleTemplateDialog 规则模板：内置一组常见故障的预设，一键建成正式规则。
+// 模板带固定 ID，因此"补齐缺失"是幂等的；已存在的会显示为「已启用」。
+function openRuleTemplateDialog(meta, rules) {
+  const tpls = (meta && meta.templates) || [];
+  const existing = new Set((rules || []).map((r) => r.id));
+  const metricMap = {};
+  (meta.metrics || []).forEach((m) => { metricMap[m.value] = m; });
+  const sevLabel = { critical: '严重', warn: '警告', info: '信息' };
+  const missing = tpls.filter((t) => !existing.has(t.id)).length;
+
+  const rows = tpls.map((t) => {
+    const on = existing.has(t.id);
+    return `<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line)">
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="strong">${esc(t.name)}</span>
+          <span class="badge ${t.severity === 'critical' ? 'crit' : t.severity === 'warn' ? 'warn' : 'mute'}">${sevLabel[t.severity] || esc(t.severity)}</span>
+          <span style="font-size:11.5px;color:var(--fg-3)">${esc(ruleCondText(t, metricMap))}${t.duration > 0 ? ' · 持续 ' + durText(t.duration) : ''}</span>
+        </div>
+        <div class="field-hint" style="margin-top:3px">${esc(t.desc || '')}</div>
+      </div>
+      ${on
+        ? '<span class="badge ok" style="flex-shrink:0">已启用</span>'
+        : `<button class="btn tiny primary" type="button" data-tpl-create="${esc(t.id)}" style="flex-shrink:0">创建</button>`}
+    </div>`;
+  }).join('');
+
+  const dlg = openDialog('规则模板', `
+    <p class="modal-sub">这些是最常见的故障场景，阈值与持续时长都按经验设好；创建后仍可照常编辑阈值、级别与定向范围。模板使用固定 ID，重复套用不会产生同名规则。</p>
+    <div style="max-height:52vh;overflow:auto">${rows || '<div class="empty">服务端未下发模板（可能是旧版本）</div>'}</div>
+    <div class="form-actions" style="margin-top:12px">
+      <button class="btn" type="button" data-close>关闭</button>
+      ${missing > 0 ? `<button class="btn primary" type="button" id="tplCreateAll">一键补齐缺失的 ${missing} 条</button>` : ''}
+    </div>`);
+
+  // createOne 建一条模板规则；返回 'ok' | 'exists' | 'fail'。
+  async function createOne(t) {
+    const payload = {
+      id: t.id, name: t.name, metric: t.metric, op: t.op,
+      duration: t.duration, severity: t.severity, enabled: true,
+    };
+    // offline / service_down 没有阈值，后端也会忽略；其余必须带上。
+    if (t.metric !== 'offline' && t.metric !== 'service_down') payload.threshold = t.threshold;
+    try {
+      await adminApi('/api/admin/rules', { method: 'POST', body: JSON.stringify(payload) });
+      return 'ok';
+    } catch (err) {
+      // 409 = 同 ID 已存在（例如另一个浏览器刚刚建过），按"已存在"处理即可。
+      return /已存在|409/.test(err.message || '') ? 'exists' : 'fail';
+    }
+  }
+
+  dlg.querySelectorAll('[data-tpl-create]').forEach((b) => {
+    b.onclick = async () => {
+      if (!state.authenticated) { toast('当前会话没有管理权限', 'err'); return; }
+      const t = tpls.find((x) => x.id === b.dataset.tplCreate);
+      if (!t) return;
+      b.disabled = true;
+      const r = await createOne(t);
+      if (r === 'fail') { b.disabled = false; toast('创建失败：' + t.name, 'err'); return; }
+      toast(r === 'exists' ? '该规则已存在' : '已创建：' + t.name);
+      dlg.close();
+      viewAlerts();
+    };
+  });
+
+  const all = dlg.querySelector('#tplCreateAll');
+  if (all) {
+    all.onclick = async () => {
+      if (!state.authenticated) { toast('当前会话没有管理权限', 'err'); return; }
+      all.disabled = true;
+      let ok = 0, skip = 0, fail = 0;
+      for (const t of tpls) {
+        if (existing.has(t.id)) { skip++; continue; }
+        const r = await createOne(t);
+        if (r === 'ok') ok++;
+        else if (r === 'exists') skip++;
+        else fail++;
+      }
+      dlg.close();
+      viewAlerts();
+      const head = ok ? `已创建 ${ok} 条规则` : '没有新建规则';
+      toast(fail ? `${head}，${fail} 条失败` : `${head}${skip ? `（${skip} 条已存在）` : ''}`, fail ? 'err' : '');
+    };
+  }
+}

@@ -185,6 +185,11 @@ body {
 /* 移动端 .nav-item span 的 display:block 会盖掉 UA 的 [hidden]，需显式隐藏 */
 .nav-count[hidden] { display: none; }
 
+/* 移动端「更多」：桌面端隐藏在侧栏里的按钮与浮层 */
+.nav-more-btn { display: none; }
+.nav-more-menu { display: none; }
+.nav-more-menu[hidden] { display: none !important; }
+
 .sidebar-foot {
   margin-top: auto;
   padding-top: 12px;
@@ -943,12 +948,53 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     position: relative;
     flex-direction: column;
     gap: 2px;
-    /* 底部 8 个中文标签在 375px 下要放得下，字号不能再小于 10px。 */
+    /* 底部栏：6 个主入口 + 「更多」，375px 下每个约 50px，字号不小于 10px。 */
     font-size: 10px;
     padding: 6px 4px;
     flex: 1;
   }
   .nav-item span { display: block; }
+  /* 低频三项收进「更多」浮层（桌面端仍以普通侧栏项展示） */
+  .nav-item.nav-more-target { display: none; }
+  .nav-more-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: 0;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    min-height: 44px;
+  }
+  .nav-more-btn svg { width: 16px; height: 16px; flex: none; opacity: 0.75; }
+  .nav-more-menu:not([hidden]) {
+    position: fixed;
+    right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 62px);
+    z-index: 55;
+    display: flex;
+    flex-direction: column;
+    min-width: 144px;
+    padding: 6px;
+    gap: 2px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  }
+  .nav-more-item {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 8px;
+    color: var(--fg);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .nav-more-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .nav-count {
     position: absolute;
     top: 0;

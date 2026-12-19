@@ -1,0 +1,252 @@
+/* Rollcall 管理台模块：服务探测与同目标对比
+ * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ */
+'use strict';
+function serviceCompareSection(data) {
+  if (!data) return '';
+  const groups = data.groups || [];
+  const note = data.note || '所有探测均由控制服务器发起。';
+  let body;
+  if (!groups.length) {
+    const singles = Number(data.singles || 0);
+    const hint = singles > 0
+      ? `当前 ${singles} 个目标只有一条探测。为同一主机配置多条探测（例如 HTTPS + TCP）后，这里会并排展示。`
+      : '为同一主机配置多条探测（例如 HTTPS + TCP）后，这里会并排展示。';
+    body = `<div class="empty" style="padding:28px 20px">${esc(hint)}</div>`;
+  } else {
+    body = `<div class="table-wrap"><table class="services-table svc-compare-table">
+      <thead><tr><th>探测</th><th>归属节点</th><th>类型</th><th>目标</th><th>状态</th>
+        <th class="num" title="最近一次探测的往返延迟">延迟</th><th class="num" title="ICMP 探测的丢包率与延迟抖动">丢包 / 抖动</th><th class="num" title="HTTPS 目标的证书剩余天数">证书</th><th class="num" title="最近 24 小时探测成功率">24 小时可用率</th></tr></thead>
+      <tbody>${groups.map(serviceCompareGroupHTML).join('')}</tbody>
+    </table></div>`;
+  }
+  return `<section class="section">
+    <div class="section-head">
+      <h2 class="section-title">同目标并排</h2>
+      ${sectionActions(`${groups.length} 组 · 同一主机的多条探测`)}
+    </div>
+    <p class="section-note">${esc(note)}</p>
+    ${body}
+  </section>`;
+}
+
+function serviceCompareGroupHTML(g) {
+  const verdicts = {
+    up: ['ok', '全部正常'],
+    partial: ['warn', '部分异常'],
+    down: ['crit', '全部失败'],
+    unknown: ['mute', '暂无数据'],
+    disabled: ['mute', '全部停用'],
+  };
+  const [tone, label] = verdicts[g.verdict] || ['mute', g.verdict];
+  const counts = !g.enabled
+    ? `共 ${g.total} 条探测`
+    : g.probed
+      ? `${g.failing}/${g.probed} 条失败 · 共 ${g.total} 条探测`
+      : `等待首次探测 · 共 ${g.total} 条探测`;
+  const head = `<tr class="svc-group-row"><td colspan="9">
+    <span class="mono strong">${esc(g.host)}</span>
+    <span class="badge ${tone}">${esc(label)}</span>
+    <span class="svc-group-meta">${counts}</span>
+  </td></tr>`;
+  return head + (g.services || []).map((s) => {
+    const enabled = s.enabled !== false;
+    let status;
+    if (!enabled) status = '<span class="badge mute">已停用</span>';
+    else if (!s.has) status = '<span class="badge mute">无数据</span>';
+    else status = `<span class="dot ${s.ok ? 'ok' : 'crit'}"></span>${s.ok ? '正常' : '失败'}`;
+    const cert = s.certDays === 0
+      ? '<span class="badge crit">已过期</span>'
+      : s.certDays > 0
+        ? `<span class="badge ${s.certDays <= 14 ? 'crit' : s.certDays <= 30 ? 'warn' : 'mute'}">${s.certDays} 天</span>`
+        : '—';
+    const loss = Number(s.lossPct || 0);
+    const jitter = Number(s.jitterMs || 0);
+    const up = Number(s.uptime || 0);
+    const node = s.nodeId ? esc(s.nodeName || s.nodeId) : '<span class="text-faint">未关联</span>';
+    const upCell = s.has || up > 0
+      ? `<span class="badge ${up >= 99 ? 'ok' : up >= 95 ? 'warn' : 'crit'}">${up.toFixed(1)}%</span>`
+      : '—';
+    return `<tr>
+      <td class="strong">${esc(s.name)}</td>
+      <td>${node}</td>
+      <td><span class="badge mute">${esc(String(s.type || '').toUpperCase())}</span></td>
+      <td class="mono target-cell" title="${esc(s.target)}">${esc(s.target)}</td>
+      <td>${status}</td>
+      <td class="num mono">${s.has && s.latencyMs ? s.latencyMs + 'ms' : '—'}</td>
+      <td class="num mono cell-compact">${loss > 0 ? `<span class="${loss >= 10 ? 'text-crit' : 'text-warn'}">${loss.toFixed(1)}%</span>` : '0%'} / ${jitter ? jitter.toFixed(0) + 'ms' : '—'}</td>
+      <td class="num">${cert}</td>
+      <td class="num">${upCell}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function viewServices() {
+  const [svcs, nodes, svcCompare] = await Promise.all([
+    api('/api/services'),
+    api('/api/nodes').catch(() => []),
+    api('/api/services/compare').catch(() => null),
+  ]);
+  state.data.nodes = nodes;
+  const list = svcs.filter((s) => matchesSearch([s.name, s.target, s.type, s.enabled === false ? '已停用' : '']));
+  $('#view').innerHTML = `
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">服务探测</h2>
+        ${sectionActions(`${list.length}/${svcs.length} 个目标 · 由服务端主动探测`, '<button class="btn sm primary" id="svcAdd">＋ 新增探测</button>')}
+      </div>
+      <div class="table-wrap"><table class="services-table" data-page-size="10">
+        <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th>
+          <th class="num" title="最近一次探测的往返延迟">延迟</th><th class="num" title="ICMP 探测的丢包率与延迟抖动">丢包 / 抖动</th><th class="num" title="HTTPS 目标的证书剩余天数">证书</th><th class="num" title="最近 24 小时探测成功率">24 小时可用率</th><th>最近 2 小时</th><th class="num">操作</th></tr></thead>
+        <tbody>${list.map((s) => {
+          const spark = (s.spark || []).slice(-120).map((p) => p[1]);
+          const up = s.uptime || 0;
+          const cd = s.certDays;
+          const enabled = s.enabled !== false;
+          const certCell = cd === 0
+            ? '<span class="badge crit">已过期</span>'
+            : cd > 0
+              ? `<span class="badge ${cd <= 14 ? 'crit' : cd <= 30 ? 'warn' : 'mute'}">${cd} 天</span>`
+              : '—';
+          const loss = Number(s.lossPct || 0);
+          const jitter = Number(s.jitterMs || 0);
+          return `<tr>
+            <td><span class="dot ${!enabled ? 'off' : s.ok ? 'ok' : 'crit'}"></span>${enabled ? '' : ' <span class="badge mute">已停用</span>'}</td>
+            <td class="strong">${esc(s.name)}</td>
+            <td><span class="badge mute">${esc(s.type.toUpperCase())}</span></td>
+            <td class="mono target-cell" title="${esc(s.target)}">${esc(s.target)}</td>
+            <td class="num mono">${s.latencyMs ? s.latencyMs + 'ms' : '—'}</td>
+            <td class="num mono cell-compact">${loss > 0 ? `<span class="${loss >= 10 ? 'text-crit' : 'text-warn'}">${loss.toFixed(1)}%</span>` : '0%'} / ${jitter ? jitter.toFixed(0) + 'ms' : '—'}</td>
+            <td class="num">${certCell}</td>
+            <td class="num"><span class="badge ${up >= 99 ? 'ok' : up >= 95 ? 'warn' : 'crit'}">${up.toFixed(1)}%</span></td>
+            <td class="spark-cell"><div class="spark-box">${sparkline(spark, s.ok ? 'var(--ok)' : 'var(--crit)', 22)}</div></td>
+            <td class="num"><div class="row-actions">
+              <button class="btn tiny" data-svc-test="${esc(s.id)}">检测</button>
+              <button class="btn tiny" data-svc-edit="${esc(s.id)}">编辑</button>
+              <button class="btn tiny" data-svc-toggle="${esc(s.id)}">${enabled ? '停用' : '启用'}</button>
+              <button class="btn tiny danger" data-svc-del="${esc(s.id)}">删除</button>
+            </div></td>
+          </tr>`;
+        }).join('') || `<tr><td colspan="10"><div class="empty">尚未配置服务探测目标</div></td></tr>`}</tbody>
+      </table></div>
+    </section>
+    ${serviceCompareSection(svcCompare)}`;
+
+  $('#svcAdd').onclick = () => openServiceDialog(null, nodes);
+  $$('[data-svc-test]').forEach((b) => {
+    b.onclick = () => {
+      const svc = svcs.find((x) => x.id === b.dataset.svcTest);
+      if (svc) testServiceNow(svc, b);
+    };
+  });
+  $$('[data-svc-edit]').forEach((b) => {
+    b.onclick = () => {
+      const svc = svcs.find((x) => x.id === b.dataset.svcEdit);
+      if (svc) openServiceDialog(svc, nodes);
+    };
+  });
+  $$('[data-svc-toggle]').forEach((b) => {
+    b.onclick = async () => {
+      const svc = svcs.find((x) => x.id === b.dataset.svcToggle);
+      if (!svc) return;
+      b.disabled = true;
+      try {
+        await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: svc.name, type: svc.type, target: svc.target,
+            interval: svc.interval, nodeId: svc.nodeId || '', enabled: svc.enabled === false,
+          }),
+        });
+        toast(svc.enabled === false ? '探测已启用' : '探测已停用');
+        viewServices();
+      } catch (e) {
+        toast('操作失败：' + e.message, 'err');
+        b.disabled = false;
+      }
+    };
+  });
+  $$('[data-svc-del]').forEach((b) => {
+    b.onclick = async () => {
+      if (!(await modalConfirm('删除探测目标', '确认删除该探测目标？其历史探测数据会一并删除。',
+        { danger: true, okText: '删除' }))) return;
+      b.disabled = true;
+      try {
+        await adminApi('/api/admin/services/' + encodeURIComponent(b.dataset.svcDel), { method: 'DELETE' });
+        toast('探测目标已删除');
+        viewServices();
+      } catch (e) {
+        toast('删除失败：' + e.message, 'err');
+        b.disabled = false;
+      }
+    };
+  });
+}
+
+// openServiceDialog 新增或编辑探测目标。后端用 PUT 更新，保留探测历史。
+async function testServiceNow(svc, btn) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '检测中…';
+  try {
+    const r = await adminApi('/api/admin/services/' + encodeURIComponent(svc.id) + '/test', { method: 'POST' });
+    if (!r.ok) {
+      toast(`${svc.name} 检测失败：${r.detail || '目标不可达'}`, 'err');
+      return;
+    }
+    const bits = ['连通正常'];
+    if (r.latencyMs) bits.push(r.latencyMs + ' ms');
+    if (r.status) bits.push('HTTP ' + r.status);
+    if (r.certDays >= 0) bits.push(r.certDays === 0 ? '证书已过期' : '证书 ' + r.certDays + ' 天');
+    toast(`${svc.name}：${bits.join(' · ')}`);
+  } catch (e) {
+    toast('检测失败：' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+function openServiceDialog(svc, nodes, after) {
+  const editing = !!svc;
+  const dlg = openDialog(editing ? '编辑探测目标' : '新增探测目标', `
+    <p class="modal-sub">HTTP/HTTPS 会同时校验证书；TCP/DNS 只判断连通性；ICMP 测的是「机器在不在线 + 往返延迟」（仅 IPv4，需控制端内核允许非特权 ping）。间隔最小 10 秒。</p>
+    <form id="svcDialogForm" class="form-grid">
+      ${field('名称', 'name', svc?.name || '', { required: true, placeholder: '例如 example.com' })}
+      ${selectField('类型', 'type', svc?.type || 'https', [{ v: 'https', t: 'HTTPS' }, { v: 'http', t: 'HTTP' }, { v: 'tcp', t: 'TCP' }, { v: 'dns', t: 'DNS' }, { v: 'icmp', t: 'ICMP（ping）' }])}
+      ${field('目标', 'target', svc?.target || '', { required: true, placeholder: 'https://example.com / 1.2.3.4:3306 / 1.1.1.1（ICMP 只填主机）' })}
+      ${field('间隔（秒）', 'interval', String(svc?.interval || 60), { type: 'number', hint: '10–86400 秒' })}
+      ${selectField('归属节点', 'nodeId', svc?.nodeId || '', [{ v: '', t: '不关联' }].concat(nodes.map((n) => ({ v: n.id, t: n.name }))))}
+      ${checkbox('启用探测', 'enabled', editing ? svc.enabled !== false : true)}
+      <div class="form-actions">
+        <button class="btn" type="button" data-close>取消</button>
+        <button class="btn primary" type="submit">${editing ? '保存修改' : '添加'}</button>
+      </div>
+    </form>`);
+  const form = dlg.querySelector('#svcDialogForm');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const d = formData(form);
+    const body = JSON.stringify({
+      name: d.name, type: d.type, target: d.target,
+      interval: Number(d.interval) || 60, nodeId: d.nodeId || '', enabled: !!d.enabled,
+    });
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      if (editing) {
+        await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), { method: 'PUT', body });
+        toast('探测目标已更新');
+      } else {
+        await adminApi('/api/admin/services', { method: 'POST', body });
+        toast('探测目标已添加');
+      }
+      dlg.close();
+      (after || viewServices)();
+    } catch (err) {
+      toast('保存失败：' + err.message, 'err');
+      btn.disabled = false;
+    }
+  };
+  form.querySelector('input[name=name]').focus();
+}

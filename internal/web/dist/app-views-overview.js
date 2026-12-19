@@ -1,0 +1,795 @@
+/* Rollcall 管理台模块：概览 / 节点列表与批量操作
+ * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ */
+'use strict';
+/* Rollcall 管理台模块（按原 app.js 分区行号切分，浏览器按加载顺序执行）
+ * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
+ * 加载顺序见 index.html：app-core → app-tables → app-ui → app-views → app-settings → app.js
+ */
+'use strict';
+/* ---------------- 视图 ---------------- */
+
+function setAlertBadge(n) {
+  const el = $('#navAlertCount');
+  if (!el) return;
+  el.hidden = !n;
+  el.textContent = n;
+}
+
+/* ---------------- live 局部更新 ---------------- */
+
+// 单节点签名：轮询拿到新数据后只重绘真正变化的行。
+function nodeLiveSig(n) { return JSON.stringify(n); }
+
+// 记录“当前 DOM 渲染的是哪份数据”，局部更新据此找出变化的节点。
+// sigs 可由调用方传入，避免同一轮里对每个节点重复序列化。
+function rememberLiveNodes(nodes, sigs) {
+  state.liveNodeSig = sigs || new Map((nodes || []).map((n) => [n.id, nodeLiveSig(n)]));
+}
+
+function overviewGroups(nodes) {
+  const lists = nodes.filter((n) => matchesSearch([n.name, n.provider, n.region, n.group]));
+  const byProvider = new Map();
+  for (const n of lists) {
+    const p = n.provider || '未分类';
+    if (!byProvider.has(p)) byProvider.set(p, []);
+    byProvider.get(p).push(n);
+  }
+  return [...byProvider.entries()]
+    .map(([p, ns]) => ({
+      p, ns,
+      online: ns.filter((n) => n.online).length,
+      cpu: ns.filter((n) => hasNodeData(n)).reduce((a, n) => a + (n.latest.cpuPct || 0), 0) / Math.max(1, ns.filter((n) => hasNodeData(n)).length),
+    }))
+    .sort((a, b) => b.ns.length - a.ns.length);
+}
+
+function overviewKpisHTML(ov) {
+  const expiring = ov.expiring || [];
+  const countParts = [`在线 ${ov.online}`];
+  if (ov.stale) countParts.push(`数据延迟 ${ov.stale}`);
+  if (ov.offline) countParts.push(`离线 ${ov.offline}`);
+  if (ov.noData) countParts.push(`待接入 ${ov.noData}`);
+  return `
+      ${kpi('节点总数', ov.nodes, '', countParts.join(' · '))}
+      ${kpi('活跃告警', ov.activeAlert, '', ov.activeAlert > 0 ? '需关注' : '全部正常')}
+      ${kpi('平均 CPU', ov.avgCpu.toFixed(1), '%', '在线节点均值')}
+      ${kpi('平均内存', ov.avgMem.toFixed(1), '%', '在线节点均值')}
+      ${kpi('服务探测', `${ov.services - ov.svcDown}/${ov.services}`, '', ov.svcDown > 0 ? `${ov.svcDown} 个不可用` : '全部可用')}
+      ${kpi('实时速率', '↓' + rate(ov.rateIn || 0) + '/s', '', '↑ ' + rate(ov.rateOut || 0) + '/s')}
+      ${kpi('本周期流量', bytes(ov.periodUsed || 0), '', (ov.periodQuota || 0) > 0 ? `${((ov.periodUsed || 0) / ov.periodQuota * 100).toFixed(1)}% / ${bytes(ov.periodQuota)}` : '未设配额')}
+      ${kpi('月度成本', '$' + ov.monthlyCost.toFixed(1), '', `${expiring.length} 台 30 天内到期`)}
+      ${kpi('剩余价值', '$' + (ov.remainingValue || 0).toFixed(0), '', '未到期资产按剩余天数折算')}`;
+}
+
+function alertItemInner(n) {
+  const sev = n.state === 'offline' || n.state === 'no_data' ? 'critical' : 'warn';
+  const detail = n.state === 'stale'
+    ? `数据延迟 · 最后上报 ${ago(n.lastSeen)}`
+    : !n.online
+      ? `已失联 · 最后上报 ${ago(n.lastSeen)}`
+      : `CPU ${(n.latest.cpuPct || 0).toFixed(0)}% · 内存 ${pct(n.latest.memUsed, n.latest.memTotal).toFixed(0)}% · 磁盘 ${pct(n.latest.diskUsed, n.latest.diskTotal).toFixed(0)}%`;
+  return `<div class="alert-bar ${sev}"></div>
+            <div class="alert-main">
+              <div class="alert-title">${esc(n.name)}<span class="badge ${sev === 'critical' ? 'crit' : 'warn'}">${n.alerts} 条</span></div>
+              <div class="alert-msg">${detail}</div>
+            </div>`;
+}
+
+function provChipsHTML(rows) {
+  return rows.map((r) => `
+          <button class="prov-chip" data-prov="${esc(r.p)}" title="CPU 均值 ${r.cpu.toFixed(0)}%">
+            <span class="prov-name">${esc(r.p)}</span>
+            <span class="prov-cnt">${r.online}/${r.ns.length}</span>
+          </button>`).join('');
+}
+
+function provRowInner(r) {
+  return `<span class="prov-title">${esc(r.p)}</span>
+              <span class="prov-meta">${r.ns.length} 台 · 在线 ${r.online} · CPU 均值 ${r.cpu.toFixed(0)}%</span>`;
+}
+
+function bindProvChips() {
+  $$('.prov-chip').forEach((c) => {
+    c.onclick = () => {
+      const g = document.getElementById('provrow-' + c.dataset.prov);
+      if (g) g.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+  });
+}
+
+// 概览表格行：单元格带 data-cell，局部更新时按单元格替换。
+function overviewRowCells(n) {
+  const hasData = hasNodeData(n);
+  const st = nodeState(n);
+  const cpu = hasData ? n.latest.cpuPct || 0 : null;
+  const mem = hasData ? pct(n.latest.memUsed, n.latest.memTotal) : null;
+  const disk = hasData ? pct(n.latest.diskUsed, n.latest.diskTotal) : null;
+  const days = n.expireAt ? Math.ceil((new Date(n.expireAt) - Date.now()) / 86400000) : null;
+  return `<td data-cell="state"><span class="dot ${st.tone}"></span> <span class="state-text">${st.text}</span></td>
+            <td class="strong" data-cell="name">${esc(n.name)}${days != null && days <= 30 ? ` <span class="badge ${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}" title="到期 ${esc(n.expireAt)}">${days < 0 ? '已过期' : days + ' 天'}</span>` : ''}${n.agentOutdated ? ` <span class="badge warn" title="Agent ${esc(n.agentVersion || '')} 低于控制端">可升级</span>` : ''}</td>
+            <td data-cell="region">${esc(n.region || '—')}</td>
+            <td style="font-size:11.5px" data-cell="os">${esc(n.host?.os || '—')}</td>
+            <td class="num" data-cell="cpu">${tbar(cpu)}</td>
+            <td class="num" data-cell="mem">${tbar(mem, 80, 92)}</td>
+            <td class="num" data-cell="disk">${tbar(disk, 80, 90)}</td>
+            <td class="num mono" data-cell="load">${hasData ? (n.latest.load1 || 0).toFixed(2) : '—'}</td>
+            <td class="num mono" style="font-size:11px" data-cell="traffic">${hasData ? bytes(n.latest.netRx) + ' / ' + bytes(n.latest.netTx) : '—'}</td>
+            <td class="num" data-cell="uptime">${hasData ? dur(n.latest.uptime) : '—'}</td>
+            <td data-cell="spark"><div class="tspark">${sparkline((n.spark || []).slice(-40).map((p) => p.v), st.tone === 'ok' ? 'var(--accent)' : 'var(--fg-3)', 26)}</div></td>`;
+}
+
+// 节点列表行：勾选列与操作列由外层保留，只替换数据列。
+function nodesRowCells(n) {
+  const hasData = hasNodeData(n);
+  const st = nodeState(n);
+  const cpu = hasData ? n.latest.cpuPct || 0 : null;
+  const mem = hasData ? pct(n.latest.memUsed, n.latest.memTotal) : null;
+  const disk = hasData ? pct(n.latest.diskUsed, n.latest.diskTotal) : null;
+  const dash = '—';
+  const flag = flagEmoji(n.country);
+  const osLabel = osBadge(n.host?.os);
+  return `<td data-cell="state"><span class="dot ${st.tone}"></span> <span class="state-text">${st.text}</span></td>
+            <td class="strong" data-cell="name">${esc(n.name)}${n.agentOutdated ? ` <span class="badge warn badge-click" data-node-upgrade="${esc(n.id)}" title="Agent ${esc(n.agentVersion || '')} 低于控制端 ${esc(state.serverVersion || '')} —— 点击获取该机器的升级命令">可升级</span>` : ''}</td>
+            <td data-cell="provider">${esc(n.provider || '—')}</td>
+            <td data-cell="region">${flag ? `<span title="${esc(n.country)}">${flag}</span> ` : ''}${esc(n.region || '—')}</td>
+            <td class="os-cell" data-cell="os">${osLabel ? `<span class="os-badge" title="${esc(n.host?.os || '')}">${osLabel}</span>` : ''}${esc(n.host?.os || '—')}</td>
+            <td class="num mono${cpu > 85 ? ' text-crit' : ''}" data-cell="cpu">${cpu == null ? dash : cpu.toFixed(0) + '%'}</td>
+            <td class="num mono" data-cell="mem">${mem == null ? dash : mem.toFixed(0) + '%'}</td>
+            <td class="num mono${disk > 88 ? ' text-crit' : ''}" data-cell="disk">${disk == null ? dash : disk.toFixed(0) + '%'}</td>
+            <td class="num mono" data-cell="load">${hasData ? (n.latest.load1 || 0).toFixed(2) : dash}</td>
+            <td class="num" data-cell="uptime">${hasData ? dur(n.latest.uptime) : dash}</td>
+            <td class="num mono" data-cell="traffic">${hasData ? bytes(n.latest.netRx) : dash}</td>`;
+}
+
+function filteredNodes(nodes) {
+  const f = state.nodeFilter;
+  return nodes.filter((n) => {
+    const st = n.state || (n.online ? 'online' : 'offline');
+    if (f.provider && (n.provider || '') !== f.provider) return false;
+    if (f.group && (n.group || '') !== f.group) return false;
+    if (f.state && st !== f.state) return false;
+    return matchesSearch([n.name, n.provider, n.region, n.group, n.host?.os]);
+  });
+}
+
+// 按 data-cell 原位替换行内单元格。结构对不上时返回 false，交给整页重绘兜底。
+function applyLiveCells(row, html) {
+  if (!row) return false;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<table><tbody><tr>' + html + '</tr></tbody></table>';
+  const src = tpl.content.querySelector('tr');
+  if (!src) return false;
+  for (const td of src.children) {
+    const cell = row.querySelector('[data-cell="' + td.dataset.cell + '"]');
+    if (!cell) return false;
+    cell.className = td.className;
+    cell.innerHTML = td.innerHTML;
+  }
+  return true;
+}
+
+// patchLive 只更新当前列表页的节点行与概览数字。
+// 节点增删、筛选结果、分组顺序或告警集合变化时返回 false，由调用方整页重绘。
+function patchLive(ov, nodes) {
+  if (!state.liveNodeSig || state.rendering) return false;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const sigs = new Map(nodes.map((n) => [n.id, nodeLiveSig(n)]));
+
+  if (state.route === 'nodes') {
+    // 服务商/分组下拉是渲染时生成的：集合变了就整页重绘，避免筛选项与实际节点脱节。
+    const providers = [...new Set(nodes.map((n) => n.provider).filter(Boolean))].sort();
+    const groups = [...new Set(nodes.map((n) => n.group).filter(Boolean))].sort();
+    const provOpts = $$('#filterProvider option').slice(1).map((o) => o.value);
+    const groupOpts = $$('#filterGroup option').slice(1).map((o) => o.value);
+    if (provOpts.join('\n') !== providers.join('\n') || groupOpts.join('\n') !== groups.join('\n')) return false;
+
+    const list = filteredNodes(nodes);
+    const rows = $$('.nodes-table tbody tr[data-node]');
+    if (rows.length !== list.length) return false;
+    const rowById = new Map(rows.map((tr) => [tr.dataset.node, tr]));
+    for (let i = 0; i < rows.length; i++) if (rows[i].dataset.node !== list[i].id) return false;
+    // 筛选时增删的节点可能不改变可见行，但「x / y 台」的总数会变。
+    const countMeta = document.getElementById('nodesCountMeta');
+    if (countMeta) countMeta.textContent = `${list.length}/${nodes.length} 台`;
+    for (const n of list) {
+      if (state.liveNodeSig.get(n.id) === sigs.get(n.id)) continue;
+      if (!applyLiveCells(rowById.get(n.id), nodesRowCells(n))) return false;
+    }
+    rememberLiveNodes(nodes, sigs);
+    return true;
+  }
+
+  if (state.route !== 'overview') return false;
+
+  const groups = overviewGroups(nodes);
+  const order = groups.flatMap((r) => r.ns.map((n) => n.id));
+  const rows = $$('.node-table tbody tr[data-node]');
+  if (rows.length !== order.length) return false;
+  const rowById = new Map(rows.map((tr) => [tr.dataset.node, tr]));
+  for (let i = 0; i < rows.length; i++) if (rows[i].dataset.node !== order[i]) return false;
+
+  const alerting = nodes.filter((n) => n.alerts > 0);
+  // 分页后 DOM 只呈现当前页切片：与切片比对而不是全量；
+  // 总数变化但当前页仍有效时，仅刷新计数行而不是整页重绘。
+  const alertPages = Math.max(1, Math.ceil(alerting.length / ALERT_PAGE_SIZE));
+  if (!Number.isInteger(state.alertPage) || state.alertPage < 1 || state.alertPage > alertPages) return false;
+  const pageSlice = alerting.slice((state.alertPage - 1) * ALERT_PAGE_SIZE, state.alertPage * ALERT_PAGE_SIZE);
+  const alertEls = $$('.alert-item[data-node]');
+  if (pageSlice.length !== alertEls.length) return false;
+  for (let i = 0; i < alertEls.length; i++) if (alertEls[i].dataset.node !== pageSlice[i].id) return false;
+  const alertMeta = $('#alertMeta');
+  if (alertMeta) alertMeta.textContent = `${alerting.length} 台节点异常${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
+
+  const kpis = $('.kpis');
+  if (!kpis) return false;
+  kpis.innerHTML = overviewKpisHTML(ov);
+  setAlertBadge(ov.activeAlert || 0);
+
+  const strip = $('.prov-strip');
+  if (strip) {
+    strip.innerHTML = provChipsHTML(groups);
+    bindProvChips();
+  }
+  for (const r of groups) {
+    const head = document.getElementById('provrow-' + r.p);
+    if (!head || !head.firstElementChild) return false;
+    head.firstElementChild.innerHTML = provRowInner(r);
+  }
+
+  const alertById = new Map(alerting.map((n) => [n.id, n]));
+  for (const el of alertEls) el.innerHTML = alertItemInner(alertById.get(el.dataset.node));
+
+  for (const id of order) {
+    const n = byId.get(id);
+    if (state.liveNodeSig.get(id) === sigs.get(id)) continue;
+    if (!applyLiveCells(rowById.get(id), overviewRowCells(n))) return false;
+  }
+  rememberLiveNodes(nodes, sigs);
+  return true;
+}
+
+const TOP_METRICS = [
+  ['cpu', 'CPU', (v) => fixed(v, 1) + '%'],
+  ['mem', '内存', (v) => fixed(v, 1) + '%'],
+  ['disk', '磁盘', (v) => fixed(v, 1) + '%'],
+  ['net', '网速', (v) => bytes(v) + '/s'],
+];
+
+function topListHTML(trend, metric) {
+  const list = (trend && trend.top && trend.top[metric]) || [];
+  if (!list.length) return '<div class="empty">暂无数据</div>';
+  const fmt = (TOP_METRICS.find((m) => m[0] === metric) || TOP_METRICS[0])[2];
+  const max = Math.max(...list.map((x) => x.value), 1);
+  return list.map((n, i) => `
+    <div class="top-row row-click" data-node="${esc(n.id)}">
+      <span class="top-rank">${i + 1}</span>
+      <span class="top-name" title="${esc(n.name)}">${esc(n.name)}</span>
+      <span class="top-bar"><i style="width:${Math.max(2, (n.value / max) * 100).toFixed(1)}%"></i></span>
+      <span class="top-val mono">${esc(fmt(n.value))}</span>
+    </div>`).join('');
+}
+
+// fleetTrendHTML 计算机群级趋势与资源 Top。
+// 数据来自 /api/overview/trend：服务端已按 5m/1h 桶聚合，
+// 前端只负责画图与切换 Top 指标，不再自己合并各节点序列。
+function fleetTrendHTML(trend) {
+  if (!trend || !Array.isArray(trend.points) || trend.points.length < 2) return '';
+  const times = trend.points.map((p) => p.t);
+  const cpu = trend.points.map((p) => p.cpu);
+  const mem = trend.points.map((p) => p.mem);
+  const last = trend.points[trend.points.length - 1];
+  const ranges = [['24h', '24 小时'], ['7d', '7 天']];
+  const metric = state.ovTopMetric || 'cpu';
+  return `
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">机群趋势</h2>
+        <div class="seg" role="group" aria-label="趋势时间范围">
+          ${ranges.map(([k, t]) => `<button class="btn sm ${state.ovRange === k ? 'primary' : ''}" data-ov-range="${k}">${t}</button>`).join('')}
+        </div>
+      </div>
+      <div class="fleet-grid">
+        <div class="panel chart-panel">
+          <div class="panel-head">
+            <span>平均 CPU</span>
+            <span class="mono">${fixed(last.cpu, 1)}%</span>
+          </div>
+          ${areaChart(cpu, 'var(--accent)', { times, label: 'CPU', height: 120, fmt: (v) => fixed(v, 1) + '%' })}
+        </div>
+        <div class="panel chart-panel">
+          <div class="panel-head">
+            <span>平均内存</span>
+            <span class="mono">${fixed(last.mem, 1)}%</span>
+          </div>
+          ${areaChart(mem, 'var(--ok)', { times, label: '内存', height: 120, fmt: (v) => fixed(v, 1) + '%' })}
+        </div>
+      </div>
+      <div class="panel top-panel">
+        <div class="panel-head">
+          <span>资源占用 Top 8</span>
+          <div class="seg" role="group" aria-label="Top 指标">
+            ${TOP_METRICS.map(([k, t]) => `<button class="btn sm ${metric === k ? 'primary' : ''}" data-ov-top="${k}">${t}</button>`).join('')}
+          </div>
+        </div>
+        <div id="topList">${topListHTML(trend, metric)}</div>
+      </div>
+    </section>`;
+}
+
+async function viewOverview() {
+  const [ov, nodes, trend] = await Promise.all([
+    api('/api/overview'), api('/api/nodes'),
+    api('/api/overview/trend?range=' + encodeURIComponent(state.ovRange)).catch(() => null),
+  ]);
+  state.data.nodes = nodes;
+  state.data.trend = trend;
+  // 静默轮询用它判断"数据是否真的变了"，避免每次轮询都整体重绘：
+  // 重绘会重建搜索框、打断输入，也会让 KPI 数字闪一下。
+  state.liveSig = JSON.stringify([ov, nodes]);
+  state.livePending = false;
+  setAlertBadge(ov.activeAlert || 0);
+
+  const providerRows = overviewGroups(nodes);
+  const lists = providerRows.flatMap((r) => r.ns);
+  const alerting = nodes.filter((n) => n.alerts > 0);
+  // 分页：页码越界（数据变化后）回到第 1 页，保证渲染的切片始终有效。
+  const alertPages = Math.max(1, Math.ceil(alerting.length / ALERT_PAGE_SIZE));
+  if (!Number.isInteger(state.alertPage) || state.alertPage < 1 || state.alertPage > alertPages) state.alertPage = 1;
+  const alertPageItems = alerting.slice((state.alertPage - 1) * ALERT_PAGE_SIZE, state.alertPage * ALERT_PAGE_SIZE);
+  const alertMetaText = `${alerting.length} 台节点异常${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
+
+  $('#view').innerHTML = `
+    <div class="kpis">${overviewKpisHTML(ov)}</div>
+
+    ${alerting.length ? `
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">正在告警</h2>
+        <span class="section-meta" id="alertMeta">${alertMetaText}</span>
+      </div>
+      <div class="panel">
+        ${alertPageItems.map((n) => `
+          <div class="alert-item" style="cursor:pointer" data-node="${esc(n.id)}">${alertItemInner(n)}</div>`).join('')}
+        ${alertPages > 1 ? `
+        <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
+          <button class="btn tiny" id="alertPrev" type="button"${state.alertPage <= 1 ? ' disabled' : ''}>‹ 上一页</button>
+          <span class="section-meta">${state.alertPage} / ${alertPages}</span>
+          <button class="btn tiny" id="alertNext" type="button"${state.alertPage >= alertPages ? ' disabled' : ''}>下一页 ›</button>
+        </div>` : ''}
+      </div>
+    </section>` : ''}
+
+    ${fleetTrendHTML(trend)}
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">节点状态</h2>
+        ${sectionActions(`${lists.length} 台 · 按服务商分组`, '<button class="btn sm primary" id="wizBtn">＋ 接入节点</button>')}
+      </div>
+      <div class="prov-strip">${provChipsHTML(providerRows)}</div>
+      <div class="table-wrap"><table class="node-table" data-page-size="10">
+        <thead><tr>
+          <th>状态</th><th>节点</th><th>位置</th><th>系统</th>
+          <th class="num">CPU</th><th class="num">内存</th><th class="num">磁盘</th>
+          <th class="num">负载</th><th class="num">流量 ↓/↑</th><th class="num">在线</th><th>24 小时 CPU</th>
+        </tr></thead>
+        <tbody>
+          ${providerRows.map((r) => `
+            <tr class="prov-row" id="provrow-${esc(r.p)}"><td colspan="11">${provRowInner(r)}</td></tr>
+            ${r.ns.map((n) => `<tr data-node="${esc(n.id)}" style="cursor:pointer">${overviewRowCells(n)}</tr>`).join('')}
+          `).join('') || `<tr><td colspan="11"><div class="empty">没有匹配的节点</div></td></tr>`}
+        </tbody>
+      </table></div>
+    </section>
+  `;
+
+  const wiz = $('#wizBtn');
+  if (wiz) wiz.onclick = showAgentWizard;
+  const aprev = $('#alertPrev');
+  if (aprev) aprev.onclick = () => { if (state.alertPage > 1) { state.alertPage--; viewOverview(); } };
+  const anext = $('#alertNext');
+  if (anext) anext.onclick = () => { state.alertPage++; viewOverview(); };
+  $$('[data-ov-range]').forEach((b) => {
+    b.onclick = () => {
+      if (state.ovRange === b.dataset.ovRange) return;
+      state.ovRange = b.dataset.ovRange;
+      viewOverview();
+    };
+  });
+  $$('[data-ov-top]').forEach((b) => {
+    b.onclick = () => {
+      state.ovTopMetric = b.dataset.ovTop;
+      $$('[data-ov-top]').forEach((x) => x.classList.toggle('primary', x === b));
+      const box = $('#topList');
+      if (box) box.innerHTML = topListHTML(trend, state.ovTopMetric);
+      bindNodeClicks();
+    };
+  });
+  bindProvChips();
+  bindNodeClicks();
+  rememberLiveNodes(nodes);
+}
+
+async function viewNodes() {
+  // 筛选条件入 URL（#/nodes?provider=..&group=..&state=..）：刷新/分享可还原，
+  // 也便于把「某分组当前离线的机器」这条链接发给未来的自己。
+  // 路由只取 path 段，带查询串不会误入节点详情。
+  const hq = location.hash.split('?')[1];
+  if (hq) {
+    const qp = new URLSearchParams(hq);
+    if (qp.has('provider')) state.nodeFilter.provider = qp.get('provider') || '';
+    if (qp.has('group')) state.nodeFilter.group = qp.get('group') || '';
+    if (qp.has('state')) state.nodeFilter.state = qp.get('state') || '';
+  }
+  const nodes = state.data.nodes || await api('/api/nodes');
+  state.data.nodes = nodes;
+  const providers = [...new Set(nodes.map((n) => n.provider).filter(Boolean))].sort();
+  const groups = [...new Set(nodes.map((n) => n.group).filter(Boolean))].sort();
+  const f = state.nodeFilter;
+  // 台账里已不存在的选项自动失效，避免筛选后永远为空。
+  if (f.provider && !providers.includes(f.provider)) f.provider = '';
+  if (f.group && !groups.includes(f.group)) f.group = '';
+  const list = filteredNodes(nodes);
+  const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
+  // 状态 chips：计数基于「仅按服务商/分组过滤」的集合（ facet 口径，
+  // 点进某个状态前就知道该状态有几台）；零数量的状态置灰不可点。
+  const stateBase = nodes.filter((n) => (!f.provider || n.provider === f.provider) && (!f.group || n.group === f.group));
+  const stateCount = (s) => stateBase.filter((n) => (n.state || (n.online ? 'online' : 'offline')) === s).length;
+  const stateChips = [
+    ['', '全部', stateBase.length],
+    ['online', '在线', stateCount('online')],
+    ['stale', '数据延迟', stateCount('stale')],
+    ['offline', '离线', stateCount('offline')],
+    ['no_data', '待接入', stateCount('no_data')],
+  ].map(([v, label, cnt]) =>
+    `<button type="button" class="state-chip${f.state === v ? ' on' : ''}" data-state-chip="${v}"${cnt === 0 && v !== '' ? ' disabled' : ''}>${label} <span class="mono">${cnt}</span></button>`
+  ).join('');
+  // 视图模式：表格 / 卡片。首次访问按屏幕宽度给默认（移动端卡片更易读），
+  // 之后记住选择。卡片模式没有复选框，批量操作条只在表格模式渲染。
+  const viewMode = localStorage.getItem('rollcall-nodes-view')
+    || (window.matchMedia('(max-width: 720px)').matches ? 'cards' : 'table');
+
+  $('#view').innerHTML = `
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">全部节点</h2>
+        ${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length} 台</span>`, '<button class="btn sm" id="nezhaBtn" type="button">⇩ 从 Nezha 迁移</button><button class="btn sm primary" id="wizBtn2">＋ 接入节点</button>')}
+      </div>
+      <div class="filter-bar">
+        <select id="filterProvider" aria-label="按服务商筛选">${opt('', '全部服务商', f.provider)}${providers.map((p) => opt(p, p, f.provider)).join('')}</select>
+        <select id="filterGroup" aria-label="按分组筛选">${opt('', '全部分组', f.group)}${groups.map((g) => opt(g, g, f.group)).join('')}</select>
+        <div class="state-chips" role="group" aria-label="按状态筛选">${stateChips}</div>
+        <button class="btn sm" id="filterReset" type="button">重置筛选</button>
+        <span class="state-chips" role="group" aria-label="视图模式">
+          <button type="button" class="state-chip${viewMode === 'table' ? ' on' : ''}" data-view-mode="table" title="表格视图（支持批量操作）">表格</button>
+          <button type="button" class="state-chip${viewMode === 'cards' ? ' on' : ''}" data-view-mode="cards" title="卡片视图（移动端推荐）">卡片</button>
+        </span>
+        ${(f.provider || f.group || f.state || state.search) ? `<span class="section-meta">已启用筛选</span>` : ''}
+      </div>
+      ${viewMode === 'cards'
+        ? `<div class="node-grid">${list.map(nodeCard).join('') || '<div class="empty" style="grid-column:1/-1">没有匹配的节点</div>'}</div>
+           <p class="field-hint" style="margin-top:8px">批量操作请切换到表格视图</p>`
+        : `
+      <div id="batchBar" hidden class="batch-bar">
+        <span style="font-size:12px;color:var(--fg-2)">已选 <b id="batchCount" class="mono">0</b> 台</span>
+        <span style="flex:1"></span>
+        <button class="btn tiny" data-batch="group">改分组</button>
+        <button class="btn tiny" data-batch="provider">改服务商</button>
+        <button class="btn tiny" data-batch="region">改地区</button>
+        <button class="btn tiny" data-batch="expire">改到期日</button>
+        <button class="btn tiny" data-batch="currency">改币种</button>
+        <button class="btn tiny" data-batch="weight">改权重</button>
+        <button class="btn tiny" data-batch="favorite">改收藏</button>
+        <button class="btn tiny" data-batch="exempt">告警豁免</button>
+        <button class="btn tiny" data-batch="traffic">改流量</button>
+        <button class="btn tiny" data-batch="tags">改标签</button>
+        <button class="btn tiny" data-batch="upgrade">加入升级清单</button>
+        <button class="btn tiny danger" data-batch="delete">删除</button>
+      </div>
+      <div class="table-wrap"><table class="nodes-table" data-page-size="10">
+        <thead><tr>
+          <th class="col-check"><input type="checkbox" id="selAll" aria-label="全选"></th>
+          <th title="在线 / 离线：15 分钟无上报判为离线">状态</th><th>节点</th><th>服务商</th><th title="机房所在地区">位置</th><th title="操作系统与内核">系统</th>
+          <th class="num" title="当前 CPU 使用率">CPU</th><th class="num" title="当前内存使用率">内存</th><th class="num" title="磁盘空间使用率">磁盘</th>
+          <th class="num" title="1 / 5 / 15 分钟平均负载">负载</th><th class="num" title="自上次开机起的运行时长">运行时长</th><th class="num" title="实时网速与计费周期用量">流量</th><th class="num">操作</th>
+        </tr></thead>
+        <tbody>${list.map((n) => `<tr class="row-click" data-node="${esc(n.id)}">
+            <td><input type="checkbox" class="row-sel" data-id="${esc(n.id)}" aria-label="选择 ${esc(n.name)}"></td>
+            ${nodesRowCells(n)}
+            <td class="num"><div class="row-actions">
+              ${n.agentOutdated ? `<button class="btn tiny primary" data-node-upgrade="${esc(n.id)}" title="获取该机器的 Agent 升级命令">升级</button>` : ''}
+              <button class="btn tiny" data-node-edit="${esc(n.id)}">编辑</button>
+              <button class="btn tiny" data-node-agent="${esc(n.id)}">接入</button>
+            </div></td>
+          </tr>`).join('') || `<tr><td colspan="13"><div class="empty">没有匹配的节点</div></td></tr>`}</tbody>
+      </table></div>`}
+    </section>`;
+  bindNodeClicks();
+  const wiz2 = document.getElementById('wizBtn2');
+  if (wiz2) wiz2.onclick = showAgentWizard;
+  const nzBtn = document.getElementById('nezhaBtn');
+  if (nzBtn) nzBtn.onclick = showNezhaImport;
+  // 筛选变化后把条件写回 URL（replaceState 不产生多余历史记录）。
+  const syncNodesHash = () => {
+    const ff = state.nodeFilter;
+    const qp = new URLSearchParams();
+    if (ff.provider) qp.set('provider', ff.provider);
+    if (ff.group) qp.set('group', ff.group);
+    if (ff.state) qp.set('state', ff.state);
+    const q = qp.toString();
+    history.replaceState(null, '', location.pathname + location.search + '#/nodes' + (q ? '?' + q : ''));
+  };
+  const bindFilter = (id, key) => {
+    const el = document.getElementById(id);
+    if (el) el.onchange = () => { state.nodeFilter[key] = el.value; syncNodesHash(); viewNodes(); };
+  };
+  bindFilter('filterProvider', 'provider');
+  bindFilter('filterGroup', 'group');
+  $$('[data-state-chip]').forEach((b) => {
+    b.onclick = () => { state.nodeFilter.state = b.dataset.stateChip || ''; syncNodesHash(); viewNodes(); };
+  });
+  $$('[data-view-mode]').forEach((b) => {
+    b.onclick = () => {
+      localStorage.setItem('rollcall-nodes-view', b.dataset.viewMode);
+      viewNodes();
+    };
+  });
+  const reset = document.getElementById('filterReset');
+  if (reset) reset.onclick = () => {
+    state.nodeFilter = { provider: '', group: '', state: '' };
+    syncNodesHash();
+    viewNodes();
+  };
+  $$('[data-node-upgrade]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const id = b.dataset.nodeUpgrade;
+      const n = (state.data.nodes || []).find((x) => x.id === id);
+      if (n) showNodeUpgrade(n).catch((err) => toast('打开升级指引失败：' + err.message, 'err'));
+    };
+  });
+  $$('[data-node-edit]').forEach((b) => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        await editNodeById(b.dataset.nodeEdit, viewNodes);
+      } catch (err) { toast('读取节点失败：' + err.message, 'err'); }
+    };
+  });
+  $$('[data-node-agent]').forEach((b) => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        const n = await adminApi('/api/admin/nodes/' + encodeURIComponent(b.dataset.nodeAgent));
+        showAgentConfig(n);
+      } catch (err) { toast('读取接入信息失败：' + err.message, 'err'); }
+    };
+  });
+  bindBatchOps(list);
+  rememberLiveNodes(nodes);
+}
+
+// bindBatchOps 节点多选与批量操作。
+// 行点击仍是"进入详情"，勾选列单独处理 —— 复选框的 click 不再冒泡触发行跳转。
+function bindBatchOps(list) {
+  const bar = document.getElementById('batchBar');
+  const count = document.getElementById('batchCount');
+  if (!bar) return;
+  const checked = () => $$('.row-sel').filter((c) => c.checked).map((c) => c.dataset.id);
+  const sync = () => {
+    const ids = checked();
+    bar.hidden = ids.length === 0;
+    if (count) count.textContent = String(ids.length);
+  };
+  $$('.row-sel').forEach((c) => {
+    c.onclick = (e) => { e.stopPropagation(); sync(); };
+  });
+  const selAll = document.getElementById('selAll');
+  if (selAll) {
+    selAll.onclick = (e) => {
+      e.stopPropagation();
+      $$('.row-sel').forEach((c) => { c.checked = selAll.checked; });
+      sync();
+    };
+  }
+  const reload = () => { state.data.nodes = null; viewNodes(); };
+  const PROMPTS = {
+    group: { label: '新分组名', ph: '例如：prod', def: '' },
+    provider: { label: '服务商', ph: '例如：棉花云', def: '' },
+    region: { label: '地区', ph: '例如：香港', def: '' },
+    expire: { label: '到期日（YYYY-MM-DD，留空清除）', ph: '2027-01-31', def: '' },
+    currency: { label: '币种（USD / CNY）', ph: 'USD', def: 'USD' },
+  };
+  $$('[data-batch]').forEach((b) => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const ids = checked();
+      if (!ids.length) { toast('请先勾选节点', 'err'); return; }
+      const action = b.dataset.batch;
+      if (action === 'delete') {
+        const names = ids.map((id) => { const n = list.find((x) => x.id === id); return n ? n.name : id; });
+        if (!(await modalConfirm('批量删除节点',
+          `确认删除 ${ids.length} 台节点？\n\n${names.join('、')}\n\n历史数据会一并删除，且无法恢复。`,
+          { danger: true, okText: '删除' }))) return;
+        try {
+          const res = await adminApi('/api/admin/nodes/batch', {
+            method: 'POST',
+            body: JSON.stringify({ ids, action: 'delete' }),
+          });
+          toast(`已删除 ${res.changed} 台节点`);
+          reload();
+        } catch (err) { toast('删除失败：' + err.message, 'err'); }
+        return;
+      }
+      if (action === 'upgrade') { openUpgradeBatchDialog(list, ids, reload); return; }
+      if (action === 'traffic') { openBatchTrafficDialog(ids, reload); return; }
+      if (action === 'tags') { openBatchTagsDialog(ids, reload); return; }
+      if (action === 'favorite') { openBatchFavoriteDialog(ids, reload); return; }
+      if (action === 'exempt') { openBatchExemptDialog(ids, reload); return; }
+      if (action === 'weight') {
+        const v = await modalPrompt('修改排序权重', '排序权重（-1000–1000，数字越小越靠前）', {
+          type: 'number', value: '0', min: -1000, max: 1000,
+          hint: `将应用到 ${ids.length} 台节点`,
+        });
+        if (v === null) return;
+        const weight = Number(v);
+        if (!Number.isInteger(weight) || weight < -1000 || weight > 1000) {
+          toast('请输入 -1000 到 1000 之间的整数', 'err'); return;
+        }
+        try {
+          await adminApi('/api/admin/nodes/batch', {
+            method: 'POST',
+            body: JSON.stringify({ ids, action: 'weight', weight }),
+          });
+          toast(`已更新 ${ids.length} 台节点`);
+          reload();
+        } catch (err) { toast('批量操作失败：' + err.message, 'err'); }
+        return;
+      }
+      const p = PROMPTS[action];
+      if (!p) return;
+      const v = await modalPrompt('批量修改', p.label, {
+        value: p.def, placeholder: p.ph, hint: `将应用到 ${ids.length} 台节点`,
+      });
+      if (v === null) return;
+      try {
+        await adminApi('/api/admin/nodes/batch', {
+          method: 'POST',
+          body: JSON.stringify({ ids, action, value: v }),
+        });
+        toast(`已更新 ${ids.length} 台节点`);
+        reload();
+      } catch (err) { toast('批量操作失败：' + err.message, 'err'); }
+    };
+  });
+}
+
+// 批量对话框共用提交逻辑：成功后关闭并刷新节点列表。
+function batchDialog(ids, title, bodyHTML, after, buildBody) {
+  const dlg = openDialog(title + '（' + ids.length + ' 台）', `
+    <form id="batchForm" class="form-stack">
+      ${bodyHTML}
+      <div class="form-actions">
+        <button class="btn" type="button" data-close>取消</button>
+        <button class="btn primary" type="submit">应用到 ${ids.length} 台</button>
+      </div>
+    </form>`);
+  const f = dlg.querySelector('#batchForm');
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await adminApi('/api/admin/nodes/batch', {
+        method: 'POST',
+        body: JSON.stringify(Object.assign({ ids }, buildBody(f))),
+      });
+      dlg.close();
+      toast('已更新 ' + ids.length + ' 台节点');
+      (after || (() => {}))();
+    } catch (err) { toast('批量操作失败：' + err.message, 'err'); }
+  };
+}
+
+// openTrafficAdjustDialog 人工校正本周期已用流量。
+// 场景：月中才配好重置日、或机器从别处迁移过来，服务端没见过本周期已跑掉的量，
+// 不补录就永远和服务商面板对不上。填一次即可，之后的增量会继续累加。
+// loginStateHtml 渲染 Agent 自报的 wtmp 采集状态。
+//
+// 刻意不写"正常/异常"这种判定：这批节点上实测到的两种情况（wtmp 多日未写、
+// 或只写 LOGIN_PROCESS 没有登录记录）在数据上无法与"最近确实没人登录"区分。
+// 摆事实 + 一句自查提示，比给一个可能是错的结论有用。
+function loginStateHtml(n) {
+  const st = n.loginState || '';
+  if (!st) {
+    return '<span class="badge mute">未上报</span> Agent 较旧（v1.19.1+ 才报状态）';
+  }
+  if (st === 'unavailable') {
+    return '<span class="badge crit">不可用</span> 读不到 /var/log/wtmp，本机不会有登录告警';
+  }
+  const age = Number(n.loginAge == null ? -1 : n.loginAge);
+  const last = Number(n.loginLastTs || 0);
+  const now = Math.floor(Date.now() / 1000);
+  const wrote = age >= 0 ? `最后写入 ${ago(now - age)}前` : '写入时间未知';
+  const seen = last > 0
+    ? `最后一条登录记录 ${ago(last)}前`
+    : '窗口内没有登录记录';
+  // 登录记录超过一天没更新、或压根没有：给出自查提示（不判定为故障）
+  const suspicious = last === 0 || (now - last) > 86400;
+  const badge = suspicious ? '<span class="badge warn">待确认</span>' : '<span class="badge ok">有记录</span>';
+  const hint = suspicious
+    ? '若你刚登录过这台机器而这里没更新，说明本机 sshd 没把登录写进 wtmp'
+    : '';
+  return `${badge} ${wrote} · ${seen}${hint ? ` <span class="muted">${hint}</span>` : ''}`;
+}
+
+function openTrafficAdjustDialog(nodeId, currentUsed, after) {
+  const gb = (currentUsed / (1024 ** 3)).toFixed(2);
+  const d = openDialog('校正本周期已用流量', `
+    <p class="modal-text">按服务商面板上的数字填一次即可；写入后 Agent 的增量会继续在它之上累加。</p>
+    <div class="field">
+      <span class="field-label">本期已用（GB）</span>
+      <input id="adjGb" type="number" step="0.01" min="0" value="${gb}">
+      <p class="field-hint">当前记录 ${bytes(currentUsed)} · 填 0 表示本周期归零重算</p>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn primary" type="button" id="adjOk">写入</button>
+    </div>`);
+  d.querySelector('#adjOk').onclick = async () => {
+    const val = Number(d.querySelector('#adjGb').value);
+    if (!Number.isFinite(val) || val < 0) { toast('请填写非负数字', 'err'); return; }
+    try {
+      const r = await adminApi(`/api/admin/nodes/${encodeURIComponent(nodeId)}/traffic-adjust`, {
+        method: 'POST', body: JSON.stringify({ usedGb: val }),
+      });
+      d.close();
+      toast(`已校正为 ${bytes(r.after)}`);
+      if (after) after();
+    } catch (err) {
+      toast('校正失败：' + err.message, 'err');
+    }
+  };
+}
+
+function openBatchTrafficDialog(ids, after) {
+  batchDialog(ids, '批量设置流量配额', `
+    <div class="grid-2">
+      ${field('月度配额（GB，0 = 不限制）', 'trafficQuotaGb', '', { type: 'number', placeholder: '0' })}
+      ${field('重置日', 'trafficResetDay', '1', { type: 'number', hint: '每月 1–28 日' })}
+    </div>
+    ${selectField('计费口径', 'trafficMode', 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}
+    <div class="field-hint">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。配额归零表示不限制。</div>`,
+  after, (f) => ({
+    trafficQuotaGb: Number(f.trafficQuotaGb.value) || 0,
+    trafficResetDay: Number(f.trafficResetDay.value) || 0,
+    trafficMode: f.trafficMode.value || 'sum',
+  }));
+}
+
+function openBatchTagsDialog(ids, after) {
+  batchDialog(ids, '批量修改标签', `
+    ${selectField('操作', 'tagMode', 'add', [
+      { v: 'add', t: '追加标签' }, { v: 'remove', t: '移除标签' }, { v: 'replace', t: '替换全部标签' },
+    ])}
+    ${field('标签', 'tags', '', { placeholder: 'cn2, 高防', hint: '逗号分隔，最多 8 个；移除时不存在的标签会被忽略' })}`,
+  after, (f) => ({
+    tagMode: f.tagMode.value,
+    tags: splitTags(f.tags.value),
+  }));
+}
+
+function openBatchFavoriteDialog(ids, after) {
+  batchDialog(ids, '批量设置收藏', `
+    ${selectField('收藏状态', 'favorite', '1', [
+      { v: '1', t: '设为收藏（对比页优先展示）' }, { v: '0', t: '取消收藏' },
+    ])}`,
+  after, (f) => ({ favorite: f.favorite.value === '1' }));
+}
+
+function openBatchExemptDialog(ids, after) {
+  batchDialog(ids, '批量设置告警豁免', `
+    ${selectField('豁免状态', 'exempt', '1', [
+      { v: '1', t: '开启豁免（不再评估任何指标规则，既有告警关闭）' }, { v: '0', t: '关闭豁免（恢复正常评估）' },
+    ])}`,
+  after, (f) => ({ alertExempt: f.exempt.value === '1' }));
+}
