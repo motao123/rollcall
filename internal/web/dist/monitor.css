@@ -12,9 +12,9 @@
   --fg-2: #a4b1c0;
   --fg-3: #7e8b99;
 
-  --accent: #5b93f7;
-  --accent-soft: #16243a;
-  --accent-line: #2c4a7d;
+  --accent: #6ea8d8;
+  --accent-soft: #15212e;
+  --accent-line: #2b4057;
   --ok: #46b45c;
   --warn: #d99b28;
   --crit: #f06a63;
@@ -58,9 +58,10 @@
   --fg-3: #6b7787;
 
   /* 语义色：accent 主色、ok 正常、warn 注意、crit 危险 */
-  --accent: #2563eb;
-  --accent-soft: #eef4ff;
-  --accent-line: #bfd4ff;
+  /* 强调色与管理台 / 公开状态页统一为钢蓝（v1.57.0），不再单独使用亮蓝 */
+  --accent: #2f5d8a;
+  --accent-soft: #eaf0f6;
+  --accent-line: #c3d3e2;
   --ok: #15803d;
   --warn: #b45309;
   --crit: #b91c1c;
@@ -97,9 +98,9 @@ html[data-theme="dark"] {
   --fg-2: #a4b1c0;
   --fg-3: #7e8b99;
 
-  --accent: #5b93f7;
-  --accent-soft: #16243a;
-  --accent-line: #2c4a7d;
+  --accent: #6ea8d8;
+  --accent-soft: #15212e;
+  --accent-line: #2b4057;
   --ok: #46b45c;
   --warn: #d99b28;
   --crit: #f06a63;

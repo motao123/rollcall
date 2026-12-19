@@ -338,6 +338,10 @@ async function viewOverview() {
   if (!Number.isInteger(state.alertPage) || state.alertPage < 1 || state.alertPage > alertPages) state.alertPage = 1;
   const alertPageItems = alerting.slice((state.alertPage - 1) * ALERT_PAGE_SIZE, state.alertPage * ALERT_PAGE_SIZE);
   const alertMetaText = `${alerting.length} 台节点异常${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
+  // 空状态统一带标题与下一步提示；检索无结果时提供「清除检索」按钮。
+  const emptyNodes = state.search
+    ? emptyForSearch('节点')
+    : emptyStateHTML('暂无节点', { hint: '点击右上角「＋ 接入节点」生成安装命令；已有 Agent 的机器可在「节点」页从 Nezha 迁移。' });
 
   $('#view').innerHTML = `
     <div class="kpis">${overviewKpisHTML(ov)}</div>
@@ -352,10 +356,10 @@ async function viewOverview() {
         ${alertPageItems.map((n) => `
           <div class="alert-item" data-s="cursor:pointer" data-node="${esc(n.id)}">${alertItemInner(n)}</div>`).join('')}
         ${alertPages > 1 ? `
-        <div data-s="display:flex;align-items:center;gap:10px;margin-top:10px">
-          <button class="btn tiny" id="alertPrev" type="button"${state.alertPage <= 1 ? ' disabled' : ''}>‹ 上一页</button>
-          <span class="section-meta">${state.alertPage} / ${alertPages}</span>
-          <button class="btn tiny" id="alertNext" type="button"${state.alertPage >= alertPages ? ' disabled' : ''}>下一页 ›</button>
+        <div class="table-pager alert-pager" role="navigation" aria-label="正在告警分页">
+          <button class="btn tiny" id="alertPrev" type="button" aria-label="上一页"${state.alertPage <= 1 ? ' disabled' : ''}>上一页</button>
+          <span class="pager-info" aria-live="polite">第 <b class="mono">${state.alertPage}</b> / ${alertPages} 页 · 共 ${alerting.length} 台</span>
+          <button class="btn tiny" id="alertNext" type="button" aria-label="下一页"${state.alertPage >= alertPages ? ' disabled' : ''}>下一页</button>
         </div>` : ''}
       </div>
     </section>` : ''}
@@ -378,7 +382,7 @@ async function viewOverview() {
           ${providerRows.map((r) => `
             <tr class="prov-row" id="provrow-${esc(r.p)}"><td colspan="11">${provRowInner(r)}</td></tr>
             ${r.ns.map((n) => `<tr data-node="${esc(n.id)}" data-s="cursor:pointer">${overviewRowCells(n)}</tr>`).join('')}
-          `).join('') || `<tr><td colspan="11"><div class="empty">没有匹配的节点</div></td></tr>`}
+          `).join('') || `<tr><td colspan="11" class="cell-empty">${emptyNodes}</td></tr>`}
         </tbody>
       </table></div>
     </section>
@@ -449,6 +453,9 @@ async function viewNodes() {
   // 之后记住选择。卡片模式没有复选框，批量操作条只在表格模式渲染。
   const viewMode = localStorage.getItem('rollcall-nodes-view')
     || (window.matchMedia('(max-width: 720px)').matches ? 'cards' : 'table');
+  const emptyNodes = state.search
+    ? emptyForSearch('节点')
+    : emptyStateHTML('没有符合条件的节点', { hint: '当前筛选条件下没有节点；调整上方服务商 / 分组 / 状态筛选，或点击「重置筛选」。' });
 
   $('#view').innerHTML = `
     <section class="section">
@@ -468,7 +475,7 @@ async function viewNodes() {
         ${(f.provider || f.group || f.state || state.search) ? `<span class="section-meta">已启用筛选</span>` : ''}
       </div>
       ${viewMode === 'cards'
-        ? `<div class="node-grid">${list.map(nodeCard).join('') || '<div class="empty" data-s="grid-column:1/-1">没有匹配的节点</div>'}</div>
+        ? `<div class="node-grid">${list.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}</div>
            <p class="field-hint" data-s="margin-top:8px">批量操作请切换到表格视图</p>`
         : `
       <div id="batchBar" hidden class="batch-bar">
@@ -502,7 +509,7 @@ async function viewNodes() {
               <button class="btn tiny" data-node-edit="${esc(n.id)}">编辑</button>
               <button class="btn tiny" data-node-agent="${esc(n.id)}">接入</button>
             </div></td>
-          </tr>`).join('') || `<tr><td colspan="13"><div class="empty">没有匹配的节点</div></td></tr>`}</tbody>
+          </tr>`).join('') || `<tr><td colspan="13" class="cell-empty">${emptyNodes}</td></tr>`}</tbody>
       </table></div>`}
     </section>`;
   bindNodeClicks();

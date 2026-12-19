@@ -213,6 +213,33 @@ export async function openSession(opts = {}) {
       return file;
     },
 
+    /** 覆盖视口尺寸（CDP 设备指标）；传 null 恢复窗口尺寸。窄屏断言用它精确到 390px。 */
+    async setViewport(size) {
+      if (!size) {
+        await send('Emulation.clearDeviceMetricsOverride');
+        return;
+      }
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: size.width, height: size.height,
+        deviceScaleFactor: size.scale || 1,
+        mobile: !!size.mobile,
+      });
+    },
+
+    /** 整页截图（超出视口的部分一并绘制）；仅用于巡检留档，不参与断言 */
+    async shotPage(name) {
+      const m = await send('Page.getLayoutMetrics');
+      const cs = m.result?.cssContentSize || m.result?.contentSize || { width: width, height: height };
+      const r = await send('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: true,
+        clip: { x: 0, y: 0, width: Math.ceil(cs.width), height: Math.min(Math.ceil(cs.height), 4200), scale: 1 },
+      });
+      const file = path.join(SHOT_DIR, `${name}-${Date.now()}.png`);
+      fs.writeFileSync(file, Buffer.from(r.result.data, 'base64'));
+      return file;
+    },
+
     /** 断言：记录结果，失败自动截图（同一用例只截一次） */
     async ok(name, cond, detail = '') {
       const pass = !!cond;

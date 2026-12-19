@@ -92,8 +92,8 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 |---|---|---|
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
-| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；校验文档断言数、版本号、Go 版本与 index.html 脚本清单一致 |
-| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示（共 46 条断言，示例数据实测 44/44） |
+| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；跨界面强调色一致性；校验文档断言数、版本号、Go 版本与 index.html 脚本清单一致（共 26 项） |
+| 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级（共 54 条断言，示例数据实测 52/52） |
 | 配色 | `node tools/check-contrast.mjs` | 深浅主题 WCAG 对比度 |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
 
@@ -133,3 +133,17 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | Windows Agent | `internal/collect/collect_windows.go`（`//go:build windows`） | kernel32/psapi/iphlpapi 系统调用：CPU、内存、系统盘、负载近似、进程数、TCP 连接数、按网卡汇总收发（按计数器去重 NDIS 过滤驱动镜像；oper=5 才计入）；Swap 不采集（避免 100% 误报）；网卡 32 位计数回绕为已知限制 |
 | v1 API 与 OpenAPI | `web/apiv1_more.go`、`web/openapi.go` | `/api/v1/nodes|services|rules` 分页；`/api/v1/openapi.json` 公开；测试对路由表全部 `/api/v1/` 路由与文档 paths 双向比对 |
 | 版本更新提示 | `internal/updatecheck`、`GET /api/admin/update-check`、`-update-check` | 仅提示不替换；netguard 出站策略、不跟随 3xx；成功缓存 6h、失败 2min；要求正式 `vX.Y.Z` 且链接限 `https://github.com/` |
+
+## 10. v1.57.0 前端规范统一与交互反馈
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 设计令牌 | `style.css` `:root` | 间距 `--sp-*`、字号 `--fs-*`、控件高度 `--ctl-h*`、圆角 `--r-*`、动效 `--ease-out/--dur-*`、焦点环 `--focus-ring`、Toast 层级；按钮/表单/弹窗/Toast 统一引用 |
+| 跨界面强调色 | `style.css` / `status.css` / `status.js` / `monitor-panel/index.html` | 统一钢蓝 `#2f5d8a`（深色 `#6ea8d8`），公开页与监控页不再使用亮蓝双色渐变；`frontend-unit.mjs` 的 `testThemeConsistency()` 锁住三处色值与默认值一致 |
+| 主表桌面适配 | `style.css` | `.node-table` 1020px、`.nodes-table` 1040px、`.services-table` `table-layout: fixed` 1040px（服务页 4 个行内操作按钮完整可见） |
+| 表单行内校验 | `app-core.js` | `invalid` 捕获 → 中文 `.field-err`（`role=alert`、`aria-invalid`），输入/变更后自动清除；`field()` 支持 `min/max/minlength/maxlength/step/pattern/title` |
+| 请求与错误态 | `app-core.js` `api()`、`app-admin.js` `adminApi()`、`app.js` | 优先使用服务端 `{error}` 文案；超时（12s/30s）与断网分别归类；失败页 `.error-state` 带「重新加载 / 回到概览」 |
+| 实时状态反馈 | `app.js` `__ensureStream` / `tickLive`、`app-core.js` | SSE 断开显示「重连中」，hello/ping 恢复「实时」；轮询连续 2 次失败才「离线」；刷新按钮旋转忙碌态 |
+| 反馈通道 | `app-admin.js` `toast()`、`withBusy()` | Toast `z-index: 400`（高于弹窗 300），错误红底 `--toast-err-bg`（白字对比度 ≥6:1）、`role=alert`、4.6s；`withBusy` 统一提交中锁定 |
+| 键盘与检索 | `app.js` | 修饰键组合不拦截；弹窗打开时屏蔽全局快捷键；`?` 快捷键弹窗；`/` 仅搜索可用时生效；移动端搜索浮层；搜索清空与无结果空状态恢复 |
+| 表格无障碍 | `app-tables.js` | `.table-wrap` 可聚焦 `role=region`；分页按钮 `aria-label` + 翻页焦点保持；排序表头保留原 `title` 并追加「点击排序」 |

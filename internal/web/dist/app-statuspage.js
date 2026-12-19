@@ -442,7 +442,7 @@ async function viewStatusPage() {
       </div>
       <div class="table-wrap"><table class="maint-table" data-page-size="10">
         <thead><tr><th>标题</th><th>范围</th><th>起止</th><th>状态</th><th class="num">操作</th></tr></thead>
-        <tbody>${mtRows || '<tr><td colspan="5"><div class="empty">没有维护窗口</div></td></tr>'}</tbody>
+        <tbody>${mtRows || `<tr><td colspan="5" class="cell-empty">${emptyStateHTML('没有维护窗口', { hint: '维护窗口内节点不产生新告警，公开页会显示「维护中」。' })}</td></tr>`}</tbody>
       </table></div>
     </section>
 
@@ -453,7 +453,7 @@ async function viewStatusPage() {
       </div>
       <div class="table-wrap"><table class="maint-table" data-page-size="10">
         <thead><tr><th>标题</th><th>级别</th><th>影响范围</th><th>时间</th><th class="num">操作</th></tr></thead>
-        <tbody>${incRows || '<tr><td colspan="5"><div class="empty">没有人工事件</div></td></tr>'}</tbody>
+        <tbody>${incRows || `<tr><td colspan="5" class="cell-empty">${emptyStateHTML('没有人工事件', { hint: '登记故障 / 升级说明后，会与告警一起出现在公开页时间线。' })}</td></tr>`}</tbody>
       </table></div>
     </section>`;
 
@@ -503,8 +503,9 @@ async function viewStatusPage() {
       visibility: vis,
       blocks,
     };
+    const btn = f.querySelector('button[type=submit]');
     try {
-      await adminApi('/api/admin/status-page', { method: 'PUT', body: JSON.stringify(body) });
+      await withBusy(btn, () => adminApi('/api/admin/status-page', { method: 'PUT', body: JSON.stringify(body) }));
       $('#spSaved').textContent = '已保存 ✓';
       setTimeout(() => { const el = $('#spSaved'); if (el) el.textContent = ''; }, 2500);
       toast('公开页配置已更新');

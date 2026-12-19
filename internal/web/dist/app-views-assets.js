@@ -93,7 +93,11 @@ async function viewAssets() {
               <button class="btn tiny" data-asset-edit="${esc(r.id)}">编辑</button>
             </td>
           </tr>`;
-        }).join('') || `<tr><td colspan="10"><div class="empty">${rowsAll.length ? '没有匹配的资产' : '台账为空'}</div></td></tr>`}</tbody>
+        }).join('') || `<tr><td colspan="10" class="cell-empty">${state.search
+          ? emptyForSearch('资产')
+          : rowsAll.length
+            ? emptyStateHTML('没有匹配的资产', { hint: '检索会匹配节点名、服务商与到期日；换个关键词再试。' })
+            : emptyStateHTML('台账为空', { hint: '在「节点」页为服务器补充服务商、到期日与价格后，这里会自动汇总成本与续费日历。' })}</td></tr>`}</tbody>
       </table></div>
     </section>
     <section class="section">
@@ -187,7 +191,7 @@ async function viewCompare() {
     <td class="num mono">$${g.cost.toFixed(1)}</td>
     <td class="num mono">${g.remaining ? '$' + g.remaining.toFixed(1) : '—'}</td>
     <td class="num mono">${rate(g.trafficIn)}/s</td>
-  </tr>`).join('') || `<tr><td colspan="7"><div class="empty">没有可聚合的节点</div></td></tr>`;
+  </tr>`).join('') || `<tr><td colspan="7" class="cell-empty">${emptyStateHTML('没有可聚合的节点', { hint: '调整分组 / 只看收藏筛选后再试。' })}</td></tr>`;
 
   const nodeRows = rows.map((n) => {
     const quota = n.traffic ? n.traffic.quotaGb || 0 : 0;
@@ -209,7 +213,9 @@ async function viewCompare() {
       <td class="num mono cell-compact">${bytes(used)}${quota > 0 ? `<div class="field-hint">${qp.toFixed(0)}% / ${quota} GB</div>` : ''}</td>
       <td class="num mono">${n.price ? (n.currency === 'CNY' ? '¥' : '$') + n.price : '—'}</td>
     </tr>`;
-  }).join('') || `<tr><td colspan="11"><div class="empty">没有匹配的节点</div></td></tr>`;
+  }).join('') || `<tr><td colspan="11" class="cell-empty">${state.search
+    ? emptyForSearch('节点')
+    : emptyStateHTML('没有符合条件的节点', { hint: '当前分组 / 只看收藏筛选下没有节点；调整筛选条件后再试。' })}</td></tr>`;
 
   $('#view').innerHTML = `
     <div class="kpis" data-s="margin-bottom:20px">
@@ -222,24 +228,18 @@ async function viewCompare() {
     </div>
     <section class="section">
       <div class="section-head">
-        <h2 class="section-title">对比范围</h2>
-        ${sectionActions(`${rows.length}/${rowsAll.length} 台节点`)}
+        <h2 class="section-title">节点对比</h2>
+        <span class="section-meta">共 ${rows.length}/${rowsAll.length} 台 · 点击星标收藏，点击行查看详情</span>
       </div>
-      <div class="panel panel-pad compare-filter">
-        <label class="field" data-s="margin:0">
+      <div class="filter-bar compare-filter">
+        <label class="field field-inline">
           <span class="field-label">分组</span>
-          <select id="compareGroup">
+          <select id="compareGroup" aria-label="按分组筛选对比范围">
             <option value="">全部分组</option>
             ${groups.map((g) => `<option value="${esc(g)}"${state.compareGroup === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}
           </select>
         </label>
         <label class="check inline"><input type="checkbox" id="compareFav"${state.compareFav ? ' checked' : ''}><span>只看收藏</span></label>
-      </div>
-    </section>
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">节点对比</h2>
-        <span class="section-meta">点击星标收藏，点击行查看详情</span>
       </div>
       <div class="table-wrap"><table class="node-table" data-page-size="10">
         <thead><tr><th></th><th>节点</th><th>状态</th><th>分组</th>
@@ -268,18 +268,20 @@ async function viewCompare() {
       const id = b.dataset.favNode;
       const next = b.dataset.fav !== '1';
       try {
-        const n = await adminApi('/api/admin/nodes/' + encodeURIComponent(id));
-        await adminApi('/api/admin/nodes/' + encodeURIComponent(id), {
-          method: 'PUT',
-          body: JSON.stringify({
-            name: n.name, provider: n.provider, region: n.region, group: n.group,
-            country: n.country || '', expireAt: n.expireAt, price: n.price, currency: n.currency,
-            note: n.note, weight: n.weight, favorite: next,
-            trafficQuotaGb: n.trafficQuotaGb || 0, trafficResetDay: n.trafficResetDay || 0,
-            // PUT 是整表替换：这里漏掉 trafficMode 会把用户配置的计费口径
-            // 悄悄打回默认值，收藏一次就"用量翻倍/减半"。
-            trafficMode: n.trafficMode || '',
-          }),
+        await withBusy(b, async () => {
+          const n = await adminApi('/api/admin/nodes/' + encodeURIComponent(id));
+          await adminApi('/api/admin/nodes/' + encodeURIComponent(id), {
+            method: 'PUT',
+            body: JSON.stringify({
+              name: n.name, provider: n.provider, region: n.region, group: n.group,
+              country: n.country || '', expireAt: n.expireAt, price: n.price, currency: n.currency,
+              note: n.note, weight: n.weight, favorite: next,
+              trafficQuotaGb: n.trafficQuotaGb || 0, trafficResetDay: n.trafficResetDay || 0,
+              // PUT 是整表替换：这里漏掉 trafficMode 会把用户配置的计费口径
+              // 悄悄打回默认值，收藏一次就"用量翻倍/减半"。
+              trafficMode: n.trafficMode || '',
+            }),
+          });
         });
         toast(next ? '已收藏' : '已取消收藏');
         viewCompare();

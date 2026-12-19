@@ -4,26 +4,28 @@
  * --el-* 变量，深浅色由 html.dark 切换，不在这里重复定义组件配色。
  */
 
+/* 公开页与管理台共用同一套设计令牌（v1.57.0）：钢蓝强调色、
+   同一组中性底色/文字层级与 10px 圆角，跨页面观感一致。
+   v1.28.0 移除了 Element Plus 全量 CSS，主题 JS 只注入 --el-color-primary 家族；
+   --el-color-success/warning/danger/info 需要在这里显式定义，
+   否则进度条/状态点/迷你条/KPI 配色会解析为透明（v1.35.1 修复）。 */
 :root {
-  --app-bg: #f2f4f8;
+  --app-bg: #f5f6f8;
   --app-panel: #ffffff;
-  --app-panel-2: #f7f8fa;
-  --app-line: #e4e7ed;
+  --app-panel-2: #fafbfc;
+  --app-line: #e4e7ec;
   --app-line-soft: #edeff3;
-  --app-fg: #303133;
-  --app-fg-2: #606266;
-  --app-fg-3: #909399;
-  --app-accent: #2563eb;
-  --app-accent-2: #0891b2;
+  --app-fg: #111827;
+  --app-fg-2: #4b5563;
+  --app-fg-3: #868f9c;
+  --app-accent: #2f5d8a;
+  --app-accent-2: #3d76ab;
   --app-radius: 10px;
-  --app-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 28px rgba(15, 23, 42, .05);
-  --app-shadow-hover: 0 2px 4px rgba(15, 23, 42, .05), 0 18px 44px rgba(15, 23, 42, .10);
+  --app-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 10px 28px rgba(16, 24, 40, .05);
+  --app-shadow-hover: 0 2px 4px rgba(16, 24, 40, .05), 0 18px 44px rgba(16, 24, 40, .10);
   --app-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --el-font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
-  /* Element Plus 语义色（EP 官方值）。v1.28.0 移除 EP 全量 CSS 后，主题 JS 只注入
-   * --el-color-primary 家族；这四个语义色没人定义，导致进度条/状态点/迷你条/
-   * KPI 配色全部解析为透明（v1.35.1 修复）。深色由 html.dark 继承。 */
   --el-color-success: #67c23a;
   --el-color-warning: #e6a23c;
   --el-color-danger: #f56c6c;
@@ -31,16 +33,16 @@
 }
 
 html.dark {
-  --app-bg: #0a0a0a;
-  --app-panel: #141414;
-  --app-panel-2: #1b1c1e;
-  --app-line: #303133;
-  --app-line-soft: #242527;
-  --app-fg: #e5eaf3;
-  --app-fg-2: #cfd3dc;
-  --app-fg-3: #8d9095;
-  --app-accent: #60a5fa;
-  --app-accent-2: #22d3ee;
+  --app-bg: #0d1117;
+  --app-panel: #141a22;
+  --app-panel-2: #1a212b;
+  --app-line: #232c38;
+  --app-line-soft: #202834;
+  --app-fg: #e6edf3;
+  --app-fg-2: #9ba7b4;
+  --app-fg-3: #6b7785;
+  --app-accent: #6ea8d8;
+  --app-accent-2: #8bbce5;
   --app-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 14px 34px rgba(0, 0, 0, .30);
   --app-shadow-hover: 0 2px 4px rgba(0, 0, 0, .4), 0 22px 52px rgba(0, 0, 0, .42);
 }
@@ -51,9 +53,9 @@ html, body { margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
 body {
   min-height: 100vh;
+  /* 单一钢蓝底色的极淡氛围光，与管理台登录页同一手法（不再混入第二种色相） */
   background:
-    radial-gradient(900px 460px at 6% -10%, color-mix(in srgb, var(--app-accent) 13%, transparent), transparent 62%),
-    radial-gradient(760px 420px at 100% -6%, color-mix(in srgb, var(--app-accent-2) 11%, transparent), transparent 58%),
+    radial-gradient(900px 460px at 8% -12%, color-mix(in srgb, var(--app-accent) 9%, transparent), transparent 62%),
     var(--app-bg);
   color: var(--app-fg);
   font-size: 14px;
@@ -81,9 +83,10 @@ button { font: inherit; }
 .brand-mark {
   width: 38px; height: 38px; border-radius: 11px; flex: none;
   display: flex; align-items: flex-end; justify-content: center; gap: 3px; padding: 9px;
-  background: linear-gradient(145deg, var(--app-accent), var(--app-accent-2));
-  box-shadow: 0 7px 18px color-mix(in srgb, var(--app-accent) 30%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, .35);
+  /* 与管理台侧栏品牌标记一致：纯强调色块 + 顶部内高光，不做双色渐变 */
+  background: var(--app-accent);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--app-accent) 26%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, .28);
   overflow: hidden; position: relative;
 }
 .brand-mark i {
@@ -142,8 +145,8 @@ button { font: inherit; }
   border-radius: calc(var(--app-radius) + 4px) !important;
   overflow: hidden;
   background:
-    radial-gradient(560px 260px at 100% -30%, color-mix(in srgb, var(--app-accent) 15%, transparent), transparent 70%),
-    linear-gradient(160deg, color-mix(in srgb, var(--app-accent) 6%, var(--app-panel)), var(--app-panel) 58%) !important;
+    radial-gradient(560px 260px at 100% -30%, color-mix(in srgb, var(--app-accent) 10%, transparent), transparent 70%),
+    var(--app-panel) !important;
   box-shadow: var(--app-shadow) !important;
 }
 .hero-card .el-card__body { padding: 0 !important; }
@@ -327,7 +330,7 @@ button { font: inherit; }
 .panel-title { margin: 0; font-size: 14px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
 .panel-title::before {
   content: ""; width: 3px; height: 14px; border-radius: 2px;
-  background: linear-gradient(var(--app-accent), var(--app-accent-2));
+  background: var(--app-accent);
 }
 .panel-sub { font-size: 12px; color: var(--app-fg-3); }
 .panel-extra { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--app-fg-3); }

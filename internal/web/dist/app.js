@@ -215,6 +215,8 @@ function showLoginGate() {
     void card.offsetWidth;
     card.classList.add('shake');
   };
+  // 用户开始修正输入时收起上一次的错误提示，避免旧错误一直挂在表单上。
+  layer.querySelector('#gateForm').addEventListener('input', () => { err.classList.remove('show'); });
 
   $('#gateForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -330,10 +332,15 @@ function renderErrorHTML(e) {
     title = '无法连接服务端';
     hint = '请确认服务仍在运行，且当前反向代理 / 隧道可以访问';
   }
-  const detail = e && e.message ? `<div data-s="font-size:11.5px;color:var(--fg-3);margin-top:6px">${esc(e.message)}</div>` : '';
-  return `<div class="panel panel-pad" data-s="text-align:center;padding:48px 20px">
-      <div data-s="font-size:13px;color:var(--crit);font-weight:600;margin-bottom:6px">${esc(title)}</div>
-      <div data-s="font-size:12px;color:var(--fg-3)">${esc(hint)}</div>${detail}
+  const detail = e && e.message ? `<div class="err-detail">${esc(e.message)}</div>` : '';
+  return `<div class="panel error-state">
+      <div class="err-title">${esc(title)}</div>
+      <div class="err-hint">${esc(hint)}</div>
+      ${detail}
+      <div class="err-actions">
+        <button class="btn sm primary" id="errRetry" type="button">重新加载</button>
+        <button class="btn sm" id="errHome" type="button">回到概览</button>
+      </div>
     </div>`;
 }
 
@@ -378,7 +385,16 @@ async function render() {
     searchBox.hidden = (route === 'nodes' && param) || !(meta && meta.search);
     if (meta && meta.search) $('#searchInput').placeholder = meta.search;
   }
+  const searchToggle = $('#searchToggle');
+  if (searchToggle) {
+    // 移动端搜索按钮与搜索框同显同隐：无检索的页面（设置/状态页/详情页）不显示入口
+    searchToggle.hidden = !searchBox || searchBox.hidden;
+    searchToggle.setAttribute('aria-expanded', 'false');
+  }
+  const topbarEl = $('.topbar');
+  if (topbarEl) topbarEl.classList.remove('search-open');
 
+  $('#view').setAttribute('aria-busy', 'true');
   try {
     if (route === 'nodes' && param) {
       $('#pageTitle').textContent = '节点详情';
@@ -398,7 +414,12 @@ async function render() {
     }
     $('#view').innerHTML = renderErrorHTML(e);
     markOffline();
+    const retry = $('#errRetry');
+    if (retry) retry.onclick = () => render();
+    const home = $('#errHome');
+    if (home) home.onclick = () => { location.hash = '#/overview'; };
   } finally {
+    $('#view').removeAttribute('aria-busy');
     state.rendering = false;
     if (state.renderPending) {
       state.renderPending = false;
@@ -543,7 +564,19 @@ async function boot() {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   };
 
-  $('#refreshBtn').onclick = () => { state.data = {}; render(); };
+  const refreshBtn = $('#refreshBtn');
+  if (refreshBtn) {
+    refreshBtn.onclick = async () => {
+      if (refreshBtn.classList.contains('spinning')) return;
+      refreshBtn.classList.add('spinning');
+      refreshBtn.setAttribute('aria-busy', 'true');
+      state.data = {};
+      try { await render(); } finally {
+        refreshBtn.classList.remove('spinning');
+        refreshBtn.removeAttribute('aria-busy');
+      }
+    };
+  }
 
   // 跳到主要内容：直接移焦点到 main，不走 #hash（hash 会被当成路由解析并跳回概览）
   const skipLink = $('#skipLink');
@@ -571,9 +604,14 @@ async function boot() {
   }
   const topLogout = $('#userLogoutBtn');
   if (topLogout) topLogout.onclick = doLogout;
+  const shortcutsBtn = $('#userShortcutsBtn');
+  if (shortcutsBtn) shortcutsBtn.onclick = () => { closeUserPop(); openShortcutsHelp(); };
 
   let st;
-  $('#searchInput').addEventListener('input', (e) => {
+  const searchInput = $('#searchInput');
+  const searchClear = $('#searchClear');
+  const syncSearchClear = () => { if (searchClear) searchClear.hidden = !searchInput.value; };
+  searchInput.addEventListener('input', (e) => {
     const next = e.target.value.trim().toLowerCase();
     // 检索条件变了，分页必须回到第 1 页。否则用户会停在旧页码上，
     // 而新结果集更短时会被"夹到最后一页"——看到的是最旧的那几条匹配，
@@ -584,24 +622,93 @@ async function boot() {
       state.alertRecPage = 1;
       state.auditPage = 1;
     }
+    syncSearchClear();
     clearTimeout(st);
     st = setTimeout(render, 180);
   });
+  if (searchClear) {
+    searchClear.onclick = () => {
+      clearTimeout(st);
+      searchInput.value = '';
+      syncSearchClear();
+      clearSearch();
+      searchInput.focus();
+    };
+  }
+  // 移动端（≤720px）顶栏把搜索框收成一个图标按钮，点开后以整行浮层展开。
+  const topbar = $('.topbar');
+  const searchToggleBtn = $('#searchToggle');
+  const setSearchOpen = (open) => {
+    if (!topbar || !searchToggleBtn) return;
+    topbar.classList.toggle('search-open', open);
+    searchToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) searchInput.focus();
+  };
+  if (searchToggleBtn) {
+    searchToggleBtn.onclick = (e) => {
+      e.stopPropagation();
+      setSearchOpen(!topbar.classList.contains('search-open'));
+    };
+  }
+  document.addEventListener('click', (e) => {
+    if (!topbar || !topbar.classList.contains('search-open')) return;
+    if (topbar.contains(e.target)) return;
+    setSearchOpen(false);
+  });
+  window.addEventListener('resize', () => { if (window.innerWidth > 720) setSearchOpen(false); });
+  // 空状态里的「清除检索」按钮（列表内重新渲染，用事件委托绑定）
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('[data-clear-search]');
+    if (!btn) return;
+    clearTimeout(st);
+    if (searchInput) searchInput.value = '';
+    syncSearchClear();
+    clearSearch();
+  });
 
   document.addEventListener('keydown', (e) => {
-    // 弹窗打开时优先服务弹窗：Esc 关闭最上层、Tab 圈定在弹窗内
+    // 弹窗打开时优先服务弹窗：Esc 关闭最上层、Tab 圈定在弹窗内；
+    // 其余快捷键与全局导航一律不触发（否则在弹窗按钮上按 g 会跳回概览）。
     if (dialogStack.length) {
-      if (e.key === 'Escape') { e.preventDefault(); closeTopDialog(); return; }
-      if (e.key === 'Tab') { trapDialogFocus(e); return; }
-    }
-    if (e.target.tagName === 'INPUT') {
-      if (e.key === 'Escape') e.target.blur();
+      if (e.key === 'Escape') { e.preventDefault(); closeTopDialog(); }
+      else if (e.key === 'Tab') { trapDialogFocus(e); }
       return;
     }
-    if (e.key === '/') { e.preventDefault(); $('#searchInput').focus(); }
-    if (e.key === 't' || e.key === 'T') $('#themeBtn').click();
-    if (e.key === 'r' || e.key === 'R') $('#refreshBtn').click();
-    if (e.key === 'g') { location.hash = '#/overview'; }
+    // 带 Ctrl / Cmd / Alt 的浏览器组合键（Ctrl+R 刷新、Ctrl+T 新标签、Cmd+G 查找）不拦截
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) {
+      if (e.key === 'Escape') {
+        if (e.target.id === 'searchInput') {
+          clearTimeout(st);
+          e.target.value = '';
+          syncSearchClear();
+          clearSearch();
+        }
+        e.target.blur();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (topbar && topbar.classList.contains('search-open')) {
+        setSearchOpen(false);
+        if (searchToggleBtn) searchToggleBtn.focus();
+        return;
+      }
+      if ($('#userPop') && $('#userPop').classList.contains('open')) { closeUserPop(); return; }
+    }
+    if (e.key === '/') {
+      const box = $('.topbar .search');
+      if (!box || box.hidden) return;
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+      return;
+    }
+    if (e.key === 't' || e.key === 'T') { const b = $('#themeBtn'); if (b) b.click(); return; }
+    if (e.key === 'r' || e.key === 'R') { if (refreshBtn) refreshBtn.click(); return; }
+    if (e.key === 'g' || e.key === 'G') { location.hash = '#/overview'; return; }
+    if (e.key === '?') { e.preventDefault(); openShortcutsHelp(); }
   });
 
   // 移动端「更多」浮层（≤720px）：状态页/审计/设置收进浮层，避免底部栏挤 9 项
@@ -684,7 +791,11 @@ async function boot() {
       state.livePending = false;
       render();
     } catch (e) {
-      // 轮询失败保持旧数据，等下一轮；真正的会话失效由 api() 内的 401 分支处理
+      // 轮询失败保持旧数据，等下一轮；连续 2 次失败才把顶栏切到「离线」，
+      // 单次抖动（反代重启、切网）不制造惊吓。会话失效由 api() 内的 401 分支处理。
+      if (e && e.status === 401) return;
+      state.liveFails = (state.liveFails || 0) + 1;
+      if (state.liveFails >= 2) markOffline();
     }
   };
 
@@ -742,15 +853,29 @@ async function boot() {
       liveStream = null;
       return;
     }
-    liveStream.addEventListener('change', function () { tickLive(); tickDetail(); });
-    liveStream.addEventListener('hello', function () { state.streamAlive = true; });
-    liveStream.addEventListener('ping', function () { state.streamAlive = true; });
+    liveStream.addEventListener('change', function () { state.streamAlive = true; tickLive(); tickDetail(); });
+    // hello / ping 表示实时通道恢复：如果之前显示「重连中」，立即恢复「实时」。
+    const onStreamAlive = function () {
+      state.streamAlive = true;
+      const badge = $('#liveBadge');
+      if (badge && badge.classList.contains('reconnecting')) markSynced();
+    };
+    liveStream.addEventListener('hello', onStreamAlive);
+    liveStream.addEventListener('ping', onStreamAlive);
+    liveStream.addEventListener('open', function () { state.streamAlive = true; });
     liveStream.onerror = function () {
-      // readyState=2 表示浏览器已放弃重连（例如 401/服务端不支持）。
-      // 这种情况下不要死循环重连，等下一次成功渲染再重建。
+      // readyState=2 表示浏览器已放弃重连（例如 401/服务端不支持）；
+      // readyState=0 表示正在自动重连 —— 顶栏显示「重连中」，不让用户
+      // 以为页面还在实时更新。不要死循环重连，等下一次成功渲染再重建。
       state.streamAlive = false;
-      if (liveStream && liveStream.readyState === 2) {
-        liveStream.close();
+      const badge = $('#liveBadge');
+      const closed = !liveStream || liveStream.readyState === 2;
+      if (badge && !badge.classList.contains('live-off')) {
+        if (closed) markOffline();
+        else markReconnecting();
+      }
+      if (closed) {
+        if (liveStream) liveStream.close();
         liveStream = null;
       }
     };
@@ -810,6 +935,23 @@ new MutationObserver(() => {
     enhanceTables();
   }, 60);
 }).observe($('#view'), { childList: true, subtree: true });
+
+// openShortcutsHelp 键盘快捷键说明（按 ? 或账号菜单打开）。
+function openShortcutsHelp() {
+  const rows = [
+    ['/', '聚焦顶栏搜索框（当前页面支持检索时）'],
+    ['T', '切换浅色 / 深色主题'],
+    ['R', '立即刷新当前页面数据'],
+    ['G', '回到概览'],
+    ['?', '打开本快捷键说明'],
+    ['Esc', '关闭弹窗 / 退出输入框 / 清空搜索'],
+    ['Tab', '在弹窗内循环移动焦点'],
+  ];
+  return openDialog('键盘快捷键', `
+    <p class="modal-sub">输入框获得焦点时不会触发单键快捷键；带 Ctrl / Cmd / Alt 的浏览器组合键不受影响。</p>
+    <dl class="shortcut-list">${rows.map(([k, v]) => `<dt><span class="kbd">${esc(k)}</span></dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <div class="form-actions"><button class="btn primary" type="button" data-close>知道了</button></div>`);
+}
 
 // showNezhaImport 从 Nezha 一键迁移：服务端拉取清单并批量建档，
 // 结果弹窗复用批量导入的展示（每台的接入命令 + 跳过原因）。

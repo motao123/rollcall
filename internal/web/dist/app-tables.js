@@ -141,12 +141,32 @@ function applyTablePagination(table) {
   const sig = `${page}/${pages}/${rows.length}`;
   if (pager.dataset.sig === sig) return;
   pager.dataset.sig = sig;
-  pager.innerHTML = `<button class="btn tiny" data-page="-1" ${page <= 1 ? 'disabled' : ''}>上一页</button>
-    <span class="pager-info">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${rows.length} 条</span>
-    <button class="btn tiny" data-page="1" ${page >= pages ? 'disabled' : ''}>下一页</button>`;
+  // 点击翻页后 innerHTML 会重建按钮：把焦点还回同类按钮，键盘用户不会丢失位置。
+  const active = document.activeElement;
+  const keepDir = active && pager.contains(active) ? active.dataset.page : '';
+  pager.setAttribute('role', 'navigation');
+  pager.setAttribute('aria-label', '表格分页');
+  pager.innerHTML = `<button class="btn tiny" type="button" data-page="-1" aria-label="上一页" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+    <span class="pager-info" aria-live="polite">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${rows.length} 条</span>
+    <button class="btn tiny" type="button" data-page="1" aria-label="下一页" ${page >= pages ? 'disabled' : ''}>下一页</button>`;
+  if (keepDir) {
+    // 翻到首/末页后原方向按钮会变成 disabled，此时把焦点交给另一个按钮。
+    const same = pager.querySelector(`button[data-page="${keepDir}"]:not([disabled])`);
+    const fallback = pager.querySelector('button[data-page]:not([disabled])');
+    const target = same || fallback;
+    if (target) target.focus();
+  }
 }
 
 function enhanceTables() {
+  // 横向可滚动容器需要可聚焦，键盘用户才能用方向键/空格滚动（WCAG 2.1.1）。
+  $$('#view .table-wrap').forEach((w) => {
+    if (w.dataset.scrollReady === '1') return;
+    w.dataset.scrollReady = '1';
+    w.tabIndex = 0;
+    w.setAttribute('role', 'region');
+    w.setAttribute('aria-label', '数据表格区域');
+  });
   const tables = $$('#view .table-wrap table');
   tables.forEach((table, idx) => {
     if (table.dataset.enhanced === '1') { applyTablePagination(table); return; }
@@ -161,7 +181,10 @@ function enhanceTables() {
       if (!label || label === '操作' || label === 'Actions' || th.querySelector('input')) return;
       eligible.push([i, label]);
       th.classList.add('sortable');
-      th.title = '点击排序';
+      // 保留表头原有的说明性 title（如「在线 / 离线：15 分钟无上报判为离线」），
+      // 只在其后追加排序提示，避免覆盖掉字段口径说明。
+      const origTitle = (th.getAttribute('title') || '').trim();
+      th.title = origTitle ? origTitle + ' · 点击排序' : '点击排序';
       th.tabIndex = 0;
       th.setAttribute('aria-sort', 'none');
       th.addEventListener('click', () => toggleTableSort(table, i));

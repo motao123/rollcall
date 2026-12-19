@@ -90,7 +90,7 @@ async function viewAlerts() {
               <button class="btn tiny danger" data-rule-del="${esc(r.id)}">删除</button>
             </td>
           </tr>`;
-        }).join('') || `<tr><td colspan="6"><div class="empty">暂无规则</div></td></tr>`}</tbody>
+        }).join('') || `<tr><td colspan="6" class="cell-empty">${state.search ? emptyForSearch('规则') : emptyStateHTML('还没有告警规则', { hint: '点击右上角「规则模板」选择常用规则，或「＋ 新增规则」自定义阈值与级别。' })}</td></tr>`}</tbody>
       </table></div>
     </section>
 
@@ -124,11 +124,13 @@ async function viewAlerts() {
               ? `<div class="alert-act"><button class="btn tiny" type="button" data-ack-alert="${esc(a.id)}" title="确认后不再重复提醒与未确认升级">确认</button></div>`
               : ''}
           </div>`;
-        }).join('') || `<div class="empty">${state.search ? '没有匹配的告警记录' : '暂无告警记录'}</div>`}
-        ${alertPages > 1 ? `<div class="table-pager" data-s="padding:0 14px 14px">
-          <button class="btn tiny" data-alert-page="-1" ${alertPage <= 1 ? 'disabled' : ''}>上一页</button>
-          <span class="pager-info">第 <b class="mono">${alertPage}</b> / ${alertPages} 页 · 共 ${totalRecords} 条</span>
-          <button class="btn tiny" data-alert-page="1" ${alertPage >= alertPages ? 'disabled' : ''}>下一页</button>
+        }).join('') || (state.search
+          ? emptyForSearch('告警记录')
+          : emptyStateHTML('暂无告警记录', { hint: '规则触发后会在这里留下记录；恢复后的记录同样保留，可翻页查看。' }))}
+        ${alertPages > 1 ? `<div class="table-pager" role="navigation" aria-label="告警记录分页" data-s="padding:0 14px 14px">
+          <button class="btn tiny" type="button" data-alert-page="-1" aria-label="上一页" ${alertPage <= 1 ? 'disabled' : ''}>上一页</button>
+          <span class="pager-info" aria-live="polite">第 <b class="mono">${alertPage}</b> / ${alertPages} 页 · 共 ${totalRecords} 条</span>
+          <button class="btn tiny" type="button" data-alert-page="1" aria-label="下一页" ${alertPage >= alertPages ? 'disabled' : ''}>下一页</button>
         </div>` : ''}
       </div>
     </section>
@@ -256,17 +258,15 @@ function openAckDialog(alertId) {
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]');
     const d = formData(e.target);
-    btn.disabled = true;
     try {
-      await adminApi('/api/admin/alerts/' + encodeURIComponent(alertId) + '/ack', {
+      await withBusy(btn, () => adminApi('/api/admin/alerts/' + encodeURIComponent(alertId) + '/ack', {
         method: 'POST', body: JSON.stringify({ note: String(d.note || '').trim() }),
-      });
+      }));
       toast('告警已确认');
       dlg.close();
       viewAlerts();
     } catch (err) {
       toast('确认失败：' + err.message, 'err');
-      btn.disabled = false;
     }
   };
 }

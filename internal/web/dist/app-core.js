@@ -38,6 +38,10 @@ const state = {
   liveNodeSig: null,
   detailSig: '',
   detailCache: null,
+  // 轮询/推送可用性：连续失败达到阈值才显示「离线」，单次抖动不打扰；
+  // streamAlive 由 SSE 的 hello/ping/error 维护。
+  liveFails: 0,
+  streamAlive: false,
   timers: [],
 };
 
@@ -187,9 +191,10 @@ function markSynced() {
   const text = $('#liveText');
   const badge = $('#liveBadge');
   const time = $('#liveTime');
+  state.liveFails = 0;
   if (text) text.textContent = '实时';
   if (badge) {
-    badge.classList.remove('live-off');
+    badge.classList.remove('live-off', 'reconnecting');
     badge.title = '上次同步 ' + hms;
   }
   if (time) time.textContent = ' · ' + hms;
@@ -200,8 +205,20 @@ function markOffline() {
   const badge = $('#liveBadge');
   const time = $('#liveTime');
   if (text) text.textContent = '离线';
-  if (badge) badge.classList.add('live-off');
+  if (badge) { badge.classList.remove('reconnecting'); badge.classList.add('live-off'); }
   if (time) time.textContent = '';
+}
+
+// markReconnecting：SSE 断开、浏览器正在自动重连期间的状态提示。
+// 与「离线」区分开：轮询仍可能成功，只是实时推送暂不可用。
+function markReconnecting() {
+  const text = $('#liveText');
+  const badge = $('#liveBadge');
+  if (text) text.textContent = '重连中';
+  if (badge) {
+    badge.classList.remove('live-off');
+    badge.classList.add('reconnecting');
+  }
 }
 
 // 本地日期（YYYY-MM-DD）。toISOString 是 UTC，东八区凌晨会落到前一天。
@@ -244,6 +261,14 @@ async function api(path) {
       cache: 'no-store',
       signal: ctl.signal,
     });
+  } catch (err) {
+    // 超时保留 AbortError（renderErrorHTML 会给出「请求超时」提示）；
+    // 断网/服务不可达时给出中文说明，而不是把 "Failed to fetch" 甩给用户。
+    if (err && err.name === 'AbortError') throw err;
+    const e = new Error('网络请求失败，请检查与服务端的连接');
+    e.status = 0;
+    e.cause = err;
+    throw e;
   } finally {
     clearTimeout(timer);
   }
@@ -254,12 +279,147 @@ async function api(path) {
     throw e;
   }
   if (!r.ok) {
-    const e = new Error(r.status + ' ' + r.statusText);
+    // 优先使用服务端 {error:"…"} 的中文原因，而不是只有 "HTTP 500"。
+    let msg = '';
+    try {
+      const body = await r.json();
+      msg = (body && (body.error || body.message)) || '';
+    } catch (_) { /* 错误响应可能不是 JSON（如反代 502 页面） */ }
+    const e = new Error(msg || (r.status + ' ' + (r.statusText || '请求失败')));
     e.status = r.status;
     throw e;
   }
-  return r.json();
+  try {
+    return await r.json();
+  } catch (_) {
+    const e = new Error('服务端返回了无法解析的数据');
+    e.status = r.status;
+    throw e;
+  }
 }
+
+/* ---------------- 交互辅助 ---------------- */
+
+// withBusy：异步操作期间锁定按钮并显示旋转指示（.btn.busy），结束后恢复。
+// 防止弱网下重复提交，也让用户知道「点击已生效、正在处理」。
+async function withBusy(btn, task) {
+  if (!btn) return task();
+  if (btn.classList.contains('busy')) return undefined;
+  btn.classList.add('busy');
+  btn.setAttribute('aria-busy', 'true');
+  btn.disabled = true;
+  try {
+    return await task();
+  } finally {
+    btn.classList.remove('busy');
+    btn.removeAttribute('aria-busy');
+    btn.disabled = false;
+  }
+}
+
+// emptyStateHTML 统一空状态：图标 + 标题 + 可选说明 + 可选操作按钮（HTML 片段）。
+function emptyStateHTML(title, opts = {}) {
+  const icon = '<svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M8 15h4"/></svg>';
+  return `<div class="empty">
+    ${icon}
+    <div class="empty-title">${esc(title)}</div>
+    ${opts.hint ? `<div class="empty-hint">${esc(opts.hint)}</div>` : ''}
+    ${opts.action ? `<div class="empty-actions">${opts.action}</div>` : ''}
+  </div>`;
+}
+
+// emptyForSearch 检索无结果时的统一空状态（带「清除检索」按钮）。
+function emptyForSearch(subject) {
+  return emptyStateHTML(`没有匹配的${subject}`, {
+    hint: '检索只匹配当前页面的可见字段；换个关键词，或清除检索查看全部。',
+    action: '<button class="btn sm" type="button" data-clear-search>清除检索</button>',
+  });
+}
+
+// clearSearch 清空顶栏检索并重绘（供空状态按钮与清空按钮共用）。
+function clearSearch() {
+  const inp = document.getElementById('searchInput');
+  if (inp) inp.value = '';
+  const clearBtn = document.getElementById('searchClear');
+  if (clearBtn) clearBtn.hidden = true;
+  if (state.search) {
+    state.search = '';
+    state.alertPage = 1;
+    state.alertRecPage = 1;
+    state.auditPage = 1;
+  }
+  return render();
+}
+
+/* ---------------- 表单行内校验 ----------------
+   原生校验气泡样式随浏览器而异且会自动消失；这里在 invalid 捕获阶段
+   补上中文原因（.field-err + aria-invalid），用户修改后自动清除。 */
+function fieldErrorText(el) {
+  const v = el.validity || {};
+  const holder = el.closest && el.closest('.field, .login-field');
+  const labEl = holder && holder.querySelector('.field-label, .login-label');
+  const label = labEl ? (labEl.textContent || '').replace(/\s*\*\s*$/, '').trim() : '';
+  const pre = label ? label + '：' : '';
+  if (v.valueMissing) {
+    if (el.type === 'checkbox') return '请勾选此项';
+    if (el.tagName === 'SELECT') return pre + '请选择一项';
+    return pre + '请填写此项';
+  }
+  if (v.typeMismatch) {
+    if (el.type === 'email') return pre + '邮箱格式不正确（例如 name@example.com）';
+    if (el.type === 'url') return pre + '网址格式不正确（需以 http:// 或 https:// 开头）';
+    return pre + '格式不正确';
+  }
+  if (v.patternMismatch) return pre + (el.title || '格式不符合要求，请按提示填写');
+  if (v.tooShort) return pre + `至少需要 ${el.minLength} 个字符（当前 ${String(el.value || '').length} 个）`;
+  if (v.tooLong) return pre + `最多 ${el.maxLength} 个字符`;
+  if (v.rangeUnderflow) return pre + `不能小于 ${el.min}`;
+  if (v.rangeOverflow) return pre + `不能大于 ${el.max}`;
+  if (v.stepMismatch) return pre + '数值不符合步长要求';
+  if (v.badInput) return pre + '请输入有效数值';
+  if (el.validationMessage) return pre + el.validationMessage;
+  return '请检查此项';
+}
+
+function setFieldError(el, msg) {
+  const holder = el.closest && el.closest('.field, .login-field');
+  if (!holder) return;
+  holder.classList.add('invalid');
+  el.setAttribute('aria-invalid', 'true');
+  let err = holder.querySelector(':scope > .field-err');
+  if (!err) {
+    err = document.createElement('span');
+    err.className = 'field-err';
+    err.setAttribute('role', 'alert');
+    err.id = 'fe' + Math.random().toString(36).slice(2, 8);
+    holder.appendChild(err);
+  }
+  if (!el.hasAttribute('aria-describedby')) el.setAttribute('aria-describedby', err.id);
+  err.textContent = msg;
+}
+
+function clearFieldError(el) {
+  const holder = el.closest && el.closest('.field, .login-field');
+  if (!holder) return;
+  holder.classList.remove('invalid');
+  el.removeAttribute('aria-invalid');
+  const err = holder.querySelector(':scope > .field-err');
+  if (err) err.remove();
+}
+
+document.addEventListener('invalid', (e) => {
+  const el = e.target;
+  if (!el || !el.closest || !el.closest('.field, .login-field')) return;
+  setFieldError(el, fieldErrorText(el));
+}, true);
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el && el.closest && el.closest('.field.invalid, .login-field.invalid')) clearFieldError(el);
+}, true);
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el && el.closest && el.closest('.field.invalid, .login-field.invalid')) clearFieldError(el);
+}, true);
 
 // 会话失效统一入口：停掉轮询并弹出登录页。authRequired 同时是
 // "登录页已显示" 的标记，重复触发不再重绘，避免抹掉用户正在输入的内容。

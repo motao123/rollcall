@@ -33,11 +33,31 @@ async function adminApi(path, opts = {}) {
   const headers = { Accept: 'application/json', ...(opts.headers || {}) };
   if (opts.body != null) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && method !== 'HEAD') headers['X-Requested-With'] = 'XMLHttpRequest';
-  const r = await fetch(path, {
-    ...opts,
-    headers,
-    credentials: 'same-origin',
-  });
+  // 写操作最慢的是远端连通性测试 / 备份上传，统一给 30 秒上限：
+  // 没有超时的请求一旦被中间层静默挂住，按钮会永远停在禁用态。
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 30000);
+  let r;
+  try {
+    const { timeoutMs, signal, ...fetchOpts } = opts;
+    r = await fetch(path, {
+      ...fetchOpts,
+      headers,
+      credentials: 'same-origin',
+      signal: signal || ctl.signal,
+    });
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      const err = new Error('请求超时（30 秒），请稍后重试');
+      err.status = 0;
+      throw err;
+    }
+    const err = new Error('网络请求失败，请检查与服务端的连接');
+    err.status = 0;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const txt = await r.text();
   let data = null;
   try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = { raw: txt }; }
@@ -51,31 +71,41 @@ async function adminApi(path, opts = {}) {
 }
 
 let toastTimer = null;
+// toast 统一反馈：默认成功（深底），err 红底并持续更久，info 强调色。
 function toast(msg, kind = 'ok') {
   let el = document.getElementById('toast');
   if (!el) {
     el = document.createElement('div');
     el.id = 'toast';
     el.className = 'toast';
-    // 读屏用户的操作结果反馈：toast 是唯一的成功/失败提示通道，必须可播报
-    el.setAttribute('role', 'status');
-    el.setAttribute('aria-live', 'polite');
     document.body.appendChild(el);
   }
+  // 读屏播报：错误用 alert 立即播报，其余用 status 礼貌播报。
+  el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+  el.setAttribute('aria-live', kind === 'err' ? 'assertive' : 'polite');
+  // 连续触发同一文案时也重新播放入场动效，避免用户误以为没有响应。
+  el.classList.remove('show');
+  void el.offsetWidth;
   el.textContent = msg;
   el.className = 'toast show ' + kind;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = 'toast'; }, 3200);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, kind === 'err' ? 4600 : 3200);
 }
 
 function field(label, name, value, opts = {}) {
   const type = opts.type || 'text';
   const ph = opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : '';
   const req = opts.required ? ' required' : '';
+  // 约束属性（min/max/minlength/maxlength/step/pattern）写进标签后由浏览器原生校验；
+  // app-core 的 invalid 捕获会把它翻成行内中文错误，不再依赖英文气泡。
+  const extra = ['min', 'max', 'minlength', 'maxlength', 'step', 'pattern']
+    .filter((k) => opts[k] != null && opts[k] !== '')
+    .map((k) => ` ${k}="${esc(opts[k])}"`).join('')
+    + (opts.title ? ` title="${esc(opts.title)}"` : '');
   const hint = opts.hint ? `<span class="field-hint">${esc(opts.hint)}</span>` : '';
   return `<label class="field">
     <span class="field-label">${esc(label)}${opts.required ? ' *' : ''}</span>
-    <input type="${type}" name="${name}" value="${esc(value ?? '')}"${ph}${req} autocomplete="off">
+    <input type="${type}" name="${name}" value="${esc(value ?? '')}"${ph}${req}${extra} autocomplete="off">
     ${hint}
   </label>`;
 }

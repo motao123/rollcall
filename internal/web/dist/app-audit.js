@@ -102,13 +102,17 @@ async function viewAudit() {
             <td class="mono" data-s="font-size:11.5px">${esc(e.path || '—')}</td>
             <td class="num">${statusBadge(e.status)}</td>
             <td class="mono" data-s="font-size:11.5px">${esc(e.ip || '—')}</td>
-          </tr>`).join('') || `<tr><td colspan="8"><div class="empty">没有匹配的审计记录</div></td></tr>`}</tbody>
+          </tr>`).join('') || `<tr><td colspan="8" class="cell-empty">${state.search
+            ? emptyForSearch('审计记录')
+            : (f.action || f.range)
+              ? emptyStateHTML('没有匹配的审计记录', { hint: '当前时间范围与动作筛选下没有记录；调整上方筛选条件后再试。' })
+              : emptyStateHTML('暂无审计记录', { hint: '登录、配置修改、令牌增删与数据导出都会记录在这里。' })}</td></tr>`}</tbody>
         </table>
       </div>
-      ${pages > 1 ? `<div class="table-pager">
-        <button class="btn tiny" data-audit-page="-1" ${page <= 1 ? 'disabled' : ''}>上一页</button>
-        <span class="pager-info">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${total} 条</span>
-        <button class="btn tiny" data-audit-page="1" ${page >= pages ? 'disabled' : ''}>下一页</button>
+      ${pages > 1 ? `<div class="table-pager" role="navigation" aria-label="审计记录分页">
+        <button class="btn tiny" type="button" data-audit-page="-1" aria-label="上一页" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+        <span class="pager-info" aria-live="polite">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${total} 条</span>
+        <button class="btn tiny" type="button" data-audit-page="1" aria-label="下一页" ${page >= pages ? 'disabled' : ''}>下一页</button>
       </div>` : ''}
       <p class="field-hint section-hint">
         审计日志保存在数据目录的 <code>audit.jsonl</code>（权限 0600），保留 ${stats.retentionDays || 90} 天。

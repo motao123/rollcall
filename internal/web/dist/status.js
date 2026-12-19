@@ -203,7 +203,7 @@
     detailLoading: false,
     connection: 'idle',
     width: window.innerWidth || 1280,
-    theme: { mode: 'auto', accent: '#2563eb', accentDark: '#60a5fa', radius: 10, compact: false },
+    theme: { mode: 'auto', accent: '#2f5d8a', accentDark: '#6ea8d8', radius: 10, compact: false },
     localMode: readLocalMode(),
     sysDark: !!(mq && mq.matches),
     order: []
@@ -219,7 +219,7 @@
 
   function hexToRgb(hex) {
     var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
-    if (!m) return [37, 99, 235];
+    if (!m) return [47, 93, 138];
     var n = parseInt(m[1], 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
@@ -237,7 +237,7 @@
   function applyTheme() {
     var dark = isDark.value;
     var accent = dark ? S.theme.accentDark : S.theme.accent;
-    if (!/^#[0-9a-f]{6}$/i.test(accent)) accent = dark ? '#60a5fa' : '#2563eb';
+    if (!/^#[0-9a-f]{6}$/i.test(accent)) accent = dark ? '#6ea8d8' : '#2f5d8a';
     var root = document.documentElement;
     root.setAttribute('data-theme', dark ? 'dark' : 'light');
     root.classList.toggle('dark', dark);
@@ -252,13 +252,13 @@
     root.style.setProperty('--el-color-primary-light-9', mixHex(accent, base, 0.9));
     root.style.setProperty('--el-color-primary-dark-2', mixHex(accent, opposite, 0.2));
     root.style.setProperty('--app-accent', accent);
-    root.style.setProperty('--app-accent-2', dark ? '#22d3ee' : '#0891b2');
+    root.style.setProperty('--app-accent-2', dark ? '#8bbce5' : '#3d76ab');
     root.style.setProperty('--app-radius', S.theme.radius + 'px');
     root.style.setProperty('--el-border-radius-base', Math.min(S.theme.radius, 12) + 'px');
     if (S.theme.compact) root.setAttribute('data-density', 'compact');
     else root.removeAttribute('data-density');
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#0a0a0a' : '#f2f4f8');
+    if (meta) meta.setAttribute('content', dark ? '#0d1117' : '#f5f6f8');
   }
 
   function toggleTheme() {

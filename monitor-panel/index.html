@@ -7,7 +7,7 @@
 <meta name="description" content="服务器监控面板：条形图 / 环形图 / 列表三种视图，含节点详情与历史曲线。">
 <!-- 内联 SVG 图标：避免浏览器请求 /favicon.ico 造成 404；
      CSP 的 img-src 允许 data:，所以这种写法在严格策略下也可用。 -->
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f5d8a'/%3E%3Cpath d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 /* ============================================================
    设计说明
@@ -32,9 +32,10 @@
   --fg-3: #6b7787;
 
   /* 语义色：accent 主色、ok 正常、warn 注意、crit 危险 */
-  --accent: #2563eb;
-  --accent-soft: #eef4ff;
-  --accent-line: #bfd4ff;
+  /* 强调色与管理台 / 公开状态页统一为钢蓝（v1.57.0），不再单独使用亮蓝 */
+  --accent: #2f5d8a;
+  --accent-soft: #eaf0f6;
+  --accent-line: #c3d3e2;
   --ok: #15803d;
   --warn: #b45309;
   --crit: #b91c1c;
@@ -71,9 +72,9 @@ html[data-theme="dark"] {
   --fg-2: #a4b1c0;
   --fg-3: #7e8b99;
 
-  --accent: #5b93f7;
-  --accent-soft: #16243a;
-  --accent-line: #2c4a7d;
+  --accent: #6ea8d8;
+  --accent-soft: #15212e;
+  --accent-line: #2b4057;
   --ok: #46b45c;
   --warn: #d99b28;
   --crit: #f06a63;

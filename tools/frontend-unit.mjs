@@ -140,7 +140,37 @@ async function testRuntime() {
   ok('ElAlert 带 role=alert 与类型类名', alert.props.role === 'alert' && /ep-alert--warning/.test(alert.props.class));
 }
 
-/* ---------------- 2. 文档数字与代码事实保持一致 ---------------- */
+/* ---------------- 2. 跨界面主题一致性（管理台 / 公开状态页 / 监控面板） ---------------- */
+
+function testThemeConsistency() {
+  const css = fs.readFileSync(path.join(dist, 'style.css'), 'utf8');
+  const statusCss = fs.readFileSync(path.join(dist, 'status.css'), 'utf8');
+  const statusJs = fs.readFileSync(path.join(dist, 'status.js'), 'utf8');
+  const monitorSrc = fs.readFileSync(path.join(root, 'monitor-panel', 'index.html'), 'utf8');
+  const hex = (text, re) => {
+    const m = text.match(re);
+    return m ? m[1].toLowerCase() : '';
+  };
+  // 取各自「浅色根块」与「深色块」里的第一个强调色（注释里的旧值不参与）
+  const adminLight = hex(css, /:root\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
+  const adminDark = hex(css, /html\[data-theme="dark"\]\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
+  const statusLight = hex(statusCss, /:root\s*\{[\s\S]*?--app-accent:\s*(#[0-9a-fA-F]{6})\s*;/);
+  const statusDark = hex(statusCss, /html\.dark\s*\{[\s\S]*?--app-accent:\s*(#[0-9a-fA-F]{6})\s*;/);
+  const monitorLight = hex(monitorSrc, /:root\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
+  const monitorDark = hex(monitorSrc, /html\[data-theme="dark"\]\s*\{[\s\S]*?--accent:\s*(#[0-9a-fA-F]{6})\s*;/);
+  ok('三个界面共用同一浅色强调色（钢蓝 #2f5d8a）',
+    adminLight === '#2f5d8a' && statusLight === adminLight && monitorLight === adminLight,
+    `admin=${adminLight} status=${statusLight} monitor=${monitorLight}`);
+  ok('三个界面共用同一深色强调色（#6ea8d8）',
+    adminDark === '#6ea8d8' && statusDark === adminDark && monitorDark === adminDark,
+    `admin=${adminDark} status=${statusDark} monitor=${monitorDark}`);
+  ok('公开页脚本默认色/兜底色与样式一致，且不再残留亮蓝 #2563eb',
+    statusJs.includes("accent: '#2f5d8a'") && statusJs.includes("accentDark: '#6ea8d8'") &&
+    statusJs.includes("'#8bbce5' : '#3d76ab'") &&
+    !statusJs.includes('#2563eb') && !statusCss.includes('#2563eb') && !monitorSrc.includes('#2563eb'));
+}
+
+/* ---------------- 3. 文档数字与代码事实保持一致 ---------------- */
 
 function testDocsGuard() {
   const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -188,6 +218,8 @@ function testDocsGuard() {
 
 console.log('前端纯逻辑单测：');
 await testRuntime();
+console.log('跨界面主题一致性：');
+testThemeConsistency();
 console.log('文档一致性护栏：');
 testDocsGuard();
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

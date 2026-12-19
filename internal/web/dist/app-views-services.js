@@ -12,7 +12,7 @@ function serviceCompareSection(data) {
     const hint = singles > 0
       ? `当前 ${singles} 个目标只有一条探测。为同一主机配置多条探测（例如 HTTPS + TCP）后，这里会并排展示。`
       : '为同一主机配置多条探测（例如 HTTPS + TCP）后，这里会并排展示。';
-    body = `<div class="empty" data-s="padding:28px 20px">${esc(hint)}</div>`;
+    body = emptyStateHTML('还没有可并排的目标', { hint });
   } else {
     body = `<div class="table-wrap"><table class="services-table svc-compare-table">
       <thead><tr><th>探测</th><th>归属节点</th><th>类型</th><th>目标</th><th>状态</th>
@@ -68,7 +68,7 @@ function serviceCompareGroupHTML(g) {
       ? `<span class="badge ${up >= 99 ? 'ok' : up >= 95 ? 'warn' : 'crit'}">${up.toFixed(1)}%</span>`
       : '—';
     return `<tr>
-      <td class="strong">${esc(s.name)}</td>
+      <td class="strong" title="${esc(s.name)}">${esc(s.name)}</td>
       <td>${node}</td>
       <td><span class="badge mute">${esc(String(s.type || '').toUpperCase())}</span></td>
       <td class="mono target-cell" title="${esc(s.target)}">${esc(s.target)}</td>
@@ -119,7 +119,7 @@ async function viewServices() {
             : '<span class="state-text" title="尚无外部 worker 上报该服务结果">—</span>';
           return `<tr>
             <td><span class="dot ${!enabled ? 'off' : s.ok ? 'ok' : 'crit'}"></span>${enabled ? '' : ' <span class="badge mute">已停用</span>'}</td>
-            <td class="strong">${esc(s.name)}</td>
+            <td class="strong" title="${esc(s.name)}">${esc(s.name)}</td>
             <td><span class="badge mute">${esc(s.type.toUpperCase())}</span></td>
             <td class="mono target-cell" title="${esc(s.target)}">${esc(s.target)}</td>
             <td class="num mono">${s.latencyMs ? s.latencyMs + 'ms' : '—'}</td>
@@ -135,7 +135,9 @@ async function viewServices() {
               <button class="btn tiny danger" data-svc-del="${esc(s.id)}">删除</button>
             </div></td>
           </tr>`;
-        }).join('') || `<tr><td colspan="11"><div class="empty">尚未配置服务探测目标</div></td></tr>`}</tbody>
+        }).join('') || `<tr><td colspan="11" class="cell-empty">${state.search
+          ? emptyForSearch('服务')
+          : emptyStateHTML('还没有探测目标', { hint: '添加 HTTP / TCP / DNS / ICMP 目标后，系统会按间隔主动探测可用性、延迟与证书到期。' })}</td></tr>`}</tbody>
       </table></div>
     </section>
     ${serviceCompareSection(svcCompare)}`;
@@ -193,26 +195,22 @@ async function viewServices() {
 
 // openServiceDialog 新增或编辑探测目标。后端用 PUT 更新，保留探测历史。
 async function testServiceNow(svc, btn) {
-  const label = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '检测中…';
-  try {
-    const r = await adminApi('/api/admin/services/' + encodeURIComponent(svc.id) + '/test', { method: 'POST' });
-    if (!r.ok) {
-      toast(`${svc.name} 检测失败：${r.detail || '目标不可达'}`, 'err');
-      return;
+  await withBusy(btn, async () => {
+    try {
+      const r = await adminApi('/api/admin/services/' + encodeURIComponent(svc.id) + '/test', { method: 'POST' });
+      if (!r.ok) {
+        toast(`${svc.name} 检测失败：${r.detail || '目标不可达'}`, 'err');
+        return;
+      }
+      const bits = ['连通正常'];
+      if (r.latencyMs) bits.push(r.latencyMs + ' ms');
+      if (r.status) bits.push('HTTP ' + r.status);
+      if (r.certDays >= 0) bits.push(r.certDays === 0 ? '证书已过期' : '证书 ' + r.certDays + ' 天');
+      toast(`${svc.name}：${bits.join(' · ')}`);
+    } catch (e) {
+      toast('检测失败：' + e.message, 'err');
     }
-    const bits = ['连通正常'];
-    if (r.latencyMs) bits.push(r.latencyMs + ' ms');
-    if (r.status) bits.push('HTTP ' + r.status);
-    if (r.certDays >= 0) bits.push(r.certDays === 0 ? '证书已过期' : '证书 ' + r.certDays + ' 天');
-    toast(`${svc.name}：${bits.join(' · ')}`);
-  } catch (e) {
-    toast('检测失败：' + e.message, 'err');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = label;
-  }
+  });
 }
 
 function openServiceDialog(svc, nodes, after) {
@@ -223,7 +221,7 @@ function openServiceDialog(svc, nodes, after) {
       ${field('名称', 'name', svc?.name || '', { required: true, placeholder: '例如 example.com' })}
       ${selectField('类型', 'type', svc?.type || 'https', [{ v: 'https', t: 'HTTPS' }, { v: 'http', t: 'HTTP' }, { v: 'tcp', t: 'TCP' }, { v: 'dns', t: 'DNS' }, { v: 'icmp', t: 'ICMP（ping）' }])}
       ${field('目标', 'target', svc?.target || '', { required: true, placeholder: 'https://example.com / 1.2.3.4:3306 / 1.1.1.1（ICMP 只填主机）' })}
-      ${field('间隔（秒）', 'interval', String(svc?.interval || 60), { type: 'number', hint: '10–86400 秒' })}
+      ${field('间隔（秒）', 'interval', String(svc?.interval || 60), { type: 'number', min: 10, max: 86400, title: '请输入 10–86400 之间的秒数', hint: '10–86400 秒' })}
       ${selectField('归属节点', 'nodeId', svc?.nodeId || '', [{ v: '', t: '不关联' }].concat(nodes.map((n) => ({ v: n.id, t: n.name }))))}
       ${checkbox('启用探测', 'enabled', editing ? svc.enabled !== false : true)}
       <div class="form-actions">
@@ -240,20 +238,20 @@ function openServiceDialog(svc, nodes, after) {
       interval: Number(d.interval) || 60, nodeId: d.nodeId || '', enabled: !!d.enabled,
     });
     const btn = form.querySelector('button[type=submit]');
-    btn.disabled = true;
     try {
-      if (editing) {
-        await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), { method: 'PUT', body });
-        toast('探测目标已更新');
-      } else {
-        await adminApi('/api/admin/services', { method: 'POST', body });
-        toast('探测目标已添加');
-      }
+      await withBusy(btn, async () => {
+        if (editing) {
+          await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), { method: 'PUT', body });
+          toast('探测目标已更新');
+        } else {
+          await adminApi('/api/admin/services', { method: 'POST', body });
+          toast('探测目标已添加');
+        }
+      });
       dlg.close();
       (after || viewServices)();
     } catch (err) {
       toast('保存失败：' + err.message, 'err');
-      btn.disabled = false;
     }
   };
   form.querySelector('input[name=name]').focus();

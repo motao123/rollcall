@@ -1,7 +1,7 @@
 /* 资源加载失败时的兜底：骨架屏与「脚本未能加载」提示。
  * 正常渲染时 status.js 会给 <html> 加 js-ok 并挂载 Vue，骨架随之被替换。 */
 html,body{margin:0;padding:0}
-body{background:#f2f4f8;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}
+body{background:#f5f6f8;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}
 .nojs{margin:16px;padding:12px 14px;border-radius:10px;background:#fdecec;color:#c0392b;font-size:13px}
 .skel{background:linear-gradient(90deg,#edeff3 25%,#e4e7ed 37%,#edeff3 63%);
   background-size:400% 100%;border-radius:10px;animation:shimmer 1.5s ease infinite}

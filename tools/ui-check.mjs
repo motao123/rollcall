@@ -499,6 +499,136 @@ try {
   await sess.ok('更新检查默认关闭且实例状态页含提示槽位', slotSeen === 'slot' && uc.hasSlot === true && uc.enabled === false && typeof uc.current === 'string' && uc.current.length > 0,
     JSON.stringify(uc));
 
+  /* ---------- 9. 组件规范与交互反馈（v1.57.0） ---------- */
+
+  // 服务表：1366 桌面宽度下不再横向溢出，且 4 个行内操作按钮全部可见
+  await sess.goto('#/services', 1800);
+  await sess.waitStableView({ selector: '#view .services-table' });
+  const svcFit = await sess.eval(`JSON.stringify((()=>{
+    const wrap = document.querySelector('#view .table-wrap');
+    const table = wrap.querySelector('.services-table:not(.svc-compare-table)');
+    const acts = Array.from((table.querySelector('tbody tr') || { querySelectorAll: () => [] }).querySelectorAll('.row-actions button'));
+    const wr = wrap.getBoundingClientRect();
+    const allVisible = acts.length === 4 && acts.every((b) => { const r = b.getBoundingClientRect(); return r.width > 20 && r.right <= wr.right + 1; });
+    return { over: wrap.scrollWidth - wrap.clientWidth, buttons: acts.length, allVisible };
+  })())`);
+  await sess.ok('服务表桌面宽度下无横向溢出且操作按钮齐全', svcFit.over === 0 && svcFit.buttons === 4 && svcFit.allVisible, JSON.stringify(svcFit));
+
+  // 对比页：筛选条并入「节点对比」区，不再单独占一个大面板；表格无横向溢出
+  await sess.goto('#/compare', 1800);
+  await sess.waitStableView({ selector: '#compareGroup' });
+  const cmpFit = await sess.eval(`JSON.stringify((()=>{
+    const wrap = document.querySelector('#view .table-wrap');
+    const sel = document.querySelector('#compareGroup');
+    const titles = Array.from(document.querySelectorAll('#view .section-title')).map((e) => e.textContent.trim());
+    return { over: wrap ? wrap.scrollWidth - wrap.clientWidth : -1, inFilter: !!(sel && sel.closest('.filter-bar')), titles };
+  })())`);
+  await sess.ok('对比页筛选条并入节点对比区且表格无溢出', cmpFit.over === 0 && cmpFit.inFilter && !cmpFit.titles.includes('对比范围'), JSON.stringify(cmpFit));
+
+  // 节点页：检索清空按钮、无结果空状态一键恢复、排序表头保留原说明、分页焦点保持
+  await sess.goto('#/nodes', 1800);
+  await sess.waitStableView({ selector: '#view .nodes-table' });
+  const searchFlow = await sess.eval(`(async () => {
+    const inp = document.querySelector('#searchInput');
+    const clear = document.querySelector('#searchClear');
+    const rowsOf = () => Array.from(document.querySelectorAll('#view .nodes-table tbody tr[data-node]')).filter((tr) => tr.offsetParent !== null).length;
+    const before = rowsOf();
+    inp.value = 'demo-de';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 700));
+    const filtered = rowsOf();
+    const clearShown = !clear.hidden;
+    clear.click();
+    await new Promise((r) => setTimeout(r, 700));
+    const restored = rowsOf();
+    inp.value = 'zzz-no-such-node';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 700));
+    const emptyTitle = (document.querySelector('#view .empty-title') || {}).textContent || '';
+    const clearAction = document.querySelector('#view [data-clear-search]');
+    const hasAction = !!clearAction;
+    if (clearAction) clearAction.click();
+    await new Promise((r) => setTimeout(r, 700));
+    const afterAction = rowsOf();
+    const th = document.querySelector('#view .nodes-table thead th:nth-child(2)');
+    return JSON.stringify({ before, filtered, clearShown, restored, emptyTitle, hasAction, afterAction,
+      thTitle: th ? th.title : '', clearHidden: clear.hidden, inp: inp.value });
+  })()`);
+  await sess.ok('检索支持清空与无结果一键恢复', searchFlow.clearShown && searchFlow.filtered > 0 && searchFlow.filtered < searchFlow.before &&
+    searchFlow.restored === searchFlow.before && searchFlow.emptyTitle.includes('没有匹配') && searchFlow.hasAction &&
+    searchFlow.afterAction === searchFlow.before && searchFlow.clearHidden && searchFlow.inp === '', JSON.stringify(searchFlow));
+  await sess.ok('排序表头保留原字段说明', /点击排序/.test(searchFlow.thTitle) && /在线|离线/.test(searchFlow.thTitle), searchFlow.thTitle);
+
+  const pagerFocus = await sess.eval(`(async () => {
+    const next = document.querySelector('#view .table-pager button[data-page="1"]');
+    if (!next) return JSON.stringify({ missing: true });
+    const aria = !!next.getAttribute('aria-label') && next.type === 'button';
+    next.focus();
+    next.click();
+    await new Promise((r) => setTimeout(r, 250));
+    const pager = document.querySelector('#view .table-pager');
+    const ae = document.activeElement;
+    return JSON.stringify({ missing: false, aria, kept: !!ae && !!pager && pager.contains(ae) });
+  })()`);
+  await sess.ok('分页按钮带 aria-label 且翻页后焦点留在分页器', !pagerFocus.missing && pagerFocus.aria && pagerFocus.kept, JSON.stringify(pagerFocus));
+
+  // 表单行内校验：必填为空显示中文错误，输入后自动清除
+  const inlineErr = await sess.eval(`(async () => {
+    const open = document.querySelector('#wizBtn2');
+    if (!open) return JSON.stringify({ missing: true });
+    open.click();
+    await new Promise((r) => setTimeout(r, 200));
+    const form = document.querySelector('#wizardForm');
+    form.requestSubmit();
+    await new Promise((r) => setTimeout(r, 150));
+    const inp = form.querySelector('[name=name]');
+    const field = inp.closest('.field');
+    const errEl = field.querySelector('.field-err');
+    const first = { invalid: field.classList.contains('invalid'), aria: inp.getAttribute('aria-invalid'), err: errEl ? errEl.textContent : '', role: errEl ? errEl.getAttribute('role') : '' };
+    inp.value = 'ui-check 临时节点';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    const second = { invalid: field.classList.contains('invalid'), err: !!field.querySelector('.field-err') };
+    const cancel = form.querySelector('#wizCancel');
+    if (cancel) cancel.click();
+    return JSON.stringify({ missing: false, first, second });
+  })()`);
+  await sess.ok('必填校验显示行内中文错误且修正后清除', !inlineErr.missing && inlineErr.first.invalid &&
+    inlineErr.first.aria === 'true' && /请填写此项/.test(inlineErr.first.err) && inlineErr.first.role === 'alert' &&
+    !inlineErr.second.invalid && !inlineErr.second.err, JSON.stringify(inlineErr));
+
+  // 快捷键弹窗 + 修饰键不误触发 + 错误 Toast 层级高于弹窗
+  await sess.goto('#/overview', 1800);
+  await sess.waitStableView({ selector: '.kpis' });
+  const kbd = await sess.eval(`(async () => {
+    let refreshClicks = 0;
+    document.querySelector('#refreshBtn').addEventListener('click', () => refreshClicks++, true);
+    const themeBefore = document.documentElement.dataset.theme;
+    const fire = (key, opts = {}) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts }));
+    fire('r', { ctrlKey: true });
+    fire('t', { ctrlKey: true });
+    await new Promise((r) => setTimeout(r, 120));
+    const afterCtrl = { refreshClicks, themeSame: document.documentElement.dataset.theme === themeBefore };
+    fire('?');
+    await new Promise((r) => setTimeout(r, 80));
+    const dlg = document.querySelector('.modal-mask .modal');
+    const dlgTitle = dlg ? (dlg.querySelector('.modal-title') || {}).textContent : '';
+    const kbds = dlg ? dlg.querySelectorAll('.kbd').length : 0;
+    toast('ui-check 错误提示', 'err');
+    await new Promise((r) => setTimeout(r, 240));
+    const t = document.querySelector('#toast');
+    const tz = t ? Number(getComputedStyle(t).zIndex) : 0;
+    const mz = Number(getComputedStyle(document.querySelector('.modal-mask')).zIndex);
+    const tr = t ? t.getBoundingClientRect() : null;
+    const visible = !!t && t.classList.contains('show') && !!tr && tr.width > 0 && tr.top >= 0 && tr.bottom <= innerHeight;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    const closed = !document.querySelector('.modal-mask');
+    return JSON.stringify({ afterCtrl, dlgTitle, kbds, tz, mz, visible, closed });
+  })()`);
+  await sess.ok('快捷键弹窗可用且 Ctrl 组合键不误触发', kbd.dlgTitle === '键盘快捷键' && kbd.kbds >= 5 && kbd.closed &&
+    kbd.afterCtrl.refreshClicks === 0 && kbd.afterCtrl.themeSame, JSON.stringify(kbd));
+  await sess.ok('错误 Toast 层级高于弹窗且出现在视口内', kbd.tz > kbd.mz && kbd.visible, `toast z=${kbd.tz} modal z=${kbd.mz} visible=${kbd.visible}`);
+
   await sess.goto('/', 2000);
   await sess.shot('ui-check-final');
 } finally {
