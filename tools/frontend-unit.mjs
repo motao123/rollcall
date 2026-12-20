@@ -317,12 +317,44 @@ function testDocsGuard() {
   ok('管理台没有被引用不到的死 export', deadExports.length === 0, deadExports.slice(0, 6).join(', '));
 }
 
+/* ---------------- 公开状态页多语言词典护栏 ---------------- */
+
+// 公开状态页的英文翻译靠 i18n.js 的 EN 词典按中文原文查表：
+// 漏一条只会静默回退成中文（不会报错），所以必须静态核对
+// 「status.js 里出现的每个 tr()/trf() key 都有非空英文译文」与模板占位符一致。
+function testStatusI18n() {
+  const statusSrc = fs.readFileSync(path.join(dist, 'status.js'), 'utf8');
+  const i18nSrc = fs.readFileSync(path.join(dist, 'i18n.js'), 'utf8');
+  const dict = {};
+  for (const line of i18nSrc.split('\n')) {
+    const m = /^\s*("(?:\\.|[^"\\])*")\s*:\s*("(?:\\.|[^"\\])*")\s*,?\s*$/.exec(line);
+    if (m) dict[JSON.parse(m[1])] = JSON.parse(m[2]);
+  }
+  const keys = new Set();
+  for (const m of statusSrc.matchAll(/(?<![A-Za-z0-9_$])tr\('((?:\\.|[^'\\])*)'\)/g)) keys.add(m[1]);
+  for (const m of statusSrc.matchAll(/(?<![A-Za-z0-9_$])trf\('((?:\\.|[^'\\])*)'/g)) keys.add(m[1]);
+  const missing = [...keys].filter((k) => typeof dict[k] !== 'string' || dict[k] === '');
+  ok('状态页全部 tr()/trf() 文案都在英文词典中且译文非空', keys.size >= 200 && missing.length === 0,
+    `keys=${keys.size} missing=${missing.slice(0, 5).join(' | ')}`);
+  const badTpl = [];
+  const cjkEn = [];
+  for (const [k, v] of Object.entries(dict)) {
+    if (/[\u4e00-\u9fff]/.test(v)) cjkEn.push(k);
+    const sig = (t) => [...new Set([...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',');
+    if (sig(k) !== sig(v)) badTpl.push(`${k}→${v}`);
+  }
+  ok('英文词典无中文残留且模板占位符与原文一致', Object.keys(dict).length >= 200 && cjkEn.length === 0 && badTpl.length === 0,
+    `cjk=${cjkEn.slice(0, 3).join(' | ')} tpl=${badTpl.slice(0, 3).join(' | ')}`);
+}
+
 /* ---------------- 主流程 ---------------- */
 
 console.log('前端纯逻辑单测：');
 await testRuntime();
 console.log('跨界面主题一致性：');
 testThemeConsistency();
+console.log('公开状态页多语言词典护栏：');
+testStatusI18n();
 console.log('文档一致性护栏：');
 testDocsGuard();
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

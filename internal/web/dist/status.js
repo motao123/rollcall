@@ -17,13 +17,24 @@
   var watchEffect = UI.watchEffect;
   var locale = window.ElementPlusLocaleZhCn;
 
+  // 多语言：默认中文（中文文案本身即词典 key），?lang=en 或顶栏语言按钮切换英文。
+  // 缺 i18n.js（旧缓存）时退化为恒等函数，页面仍为中文。
+  var I18N = window.RCI18N || {
+    lang: 'zh',
+    t: function (s) { return s; },
+    tf: function (s, n) { return String(s).replace('{n}', String(n)); },
+    trf: function (s, p) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return p && p[k] != null ? String(p[k]) : m; }); },
+    toggle: function () {}
+  };
+  var tr = I18N.t, tf = I18N.tf, trf = I18N.trf;
+
   document.documentElement.classList.add('js-ok');
 
   var LS_THEME = 'rollcall-status-theme';
   var SEC_KEYS = ['nodes', 'services', 'map', 'history', 'incidents', 'activity'];
   var SEC_LABEL = {
-    nodes: '节点列表', services: '服务探测', map: '地区分布',
-    history: '可用率', incidents: '事件', activity: '最近活动'
+    nodes: tr('节点列表'), services: tr('服务探测'), map: tr('地区分布'),
+    history: tr('可用率'), incidents: tr('事件'), activity: tr('最近活动')
   };
   var INCIDENT_PREVIEW = 3;
   var ACTIVITY_PREVIEW = 5;
@@ -48,9 +59,9 @@
     sec = Number(sec) || 0;
     if (sec <= 0) return '—';
     var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
-    if (d > 0) return d + ' 天' + (h > 0 ? ' ' + h + ' 小时' : '');
-    if (h > 0) return h + ' 小时' + (m > 0 ? ' ' + m + ' 分' : '');
-    return m + ' 分钟';
+    if (d > 0) return d + tr(' 天') + (h > 0 ? ' ' + h + tr(' 小时') : '');
+    if (h > 0) return h + tr(' 小时') + (m > 0 ? ' ' + m + tr(' 分') : '');
+    return m + tr(' 分钟');
   }
 
   var UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -88,7 +99,7 @@
 
   function dayMD(ts) {
     var d = new Date(ts * 1000);
-    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    return trf('{m}月{d}日', { m: d.getMonth() + 1, d: d.getDate() });
   }
 
   function fullTime(ts) {
@@ -101,10 +112,10 @@
   function timeAgo(ts) {
     if (!ts) return '—';
     var diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
-    if (diff < 60) return '刚刚';
-    if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
-    if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
-    return Math.floor(diff / 86400) + ' 天前';
+    if (diff < 60) return tr('刚刚');
+    if (diff < 3600) return Math.floor(diff / 60) + tr(' 分钟前');
+    if (diff < 86400) return Math.floor(diff / 3600) + tr(' 小时前');
+    return Math.floor(diff / 86400) + tr(' 天前');
   }
 
   function upCls(v) { return v >= 99.5 ? 'ok' : v >= 95 ? 'warn' : 'crit'; }
@@ -122,48 +133,48 @@
   }
 
   var STATE = {
-    online: { label: '在线', dot: 'ok', tag: 'success' },
-    stale: { label: '数据延迟', dot: 'warn', tag: 'warning' },
-    offline: { label: '离线', dot: 'bad', tag: 'danger' },
-    no_data: { label: '待接入', dot: 'info', tag: 'info' }
+    online: { label: tr('在线'), dot: 'ok', tag: 'success' },
+    stale: { label: tr('数据延迟'), dot: 'warn', tag: 'warning' },
+    offline: { label: tr('离线'), dot: 'bad', tag: 'danger' },
+    no_data: { label: tr('待接入'), dot: 'info', tag: 'info' }
   };
 
   function stateInfo(n) {
     var state = n.state || (n.online ? 'online' : 'offline');
-    var m = STATE[state] || { label: '未知', dot: 'info', tag: 'info' };
+    var m = STATE[state] || { label: tr('未知'), dot: 'info', tag: 'info' };
     return { state: state, label: m.label, dot: m.dot, tag: m.tag };
   }
 
   function levelInfo(level) {
-    if (level === 'critical') return { name: '严重', tag: 'danger' };
-    if (level === 'warn') return { name: '警告', tag: 'warning' };
-    return { name: '信息', tag: 'primary' };
+    if (level === 'critical') return { name: tr('严重'), tag: 'danger' };
+    if (level === 'warn') return { name: tr('警告'), tag: 'warning' };
+    return { name: tr('信息'), tag: 'primary' };
   }
 
   var ACT = {
-    node_online: { label: '上线', cls: 'ok' },
-    node_offline: { label: '离线', cls: 'crit' },
-    alert_opened: { label: '告警', cls: 'crit' },
-    alert_resolved: { label: '恢复', cls: 'ok' }
+    node_online: { label: tr('上线'), cls: 'ok' },
+    node_offline: { label: tr('离线'), cls: 'crit' },
+    alert_opened: { label: tr('告警'), cls: 'crit' },
+    alert_resolved: { label: tr('恢复'), cls: 'ok' }
   };
 
   var COUNTRY_NAMES = {
-    CN: '中国', HK: '中国香港', TW: '中国台湾', MO: '中国澳门',
-    US: '美国', CA: '加拿大', MX: '墨西哥', BR: '巴西', AR: '阿根廷', CL: '智利',
-    JP: '日本', KR: '韩国', SG: '新加坡', MY: '马来西亚', TH: '泰国', VN: '越南',
-    ID: '印度尼西亚', PH: '菲律宾', IN: '印度', PK: '巴基斯坦', BD: '孟加拉国',
-    GB: '英国', IE: '爱尔兰', FR: '法国', DE: '德国', NL: '荷兰', BE: '比利时',
-    LU: '卢森堡', CH: '瑞士', AT: '奥地利', IT: '意大利', ES: '西班牙', PT: '葡萄牙',
-    SE: '瑞典', NO: '挪威', DK: '丹麦', FI: '芬兰', IS: '冰岛', PL: '波兰',
-    CZ: '捷克', SK: '斯洛伐克', HU: '匈牙利', RO: '罗马尼亚', BG: '保加利亚',
-    GR: '希腊', UA: '乌克兰', RU: '俄罗斯', TR: '土耳其', IL: '以色列',
-    AE: '阿联酋', SA: '沙特阿拉伯', QA: '卡塔尔', EG: '埃及', ZA: '南非',
-    NG: '尼日利亚', KE: '肯尼亚', AU: '澳大利亚', NZ: '新西兰'
+    CN: tr('中国'), HK: tr('中国香港'), TW: tr('中国台湾'), MO: tr('中国澳门'),
+    US: tr('美国'), CA: tr('加拿大'), MX: tr('墨西哥'), BR: tr('巴西'), AR: tr('阿根廷'), CL: tr('智利'),
+    JP: tr('日本'), KR: tr('韩国'), SG: tr('新加坡'), MY: tr('马来西亚'), TH: tr('泰国'), VN: tr('越南'),
+    ID: tr('印度尼西亚'), PH: tr('菲律宾'), IN: tr('印度'), PK: tr('巴基斯坦'), BD: tr('孟加拉国'),
+    GB: tr('英国'), IE: tr('爱尔兰'), FR: tr('法国'), DE: tr('德国'), NL: tr('荷兰'), BE: tr('比利时'),
+    LU: tr('卢森堡'), CH: tr('瑞士'), AT: tr('奥地利'), IT: tr('意大利'), ES: tr('西班牙'), PT: tr('葡萄牙'),
+    SE: tr('瑞典'), NO: tr('挪威'), DK: tr('丹麦'), FI: tr('芬兰'), IS: tr('冰岛'), PL: tr('波兰'),
+    CZ: tr('捷克'), SK: tr('斯洛伐克'), HU: tr('匈牙利'), RO: tr('罗马尼亚'), BG: tr('保加利亚'),
+    GR: tr('希腊'), UA: tr('乌克兰'), RU: tr('俄罗斯'), TR: tr('土耳其'), IL: tr('以色列'),
+    AE: tr('阿联酋'), SA: tr('沙特阿拉伯'), QA: tr('卡塔尔'), EG: tr('埃及'), ZA: tr('南非'),
+    NG: tr('尼日利亚'), KE: tr('肯尼亚'), AU: tr('澳大利亚'), NZ: tr('新西兰')
   };
 
   function countryName(code) {
     var c = String(code || '').toUpperCase();
-    return COUNTRY_NAMES[c] || c || '未知';
+    return COUNTRY_NAMES[c] || c || tr('未知');
   }
 
   function countryFlag(code) {
@@ -340,7 +351,7 @@
     return allNodes.value.filter(function (n) {
       if (S.state === 'online' && n.state !== 'online') return false;
       if (S.state === 'attention' && n.state === 'online') return false;
-      if (S.group && (n.group || '未分组') !== S.group) return false;
+      if (S.group && (n.group || tr('未分组')) !== S.group) return false;
       if (!q) return true;
       var hay = [n.name, n.group, n.region, n.provider, n.os, n.arch, n.country, (n.tags || []).join(' ')].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
@@ -357,7 +368,7 @@
   var groups = computed(function () {
     var out = [], seen = {};
     allNodes.value.forEach(function (n) {
-      var g = n.group || '未分组';
+      var g = n.group || tr('未分组');
       if (!seen[g]) { seen[g] = true; out.push(g); }
     });
     return out;
@@ -372,7 +383,7 @@
   function groupsOf(nodes) {
     var out = [], seen = {};
     (nodes || []).forEach(function (n) {
-      var g = n.group || '未分组';
+      var g = n.group || tr('未分组');
       if (!seen[g]) { seen[g] = true; out.push(g); }
     });
     return out;
@@ -392,7 +403,13 @@
     return normalizeOrder(raw);
   });
 
-  var siteName = computed(function () { return (S.data && S.data.site) || '服务状态'; });
+  // 服务端返回的站点名可能是默认值「服务状态」（演示/默认配置）：英文界面下按词典翻译，
+  // 自定义站点名保持原样。pageTitle 的判断与这里保持一致。
+  var siteName = computed(function () {
+    var raw = S.data && S.data.site;
+    if (!raw || raw === tr('服务状态') || raw === '服务状态') return tr('服务状态');
+    return raw;
+  });
 
   var pageTitle = computed(function () {
     var site = siteName.value;
@@ -400,9 +417,9 @@
       var n = S.detail && S.detail.node;
       return (n && n.name ? n.name + ' · ' : '') + site;
     }
-    if (S.route.view === 'events') return site === '服务状态' ? '事件' : site + ' · 事件';
-    if (S.route.view === 'activity') return site === '服务状态' ? '最近活动' : site + ' · 最近活动';
-    return site === '服务状态' ? '服务状态' : site + ' · 服务状态';
+    if (S.route.view === 'events') return site === tr('服务状态') ? tr('事件') : site + tr(' · 事件');
+    if (S.route.view === 'activity') return site === tr('服务状态') ? tr('最近活动') : site + tr(' · 最近活动');
+    return site === tr('服务状态') ? tr('服务状态') : site + tr(' · 服务状态');
   });
 
   watchEffect(function () { document.title = pageTitle.value; });
@@ -411,20 +428,20 @@
     var d = S.data || {};
     var total = d.total || 0;
     if (!total) {
-      return { cls: 'info', label: '等待第一个节点接入', sub: '在管理后台创建节点并启动 Agent 后，这里会显示实时状态。' };
+      return { cls: 'info', label: tr('等待第一个节点接入'), sub: tr('在管理后台创建节点并启动 Agent 后，这里会显示实时状态。') };
     }
     var issues = [];
-    if (d.offline > 0) issues.push(d.offline + ' 个节点离线');
-    if (d.stale > 0) issues.push(d.stale + ' 个节点数据延迟');
-    if (d.noData > 0) issues.push(d.noData + ' 个节点待接入');
-    if (d.svcDown > 0) issues.push(d.svcDown + ' 个服务异常');
+    if (d.offline > 0) issues.push(d.offline + tr(' 个节点离线'));
+    if (d.stale > 0) issues.push(d.stale + tr(' 个节点数据延迟'));
+    if (d.noData > 0) issues.push(d.noData + tr(' 个节点待接入'));
+    if (d.svcDown > 0) issues.push(d.svcDown + tr(' 个服务异常'));
     if (!issues.length) {
-      return { cls: 'ok', label: '全部系统运行正常', sub: '所有节点与服务均在预期状态。' };
+      return { cls: 'ok', label: tr('全部系统运行正常'), sub: tr('所有节点与服务均在预期状态。') };
     }
     return {
       cls: (d.offline > 0 || d.svcDown > 0) ? 'crit' : 'warn',
-      label: '部分系统需要关注',
-      sub: issues.join(' · ') + '。'
+      label: tr('部分系统需要关注'),
+      sub: issues.join(' · ') + tr('。')
     };
   });
 
@@ -442,10 +459,10 @@
 
   function healthNote(d) {
     var notes = [];
-    if (d.stale) notes.push(d.stale + ' 台数据延迟');
-    if (d.noData) notes.push(d.noData + ' 台待接入');
-    if (d.svcDown) notes.push(d.svcDown + ' 个服务异常');
-    return notes.length ? notes.join('，') : '状态良好';
+    if (d.stale) notes.push(d.stale + tr(' 台数据延迟'));
+    if (d.noData) notes.push(d.noData + tr(' 台待接入'));
+    if (d.svcDown) notes.push(d.svcDown + tr(' 个服务异常'));
+    return notes.length ? notes.join(tr('，')) : tr('状态良好');
   }
 
   var kpiList = computed(function () {
@@ -453,44 +470,44 @@
     var s = d.summary || {};
     var out = [];
     var extra = [];
-    if (d.stale > 0) extra.push(d.stale + ' 延迟');
-    if (d.noData > 0) extra.push(d.noData + ' 待接入');
+    if (d.stale > 0) extra.push(d.stale + tr(' 延迟'));
+    if (d.noData > 0) extra.push(d.noData + tr(' 待接入'));
     out.push({
-      key: 'online', label: '在线节点',
+      key: 'online', label: tr('在线节点'),
       value: (d.online || 0) + ' / ' + (d.total || 0),
-      foot: extra.length ? extra.join(' · ') : '全部节点'
+      foot: extra.length ? extra.join(' · ') : tr('全部节点')
     });
     var dataNodes = Math.max(0, (s.total || d.total || 0) - (s.noData || d.noData || 0));
     out.push({
-      key: 'uptime', label: '24 小时可用率',
+      key: 'uptime', label: tr('24 小时可用率'),
       value: dataNodes ? fixed(s.avgUptime24, 1) : '—',
       unit: dataNodes ? '%' : '',
-      foot: dataNodes ? '有数据节点平均' : '暂无采样数据'
+      foot: dataNodes ? tr('有数据节点平均') : tr('暂无采样数据')
     });
     if (vis('metrics')) {
-      out.push({ key: 'cpu', label: '平均 CPU', value: fixed(s.avgCpu, 0), unit: '%' });
-      out.push({ key: 'mem', label: '平均内存', value: fixed(s.avgMem, 0), unit: '%' });
-      out.push({ key: 'disk', label: '平均磁盘', value: fixed(s.avgDisk, 0), unit: '%' });
+      out.push({ key: 'cpu', label: tr('平均 CPU'), value: fixed(s.avgCpu, 0), unit: '%' });
+      out.push({ key: 'mem', label: tr('平均内存'), value: fixed(s.avgMem, 0), unit: '%' });
+      out.push({ key: 'disk', label: tr('平均磁盘'), value: fixed(s.avgDisk, 0), unit: '%' });
     }
     if (vis('traffic')) {
       out.push({
-        key: 'net', label: '实时下行', value: rate(s.trafficIn),
+        key: 'net', label: tr('实时下行'), value: rate(s.trafficIn),
         foot: '↑ ' + rate(s.trafficOut)
       });
     }
     if (s.svcTotal) {
       out.push({
-        key: 'services', label: '服务健康',
+        key: 'services', label: tr('服务健康'),
         value: (s.svcTotal - s.svcDown) + ' / ' + s.svcTotal,
         foot: s.svcDown > 0
-          ? h('span', { class: 'crit' }, s.svcDown + ' 个异常')
-          : h('span', { class: 'ok' }, '全部正常')
+          ? h('span', { class: 'crit' }, s.svcDown + tr(' 个异常'))
+          : h('span', { class: 'ok' }, tr('全部正常'))
       });
     }
     if (s.activeAlert) {
       out.push({
-        key: 'alerts', label: '活跃告警', value: String(s.activeAlert),
-        foot: h('span', { class: 'warn' }, '需关注')
+        key: 'alerts', label: tr('活跃告警'), value: String(s.activeAlert),
+        foot: h('span', { class: 'warn' }, tr('需关注'))
       });
     }
     return out;
@@ -513,8 +530,8 @@
   var listSeq = 0;
 
   function humanError(e) {
-    if (!e) return '未知错误';
-    if (e.name === 'AbortError') return '请求超时，请检查网络后重试';
+    if (!e) return tr('未知错误');
+    if (e.name === 'AbortError') return tr('请求超时，请检查网络后重试');
     return e.message || String(e);
   }
 
@@ -575,7 +592,7 @@
       cache: 'no-store'
     })
       .then(function (r) {
-        if (r.status === 404) throw new Error('节点不存在或详情页未开放');
+        if (r.status === 404) throw new Error(tr('节点不存在或详情页未开放'));
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
@@ -709,11 +726,11 @@
         var saved = normalizeOrder((d && d.config && d.config.sections) || order);
         savedOrder = saved;
         S.order = saved.slice();
-        toast('排序已保存，对所有访客生效');
+        toast(tr('排序已保存，对所有访客生效'));
       })
       .catch(function (e) {
         S.order = savedOrder.slice();
-        toast('保存排序失败：' + humanError(e), 'error');
+        toast(tr('保存排序失败：') + humanError(e), 'error');
       });
   }
 
@@ -982,13 +999,13 @@
   }
 
   function moreLink(href) {
-    return h('a', { class: 'more-link', href: href }, ['查看更多 ', h('span', { 'aria-hidden': 'true' }, '→')]);
+    return h('a', { class: 'more-link', href: href }, [tr('查看更多 '), h('span', { 'aria-hidden': 'true' }, '→')]);
   }
 
   function backButton() {
     return h(EP.ElButton, {
       link: true, type: 'primary', onClick: goHome
-    }, { default: function () { return '← 返回总览'; } });
+    }, { default: function () { return tr('← 返回总览'); } });
   }
 
   function panelHead(title, sub, extra) {
@@ -1022,9 +1039,9 @@
 
   function renderTopbar() {
     var conn = S.connection;
-    var live = conn === 'on' ? '实时连接' : conn === 'bad' ? '连接中断' : '正在连接';
-    var stamp = S.data ? '更新于 ' + clock(S.data.generatedAt) : '加载中…';
-    if (conn === 'bad' && S.data) stamp = '连接中断 · 上次更新 ' + clock(S.data.generatedAt);
+    var live = conn === 'on' ? tr('实时连接') : conn === 'bad' ? tr('连接中断') : tr('正在连接');
+    var stamp = S.data ? tr('更新于 ') + clock(S.data.generatedAt) : tr('加载中…');
+    if (conn === 'bad' && S.data) stamp = tr('连接中断 · 上次更新 ') + clock(S.data.generatedAt);
     return h('header', { class: 'topbar' }, [
       h('div', { class: 'topbar-inner' }, [
         h('div', { class: 'brand' }, [
@@ -1041,16 +1058,23 @@
         ]),
         h('div', { class: 'top-actions' }, [
           h(EP.ElButton, {
+            size: 'small',
+            plain: true,
+            title: tr('切换语言'),
+            'aria-label': tr('切换语言'),
+            onClick: I18N.toggle
+          }, { default: function () { return I18N.lang === 'en' ? '中文' : 'EN'; } }),
+          h(EP.ElButton, {
             circle: true,
             plain: true,
-            title: isDark.value ? '切换到浅色' : '切换到深色',
-            'aria-label': isDark.value ? '切换到浅色' : '切换到深色',
+            title: isDark.value ? tr('切换到浅色') : tr('切换到深色'),
+            'aria-label': isDark.value ? tr('切换到浅色') : tr('切换到深色'),
             onClick: toggleTheme
           }, { default: function () { return isDark.value ? sunIcon() : moonIcon(); } }),
           h(EP.ElButton, {
             type: 'primary',
             onClick: function () { location.href = '/'; }
-          }, { default: function () { return '管理登录'; } })
+          }, { default: function () { return tr('管理登录'); } })
         ])
       ])
     ]);
@@ -1060,12 +1084,12 @@
     var d = S.data;
     var parts = [];
     if (d) {
-      parts.push((d.online || 0) + '/' + (d.total || 0) + ' 在线');
-      if (d.stale) parts.push(d.stale + ' 台数据延迟');
-      if (d.noData) parts.push(d.noData + ' 台待接入');
+      parts.push((d.online || 0) + '/' + (d.total || 0) + tr(' 在线'));
+      if (d.stale) parts.push(d.stale + tr(' 台数据延迟'));
+      if (d.noData) parts.push(d.noData + tr(' 台待接入'));
     }
     return h('footer', { class: 'page-foot' }, [
-      h('span', null, '数据实时更新 · 页面隐藏时暂停'),
+      h('span', null, tr('数据实时更新 · 页面隐藏时暂停')),
       h('span', null, parts.join(' · '))
     ]);
   }
@@ -1086,11 +1110,11 @@
     var m = d && d.maintenance;
     if (m && (m.global || m.count > 0)) {
       var detail = m.text || '';
-      if (!m.global && m.count > 0) detail += '（影响 ' + m.count + ' 个节点）';
+      if (!m.global && m.count > 0) detail += tr('（影响 ') + m.count + tr(' 个节点）');
       out.push(h(EP.ElAlert, {
         class: 'page-alert',
         type: 'info',
-        title: m.title || '计划维护',
+        title: m.title || tr('计划维护'),
         description: detail,
         'show-icon': true,
         closable: false
@@ -1137,7 +1161,7 @@
             h('div', { class: 'hero-health' }, [
               h('div', { class: 'health-ring' }, ring),
               h('div', { class: 'health-copy' }, [
-                h('b', null, (d.online || 0) + '/' + total + ' 节点在线'),
+                h('b', null, (d.online || 0) + '/' + total + tr(' 节点在线')),
                 healthNote(d)
               ])
             ])
@@ -1156,9 +1180,9 @@
         class: 'search-input',
         modelValue: S.q,
         'onUpdate:modelValue': function (v) { S.q = v || ''; },
-        placeholder: '搜索节点、分组、地区…',
+        placeholder: tr('搜索节点、分组、地区…'),
         clearable: true,
-        'aria-label': '搜索节点'
+        'aria-label': tr('搜索节点')
       }, { prefix: function () { return searchIcon(); } }),
       h(EP.ElRadioGroup, {
         class: 'state-filter',
@@ -1167,9 +1191,9 @@
       }, {
         default: function () {
           return [
-            h(EP.ElRadioButton, { value: 'all' }, { default: function () { return '全部 ' + counts.all; } }),
-            h(EP.ElRadioButton, { value: 'online' }, { default: function () { return '在线 ' + counts.online; } }),
-            h(EP.ElRadioButton, { value: 'attention' }, { default: function () { return '非在线 ' + counts.attention; } })
+            h(EP.ElRadioButton, { value: 'all' }, { default: function () { return tr('全部 ') + counts.all; } }),
+            h(EP.ElRadioButton, { value: 'online' }, { default: function () { return tr('在线 ') + counts.online; } }),
+            h(EP.ElRadioButton, { value: 'attention' }, { default: function () { return tr('非在线 ') + counts.attention; } })
           ];
         }
       })
@@ -1179,12 +1203,12 @@
         class: 'group-select',
         modelValue: S.group,
         'onUpdate:modelValue': function (v) { S.group = v || ''; },
-        placeholder: '全部分组',
+        placeholder: tr('全部分组'),
         clearable: true,
         teleported: true
       }, {
         default: function () {
-          return [h(EP.ElOption, { label: '全部分组', value: '' })].concat(
+          return [h(EP.ElOption, { label: tr('全部分组'), value: '' })].concat(
             groups.value.map(function (g) {
               return h(EP.ElOption, { key: g, label: g, value: g });
             })
@@ -1193,7 +1217,7 @@
       }));
     }
     children.push(h('div', { class: 'tool-count' }, [
-      '显示 ', h('b', null, filteredNodes.value.length), ' / ', allNodes.value.length, ' 台'
+      tr('显示 '), h('b', null, filteredNodes.value.length), ' / ', allNodes.value.length, tr(' 台')
     ]));
     return h('div', { class: 'toolbar' }, children);
   }
@@ -1204,19 +1228,19 @@
       var osText = n.os + (vis('arch') && n.arch ? ' · ' + n.arch : '');
       facts.push(h('span', null, osText));
     }
-    if (vis('cores') && n.cores) facts.push(h('span', null, [h('b', null, n.cores + ' 核')]));
-    if (vis('uptime') && n.uptime) facts.push(h('span', null, ['运行 ', h('b', null, dur(n.uptime))]));
-    if (vis('load') && n.load1 != null) facts.push(h('span', null, ['负载 ', h('b', null, fixed(n.load1, 2))]));
+    if (vis('cores') && n.cores) facts.push(h('span', null, [h('b', null, n.cores + tr(' 核'))]));
+    if (vis('uptime') && n.uptime) facts.push(h('span', null, [tr('运行 '), h('b', null, dur(n.uptime))]));
+    if (vis('load') && n.load1 != null) facts.push(h('span', null, [tr('负载 '), h('b', null, fixed(n.load1, 2))]));
     if (n.state === 'offline' || n.state === 'stale') {
-      facts.push(h('span', null, ['最后上报 ', h('b', null, timeAgo(n.lastSeen))]));
+      facts.push(h('span', null, [tr('最后上报 '), h('b', null, timeAgo(n.lastSeen))]));
     }
-    if (n.state === 'no_data') facts.push(h('span', null, '等待 Agent 首次上报'));
+    if (n.state === 'no_data') facts.push(h('span', null, tr('等待 Agent 首次上报')));
     if (vis('quota') && n.quotaGb > 0) {
       var used = n.quotaUsed || 0;
       var quotaBytes = n.quotaGb * 1024 * 1024 * 1024;
       var pctUsed = quotaBytes > 0 ? (used / quotaBytes) * 100 : 0;
-      facts.push(h('span', { title: '本周期已用 ' + bytes(used) + ' / ' + n.quotaGb + ' GB' }, [
-        '流量 ', h('b', {
+      facts.push(h('span', { title: tr('本周期已用 ') + bytes(used) + ' / ' + n.quotaGb + ' GB' }, [
+        tr('流量 '), h('b', {
           style: pctUsed >= 90 ? 'color:var(--el-color-danger)' : pctUsed >= 80 ? 'color:var(--el-color-warning)' : undefined
         }, fixed(pctUsed, 1) + '%')
       ]));
@@ -1234,12 +1258,12 @@
       (n.tags || []).forEach(function (t) { tags.push(tag(t, 'success', { effect: 'plain' })); });
     }
     if (vis('billing') && n.price) {
-      tags.push(tag((n.currency === 'CNY' ? '¥' : '$') + n.price + ' / 年', 'info', { effect: 'plain' }));
+      tags.push(tag((n.currency === 'CNY' ? '¥' : '$') + n.price + tr(' / 年'), 'info', { effect: 'plain' }));
     }
     if (vis('expire') && n.expireAt) {
-      tags.push(tag('到期 ' + n.expireAt, 'warning', { effect: 'plain' }));
+      tags.push(tag(tr('到期 ') + n.expireAt, 'warning', { effect: 'plain' }));
     }
-    if (n.maintenanceTitle) tags.push(tag('维护中', 'warning', { effect: 'plain' }));
+    if (n.maintenanceTitle) tags.push(tag(tr('维护中'), 'warning', { effect: 'plain' }));
     if (!tags.length) return null;
     return h('div', { class: 'nc-tags' }, tags);
   }
@@ -1263,8 +1287,8 @@
     if (!vis('metrics')) return null;
     var rows = [
       resLine('CPU', n.cpu, ''),
-      resLine('内存', n.mem, n.memTotal ? bytes(n.memUsed) + ' / ' + bytes(n.memTotal) : ''),
-      resLine('磁盘', n.disk, n.diskTotal ? bytes(n.diskUsed) + ' / ' + bytes(n.diskTotal) : '')
+      resLine(tr('内存'), n.mem, n.memTotal ? bytes(n.memUsed) + ' / ' + bytes(n.memTotal) : ''),
+      resLine(tr('磁盘'), n.disk, n.diskTotal ? bytes(n.diskUsed) + ' / ' + bytes(n.diskTotal) : '')
     ];
     return h('div', { class: 'res-rows' }, rows);
   }
@@ -1281,7 +1305,7 @@
     ];
     if (n.totalRx || n.totalTx) {
       children.push(h('span', { class: 'net-total' },
-        '累计 ↓' + bytes(n.totalRx) + ' · ↑' + bytes(n.totalTx)));
+        tr('累计 ↓') + bytes(n.totalRx) + ' · ↑' + bytes(n.totalTx)));
     }
     return h('div', { class: 'net-row' }, children);
   }
@@ -1296,7 +1320,7 @@
     for (var i = 47; i >= 0; i--) {
       var v = map[i];
       var cls = v === undefined ? 'gap' : v ? '' : 'crit';
-      var tip = v === undefined ? '无数据' : v ? '在线' : '离线';
+      var tip = v === undefined ? tr('无数据') : v ? tr('在线') : tr('离线');
       out.push(h('i', { key: i, class: cls, title: tip }));
     }
     return out;
@@ -1321,9 +1345,9 @@
           ])
         ]),
         h('div', { class: 'nc-side' }, [
-          tag(n.maintenanceTitle ? '维护中' : info.label, n.maintenanceTitle ? 'warning' : info.tag),
+          tag(n.maintenanceTitle ? tr('维护中') : info.label, n.maintenanceTitle ? 'warning' : info.tag),
           h('span', { class: 'nc-uptime' }, [
-            '24 小时 ', h('b', { class: upClass }, upText)
+            tr('24 小时 '), h('b', { class: upClass }, upText)
           ])
         ])
       ]),
@@ -1333,14 +1357,14 @@
       h('div', { class: 'nc-foot' }, [
         h('div', { class: 'spark-wrap' }, vis('metrics') ? [
           h('div', { class: 'spark-head' }, [
-            h('span', null, 'CPU 趋势'),
-            h('span', null, peak != null ? '峰值 ' + fixed(peak, 0) + '%' : '')
+            h('span', null, tr('CPU 趋势')),
+            h('span', null, peak != null ? tr('峰值 ') + fixed(peak, 0) + '%' : '')
           ]),
           h('div', { class: 'spark-box', innerHTML: sparkHtml })
         ] : []),
         h('div', { class: 'avail' }, [
           h('div', { class: 'avail-v ' + upClass }, upText),
-          h('div', { class: 'avail-l' }, '24 小时可用率'),
+          h('div', { class: 'avail-l' }, tr('24 小时可用率')),
           h('div', { class: 'mini-bars' }, barsFor(n.bars))
         ])
       ])
@@ -1351,7 +1375,7 @@
       shadow: 'never',
       tabindex: link ? 0 : undefined,
       role: link ? 'link' : undefined,
-      'aria-label': n.name + '，' + info.label + '，24 小时可用率 ' + upText,
+      'aria-label': n.name + tr('，') + info.label + tr('，24 小时可用率 ') + upText,
       onClick: link ? function () { goNode(n.hid); } : undefined,
       onKeydown: link ? function (e) {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -1366,7 +1390,7 @@
     if (!allNodes.value.length) {
       return [h(EP.ElCard, { class: 'panel', shadow: 'never' }, {
         default: function () {
-          return h(EP.ElEmpty, { description: '还没有节点接入', imageSize: 80 });
+          return h(EP.ElEmpty, { description: tr('还没有节点接入'), imageSize: 80 });
         }
       })];
     }
@@ -1374,7 +1398,7 @@
     if (!nodes.length) {
       return [renderToolbar(), h(EP.ElCard, { class: 'panel', shadow: 'never' }, {
         default: function () {
-          return h(EP.ElEmpty, { description: '没有匹配的节点', imageSize: 80 });
+          return h(EP.ElEmpty, { description: tr('没有匹配的节点'), imageSize: 80 });
         }
       })];
     }
@@ -1382,14 +1406,14 @@
     var groupsInView = groupsOf(shown);
     var grid = [];
     groupsInView.forEach(function (g) {
-      var list = shown.filter(function (n) { return (n.group || '未分组') === g; });
+      var list = shown.filter(function (n) { return (n.group || tr('未分组')) === g; });
       if (groupsInView.length > 1) {
         // 组头显示该组完整台数（折叠时也准确，不因只展示前几张而少报）
         var totalInGroup = 0;
-        nodes.forEach(function (n) { if ((n.group || '未分组') === g) totalInGroup++; });
+        nodes.forEach(function (n) { if ((n.group || tr('未分组')) === g) totalInGroup++; });
         grid.push(h('div', { class: 'group-head', key: 'g-' + g }, [
           h('span', null, g),
-          h('em', null, totalInGroup + ' 台')
+          h('em', null, totalInGroup + tr(' 台'))
         ]));
       }
       list.forEach(function (n) { grid.push(nodeCard(n)); });
@@ -1403,7 +1427,7 @@
           plain: true,
           size: 'small',
           onClick: function () { S.nodeLimit = (S.nodeLimit || 0) + 6; }
-        }, { default: function () { return '显示更多节点（剩余 ' + remain + ' 台）'; } })
+        }, { default: function () { return tr('显示更多节点（剩余 ') + remain + tr(' 台）'); } })
       ]));
     }
     return out;
@@ -1418,10 +1442,10 @@
     var latText = lat != null ? (lat < 1 ? '<1' : String(lat)) + 'ms' : '—';
     var latClass = lat != null ? latCls(lat) : 'none';
     var uptime = s.uptime != null ? fixed(s.uptime, 1) + '%' : '—';
-    var meta = [uptime + ' 可用'];
-    if (s.failRate) meta.push('失败 ' + fixed(s.failRate, 2) + '%');
-    if (s.lossPct) meta.push('丢包 ' + fixed(s.lossPct, 1) + '%');
-    if (s.jitterMs) meta.push('抖动 ' + fixed(s.jitterMs, 1) + 'ms');
+    var meta = [uptime + tr(' 可用')];
+    if (s.failRate) meta.push(tr('失败 ') + fixed(s.failRate, 2) + '%');
+    if (s.lossPct) meta.push(tr('丢包 ') + fixed(s.lossPct, 1) + '%');
+    if (s.jitterMs) meta.push(tr('抖动 ') + fixed(s.jitterMs, 1) + 'ms');
     var pts = detail ? s.latency : s.latencySpark;
     var spark = pts && pts.length > 1
       ? h('div', { class: 'svc-spark', innerHTML: sparkSvg(pts, 'var(--app-accent-2)', detail ? 42 : 24) })
@@ -1445,8 +1469,8 @@
     var list = (S.data && S.data.services) || [];
     if (!list.length) return null;
     return panelCard({
-      title: '服务探测',
-      sub: 'HTTP / TCP / DNS 可用率、延迟与网络质量',
+      title: tr('服务探测'),
+      sub: tr('HTTP / TCP / DNS 可用率、延迟与网络质量'),
       body: h('div', { class: 'svc-grid' }, list.map(function (s) { return serviceItem(s, false); }))
     });
   }
@@ -1466,18 +1490,18 @@
       var n = counts[k];
       var width = max ? Math.max(4, n / max * 100) : 0;
       var pct = total ? n / total * 100 : 0;
-      return h('div', { class: 'map-row', key: k, title: countryName(k) + '：' + n + ' 台' }, [
+      return h('div', { class: 'map-row', key: k, title: countryName(k) + tr('：') + n + tr(' 台') }, [
         h('span', { class: 'map-flag' }, countryFlag(k)),
         h('span', { class: 'map-name' }, countryName(k)),
         h('span', { class: 'map-bar' }, h('i', { style: { width: width.toFixed(1) + '%' } })),
         h('span', { class: 'map-count' }, [
-          h('b', null, String(n)), ' 台 · ' + fixed(pct, 0) + '%'
+          h('b', null, String(n)), tr(' 台 · ') + fixed(pct, 0) + '%'
         ])
       ]);
     });
     return panelCard({
-      title: '地区分布',
-      sub: '按国家/地区统计节点',
+      title: tr('地区分布'),
+      sub: tr('按国家/地区统计节点'),
       body: h('div', { class: 'map-list' }, rows)
     });
   }
@@ -1485,7 +1509,7 @@
   function upBar(days) {
     return (days || []).map(function (d, i) {
       var cls = !d.has ? 'gap' : d.up >= 99.5 ? '' : d.up >= 95 ? 'warn' : 'crit';
-      var tip = dayMD(d.ts) + '　' + (d.has ? d.up.toFixed(1) + '%' : '无数据');
+      var tip = dayMD(d.ts) + tr('　') + (d.has ? d.up.toFixed(1) + '%' : tr('无数据'));
       return h('i', { key: i, class: cls, title: tip });
     });
   }
@@ -1512,9 +1536,9 @@
     if (!days.length) return null;
     var avg = upBarSummary(days);
     return panelCard({
-      title: '可用率',
-      sub: '过去 ' + ((S.data && S.data.historyDays) || days.length) + ' 天 · 每日一格',
-      extra: h('span', null, ['平均 ', h('b', { class: 'mono' }, avg + (avg === '—' ? '' : '%'))]),
+      title: tr('可用率'),
+      sub: tr('过去 ') + ((S.data && S.data.historyDays) || days.length) + tr(' 天 · 每日一格'),
+      extra: h('span', null, [tr('平均 '), h('b', { class: 'mono' }, avg + (avg === '—' ? '' : '%'))]),
       body: [
         h('div', { class: 'upbar' }, upBar(days)),
         upBarFoot(days, avg)
@@ -1524,21 +1548,21 @@
 
   function incidentNodeText(it) {
     if (!it.nodeNames || !it.nodeNames.length) return '';
-    return ' · ' + it.nodeNames.join('、');
+    return ' · ' + it.nodeNames.join(tr('、'));
   }
 
   var INC_UPDATE_META = {
-    investigating: ['调查中', 'warning'],
-    identified: ['已定位', 'primary'],
-    monitoring: ['观察中', 'primary'],
-    resolved: ['已恢复', 'success']
+    investigating: [tr('调查中'), 'warning'],
+    identified: [tr('已定位'), 'primary'],
+    monitoring: [tr('观察中'), 'primary'],
+    resolved: [tr('已恢复'), 'success']
   };
 
   function incidentUpdates(it) {
     var ups = it.updates || [];
     if (!ups.length) return null;
     return h('div', { class: 'incident-updates' }, ups.map(function (u, i) {
-      var meta = INC_UPDATE_META[u.status] || ['更新', 'info'];
+      var meta = INC_UPDATE_META[u.status] || [tr('更新'), 'info'];
       return h('div', { class: 'inc-upd', key: i }, [
         h('span', { class: 'inc-upd-time mono' }, clockHM(u.ts)),
         h('span', { class: 'inc-upd-tag tl-tag ' + meta[1] }, meta[0]),
@@ -1551,8 +1575,8 @@
     var lv = levelInfo(it.level);
     var time = clockHM(it.startAt);
     if (it.endAt) time += ' → ' + clockHM(it.endAt);
-    else time += ' 起';
-    time += '，持续 ' + dur(it.duration);
+    else time += tr(' 起');
+    time += tr('，持续 ') + dur(it.duration);
     time += incidentNodeText(it);
     return h(EP.ElTimelineItem, {
       timestamp: clockHM(it.startAt),
@@ -1564,8 +1588,8 @@
           h('div', { class: 'incident-title' }, [
             h('span', null, it.title),
             h('span', { class: 'tl-tag ' + lv.tag }, lv.name),
-            !it.endAt ? h('span', { class: 'tl-tag primary' }, '进行中') : null,
-            it.auto ? null : h('span', { class: 'tl-tag' }, '人工')
+            !it.endAt ? h('span', { class: 'tl-tag primary' }, tr('进行中')) : null,
+            it.auto ? null : h('span', { class: 'tl-tag' }, tr('人工'))
           ]),
           h('div', { class: 'incident-meta' }, time),
           it.body ? h('div', { class: 'incident-body' }, it.body) : null,
@@ -1597,11 +1621,11 @@
     var list = (S.data && S.data.maintenanceUpcoming) || [];
     if (!list.length) return null;
     return h('div', { class: 'upcoming-mt' }, [
-      h('div', { class: 'upcoming-mt-title' }, '计划维护'),
+      h('div', { class: 'upcoming-mt-title' }, tr('计划维护')),
       h('div', { class: 'upcoming-list' }, list.map(function (m, i) {
-        var scope = m.nodeNames && m.nodeNames.length ? m.nodeNames.join('、') : '全部节点';
+        var scope = m.nodeNames && m.nodeNames.length ? m.nodeNames.join(tr('、')) : tr('全部节点');
         return h('div', { class: 'upcoming-item', key: i }, [
-          h('span', { class: 'upcoming-when mono' }, fullTime(m.startAt) + ' 起'),
+          h('span', { class: 'upcoming-when mono' }, fullTime(m.startAt) + tr(' 起')),
           h('span', { class: 'upcoming-name' }, m.title),
           h('span', { class: 'upcoming-scope' }, scope),
           m.reason ? h('span', { class: 'upcoming-reason' }, m.reason) : null
@@ -1618,11 +1642,11 @@
       upcomingMaintenance(),
       shown.length
         ? incidentTimeline(shown)
-        : h(EP.ElEmpty, { description: '过去一段时间没有记录到事件', imageSize: 70 })
+        : h(EP.ElEmpty, { description: tr('过去一段时间没有记录到事件'), imageSize: 70 })
     ];
     return panelCard({
-      title: '事件',
-      sub: '告警自动生成 + 人工登记',
+      title: tr('事件'),
+      sub: tr('告警自动生成 + 人工登记'),
       extra: items.length > shown.length ? moreLink('#/events') : null,
       body: body
     });
@@ -1630,10 +1654,10 @@
 
   function activityList(items) {
     if (!items || !items.length) {
-      return h(EP.ElEmpty, { description: '暂无活动记录', imageSize: 70 });
+      return h(EP.ElEmpty, { description: tr('暂无活动记录'), imageSize: 70 });
     }
     return h('div', { class: 'act-list' }, items.map(function (ev, i) {
-      var meta = ACT[ev.kind] || { label: '动态', cls: 'info' };
+      var meta = ACT[ev.kind] || { label: tr('动态'), cls: 'info' };
       return h('div', { class: 'act-item', key: (ev.ts || 0) + '-' + i }, [
         h('span', { class: 'act-dot ' + meta.cls }),
         h('div', { class: 'act-main' }, [
@@ -1653,8 +1677,8 @@
     var items = (S.data && S.data.activity) || [];
     var shown = items.slice(0, ACTIVITY_PREVIEW);
     return panelCard({
-      title: '最近活动',
-      sub: '节点上下线与告警动态',
+      title: tr('最近活动'),
+      sub: tr('节点上下线与告警动态'),
       extra: items.length > shown.length ? moreLink('#/activity') : null,
       body: activityList(shown)
     });
@@ -1667,8 +1691,8 @@
       body = [h('button', {
         class: 'sec-handle',
         type: 'button',
-        title: '拖动调整位置，或按 Alt+上下方向键移动',
-        'aria-label': '调整「' + (SEC_LABEL[key] || key) + '」模块位置',
+        title: tr('拖动调整位置，或按 Alt+上下方向键移动'),
+        'aria-label': tr('调整「') + (SEC_LABEL[key] || key) + tr('」模块位置'),
         onPointerdown: function (e) { startDrag(e, key); },
         onPointermove: onDragMove,
         onPointerup: endDrag,
@@ -1714,12 +1738,12 @@
     var page = Math.min(Math.max(1, S.route.page || 1), pages);
     var slice = items.slice((page - 1) * FEED_PAGE_SIZE, page * FEED_PAGE_SIZE);
     var isEvents = kind === 'events';
-    var title = isEvents ? '事件' : '最近活动';
-    var sub = isEvents ? '告警自动生成 + 人工登记' : '节点上下线与告警动态';
+    var title = isEvents ? tr('事件') : tr('最近活动');
+    var sub = isEvents ? tr('告警自动生成 + 人工登记') : tr('节点上下线与告警动态');
     var body = isEvents
       ? (slice.length
         ? incidentTimeline(slice)
-        : h(EP.ElEmpty, { description: '暂无事件记录', imageSize: 80 }))
+        : h(EP.ElEmpty, { description: tr('暂无事件记录'), imageSize: 80 }))
       : activityList(slice);
     var pager = pages > 1 ? h('div', { class: 'pager-row' }, h(EP.ElPagination, {
       currentPage: page,
@@ -1736,7 +1760,7 @@
       panelCard({
         title: title,
         sub: sub,
-        extra: h('span', null, '共 ' + items.length + ' 条 · 每页 ' + FEED_PAGE_SIZE + ' 条'),
+        extra: h('span', null, tr('共 ') + items.length + tr(' 条 · 每页 ') + FEED_PAGE_SIZE + tr(' 条')),
         body: [body, pager]
       })
     ];
@@ -1757,7 +1781,7 @@
         format: function (p) { return fixed(p, 0) + '%'; }
       }),
       h('div', { class: 'ring-label' }, label),
-      h('div', { class: 'ring-sub' }, sub || '当前使用率')
+      h('div', { class: 'ring-sub' }, sub || tr('当前使用率'))
     ]);
   }
 
@@ -1767,8 +1791,8 @@
     var l = dt.latest || {};
     return h('div', { class: 'detail-rings' }, [
       ringCard('CPU', l.cpu, ''),
-      ringCard('内存', l.memPct, l.memTotal ? bytes(l.memUsed) + ' / ' + bytes(l.memTotal) : ''),
-      ringCard('磁盘', l.diskPct, l.diskTotal ? bytes(l.diskUsed) + ' / ' + bytes(l.diskTotal) : '')
+      ringCard(tr('内存'), l.memPct, l.memTotal ? bytes(l.memUsed) + ' / ' + bytes(l.memTotal) : ''),
+      ringCard(tr('磁盘'), l.diskPct, l.diskTotal ? bytes(l.diskUsed) + ' / ' + bytes(l.diskTotal) : '')
     ]);
   }
 
@@ -1786,24 +1810,24 @@
       (n.tags || []).forEach(function (t) { tags.push(tag(t, 'success', { effect: 'plain' })); });
     }
     if (vis('billing') && n.price) {
-      tags.push(tag((n.currency === 'CNY' ? '¥' : '$') + n.price + ' / 年', 'info', { effect: 'plain' }));
+      tags.push(tag((n.currency === 'CNY' ? '¥' : '$') + n.price + tr(' / 年'), 'info', { effect: 'plain' }));
     }
     if (vis('expire') && n.expireAt) {
-      tags.push(tag('到期 ' + n.expireAt, 'warning', { effect: 'plain' }));
+      tags.push(tag(tr('到期 ') + n.expireAt, 'warning', { effect: 'plain' }));
     }
-    tags.push(tag(dt.maintenance ? '维护中' : info.label, dt.maintenance ? 'warning' : info.tag));
+    tags.push(tag(dt.maintenance ? tr('维护中') : info.label, dt.maintenance ? 'warning' : info.tag));
     return h(EP.ElCard, { class: 'detail-head panel', shadow: 'never' }, {
       default: function () {
         return [
           h('div', { class: 'detail-title-row' }, [
             h('div', { class: 'detail-title' }, [
-              h('div', { class: 'kicker' }, '节点详情'),
-              h('h2', { class: 'detail-name' }, n.name || '节点'),
+              h('div', { class: 'kicker' }, tr('节点详情')),
+              h('h2', { class: 'detail-name' }, n.name || tr('节点')),
               h('div', { class: 'detail-tags' }, tags)
             ]),
             h('div', { class: 'detail-side' }, [
               h('span', { class: 'detail-big ' + upClass }, upText),
-              h('span', { class: 'detail-side-label' }, '24 小时可用率')
+              h('span', { class: 'detail-side-label' }, tr('24 小时可用率'))
             ])
           ]),
           detailRings(dt)
@@ -1821,9 +1845,9 @@
     }, {
       default: function () {
         return [
-          h(EP.ElRadioButton, { value: '24h' }, { default: function () { return '24 小时'; } }),
-          h(EP.ElRadioButton, { value: '7d' }, { default: function () { return '7 天'; } }),
-          h(EP.ElRadioButton, { value: '30d' }, { default: function () { return '30 天'; } })
+          h(EP.ElRadioButton, { value: '24h' }, { default: function () { return tr('24 小时'); } }),
+          h(EP.ElRadioButton, { value: '7d' }, { default: function () { return tr('7 天'); } }),
+          h(EP.ElRadioButton, { value: '30d' }, { default: function () { return tr('30 天'); } })
         ];
       }
     });
@@ -1848,16 +1872,16 @@
     var lastTx = tx.length ? tx[tx.length - 1].v : 0;
     return h('div', { class: 'chart-card wide' }, [
       h('div', { class: 'chart-title' }, [
-        h('span', { class: 'name' }, '网络吞吐'),
-        h('b', null, '↓ ' + rate(lastRx) + '　↑ ' + rate(lastTx))
+        h('span', { class: 'name' }, tr('网络吞吐')),
+        h('b', null, '↓ ' + rate(lastRx) + tr('　↑ ') + rate(lastTx))
       ]),
       h('div', {
         class: 'chart-box',
         innerHTML: multiAreaChart([rx, tx], ['var(--app-accent-2)', 'var(--el-color-primary)'], axisBytes)
       }),
       h('div', { class: 'chart-legend' }, [
-        h('span', null, [h('i', { style: { background: 'var(--app-accent-2)' } }), '下行']),
-        h('span', null, [h('i', { style: { background: 'var(--el-color-primary)' } }), '上行'])
+        h('span', null, [h('i', { style: { background: 'var(--app-accent-2)' } }), tr('下行')]),
+        h('span', null, [h('i', { style: { background: 'var(--el-color-primary)' } }), tr('上行')])
       ])
     ]);
   }
@@ -1868,15 +1892,15 @@
     var charts = [];
     if (v.metrics) {
       if (s.cpu && s.cpu.length > 1) {
-        charts.push(chartCard('CPU 使用率', s.cpu, 'var(--el-color-primary)',
+        charts.push(chartCard(tr('CPU 使用率'), s.cpu, 'var(--el-color-primary)',
           function (x) { return fixed(x, 1) + '%'; }));
       }
       if (s.mem && s.mem.length > 1) {
-        charts.push(chartCard('内存使用率', s.mem, 'var(--el-color-success)',
+        charts.push(chartCard(tr('内存使用率'), s.mem, 'var(--el-color-success)',
           function (x) { return fixed(x, 1) + '%'; }));
       }
       if (s.disk && s.disk.length > 1) {
-        charts.push(chartCard('磁盘使用率', s.disk, 'var(--app-accent-2)',
+        charts.push(chartCard(tr('磁盘使用率'), s.disk, 'var(--app-accent-2)',
           function (x) { return fixed(x, 1) + '%'; }));
       }
     }
@@ -1884,18 +1908,18 @@
       charts.push(networkChart(dt));
     }
     var extra = [
-      S.detailLoading ? h('span', { class: 'panel-sub' }, '加载中…') : null,
+      S.detailLoading ? h('span', { class: 'panel-sub' }, tr('加载中…')) : null,
       rangeTabs()
     ];
     if (!charts.length) {
       return panelCard({
-        title: '性能趋势',
+        title: tr('性能趋势'),
         extra: extra,
-        body: h(EP.ElEmpty, { description: '当前展示配置下没有可公开的趋势数据', imageSize: 70 })
+        body: h(EP.ElEmpty, { description: tr('当前展示配置下没有可公开的趋势数据'), imageSize: 70 })
       });
     }
     return panelCard({
-      title: '性能趋势',
+      title: tr('性能趋势'),
       extra: extra,
       body: h('div', { class: 'chart-grid' }, charts)
     });
@@ -1905,9 +1929,9 @@
     if (!block('history') || !dt.daily || !dt.daily.length) return null;
     var avg = upBarSummary(dt.daily);
     return panelCard({
-      title: '可用率',
-      sub: '过去 ' + dt.daily.length + ' 天',
-      extra: h('span', null, ['平均 ', h('b', { class: 'mono' }, avg + (avg === '—' ? '' : '%'))]),
+      title: tr('可用率'),
+      sub: tr('过去 ') + dt.daily.length + tr(' 天'),
+      extra: h('span', null, [tr('平均 '), h('b', { class: 'mono' }, avg + (avg === '—' ? '' : '%'))]),
       body: [
         h('div', { class: 'upbar' }, upBar(dt.daily)),
         upBarFoot(dt.daily, avg)
@@ -1918,8 +1942,8 @@
   function detailServicesCard(dt) {
     if (!block('services') || !dt.services || !dt.services.length) return null;
     return panelCard({
-      title: '服务延迟',
-      sub: '延迟曲线只含成功探测',
+      title: tr('服务延迟'),
+      sub: tr('延迟曲线只含成功探测'),
       body: h('div', { class: 'service-detail' },
         dt.services.map(function (s) { return serviceItem(s, true); }))
     });
@@ -1930,26 +1954,26 @@
     var v = dt.visibility || {};
     var items = [];
     if (v.load) {
-      items.push(descItem('负载',
+      items.push(descItem(tr('负载'),
         l.load1 != null ? fixed(l.load1, 2) : '—',
-        '5 分钟 ' + fixed(l.load5, 2) + ' · 15 分钟 ' + fixed(l.load15, 2)));
+        tr('5 分钟 ') + fixed(l.load5, 2) + tr(' · 15 分钟 ') + fixed(l.load15, 2)));
     }
-    if (v.uptime) items.push(descItem('运行时间', dur(l.uptime)));
-    if (v.procs) items.push(descItem('进程数', l.procs != null ? String(l.procs) : '—'));
-    if (v.tcpConn) items.push(descItem('TCP 连接', l.tcpConn != null ? String(l.tcpConn) : '—'));
+    if (v.uptime) items.push(descItem(tr('运行时间'), dur(l.uptime)));
+    if (v.procs) items.push(descItem(tr('进程数'), l.procs != null ? String(l.procs) : '—'));
+    if (v.tcpConn) items.push(descItem(tr('TCP 连接'), l.tcpConn != null ? String(l.tcpConn) : '—'));
     if (v.swap && l.swapTotal) {
       items.push(descItem('Swap', bytes(l.swapUsed), '/ ' + bytes(l.swapTotal)));
     }
-    if (v.cores && l.cores) items.push(descItem('CPU 核心', String(l.cores)));
+    if (v.cores && l.cores) items.push(descItem(tr('CPU 核心'), String(l.cores)));
     if (v.traffic) {
-      items.push(descItem('实时网络', '↓ ' + rate(l.netRx), '↑ ' + rate(l.netTx)));
+      items.push(descItem(tr('实时网络'), '↓ ' + rate(l.netRx), '↑ ' + rate(l.netTx)));
     }
     if (dt.lastSeen) {
-      items.push(descItem('最后上报', timeAgo(dt.lastSeen), fullTime(dt.lastSeen)));
+      items.push(descItem(tr('最后上报'), timeAgo(dt.lastSeen), fullTime(dt.lastSeen)));
     }
     if (!items.length) return null;
     return h(EP.ElCard, { class: 'panel detail-card', shadow: 'never' }, {
-      header: function () { return panelHead('运行状态', '最近一次上报的数据'); },
+      header: function () { return panelHead(tr('运行状态'), tr('最近一次上报的数据')); },
       default: function () {
         return h(EP.ElDescriptions, {
           class: 'info-desc',
@@ -1964,8 +1988,8 @@
   function hostCard(dt) {
     var host = dt.host || {};
     var pairs = [
-      ['hostname', '主机名'], ['os', '操作系统'], ['kernel', '内核'], ['arch', '架构'],
-      ['cpuModel', 'CPU 型号'], ['cores', '核心数'], ['virt', '虚拟化']
+      ['hostname', tr('主机名')], ['os', tr('操作系统')], ['kernel', tr('内核')], ['arch', tr('架构')],
+      ['cpuModel', tr('CPU 型号')], ['cores', tr('核心数')], ['virt', tr('虚拟化')]
     ];
     var items = [];
     pairs.forEach(function (p) {
@@ -1974,7 +1998,7 @@
     });
     if (!items.length) return null;
     return h(EP.ElCard, { class: 'panel detail-card', shadow: 'never' }, {
-      header: function () { return panelHead('主机信息', ''); },
+      header: function () { return panelHead(tr('主机信息'), ''); },
       default: function () {
         return h(EP.ElDescriptions, {
           class: 'info-desc',
@@ -2004,12 +2028,12 @@
   function resultError(msg, retry) {
     return h('div', { class: 'result-page' }, h(EP.ElResult, {
       icon: 'error',
-      title: '无法加载状态数据',
+      title: tr('无法加载状态数据'),
       subTitle: msg
     }, {
       extra: function () {
         return h(EP.ElButton, { type: 'primary', onClick: retry }, {
-          default: function () { return '重新加载'; }
+          default: function () { return tr('重新加载'); }
         });
       }
     }));
@@ -2034,7 +2058,7 @@
       out.push(h(EP.ElAlert, {
         class: 'page-alert',
         type: 'warning',
-        title: '刷新失败，以下为上次成功加载的数据',
+        title: tr('刷新失败，以下为上次成功加载的数据'),
         'show-icon': true,
         closable: false
       }));
@@ -2043,7 +2067,7 @@
       out.push(h(EP.ElAlert, {
         class: 'page-alert',
         type: 'info',
-        title: '维护中：' + dt.maintenance,
+        title: tr('维护中：') + dt.maintenance,
         'show-icon': true,
         closable: false
       }));
@@ -2052,8 +2076,8 @@
       out.push(h(EP.ElAlert, {
         class: 'page-alert',
         type: 'info',
-        title: '该节点尚未上报数据',
-        description: '启动 Agent 后，这里会显示实时指标与趋势。',
+        title: tr('该节点尚未上报数据'),
+        description: tr('启动 Agent 后，这里会显示实时指标与趋势。'),
         'show-icon': true,
         closable: false
       }));

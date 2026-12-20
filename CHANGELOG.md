@@ -3,6 +3,15 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-20，P1-4 i18n 第一批：公开状态页中英双语）
+
+- **新增公开页多语言运行时 `internal/web/dist/i18n.js`（零依赖）**：中文原文即词典 key，英文词典 `EN` 按原文查表；对外 API `window.RCI18N = { lang, t, tf, trf, setLang, toggle }`。默认语言中文（中文下 `tr` 为恒等函数，既有行为不变）；`?lang=en|zh` 查询参数或页面顶栏语言按钮切换，选择写入 `localStorage('rollcall-status-lang')`，切换后整页刷新并同步 `<html lang>`；英文模式同时替换骨架超时/脚本加载失败两条静态兜底文案。
+- **`status.js` 界面文案全量词典化**：248 个文案 key 统一经 `tr()` / `trf()`（状态、标签、事件/活动流、节点卡片、节点详情、错误提示、国家/地区名、单位与标点碎片）；日期用 `trf('{m}月{d}日', …)`。默认站点名「服务状态」英文下显示为 `Service Status`，自定义站点名保持原样；顶栏新增「EN / 中文」语言按钮（复用 `ep-btn--sm`）。
+- **服务端接入**：`statusPageHTML` 在 `status.js` 之前加载 `/i18n.js`；`routes()` 以 `authPublic + publicGate` 登记 `/i18n.js`（公开页关闭或设置访问令牌时与 `/status` 同门槛返回 404）。
+- **测试与护栏**：新增 `internal/web/status_i18n_test.go`（加载顺序、公开可访问与词典片段、公开页关闭 404）；`tools/frontend-unit.mjs` 新增两项 → 共 **37 项**（状态页全部 `tr()/trf()` key 都有非空英文译文；英文词典无中文残留且占位符与原文一致）；演示实例无头浏览器验证中/英切换、语言记忆、事件页 0 客户端错误与无横向溢出（1366px），`tools/ui-check.mjs` 62/62。
+- **文档同步**：`README.md`（公开页语言说明、API 表 `/i18n.js`、项目结构）、`README_EN.md`（功能与已知限制）、`docs/architecture.md`（静态资源表、多语言机制、护栏 35 → 37 项）、`docs/comparison-2026-12-20.md` 落地记录。
+- 未含（后续批次）：管理台与 `/monitor` 仍为中文；后端 API 错误文案与通知模板英文未做。
+
 ### v1.61.0（2026-12-20，设置模块拆分与前端模块卫生护栏）
 
 - **管理台 `app-settings.js`（2244 行）拆分为 5 个同目录 ES 子模块**：`app-settings-health.js`（实例健康卡片、能力矩阵、标签激活/定位，206 行）、`app-settings-view.js`（`viewSettings` 与 `settingsTemplate`，846 行）、`app-settings-bind.js`（`bindSettingsEvents`，685 行）、`app-settings-agent.js`（节点接入/导入结果/升级/远程恢复辅助，284 行）、`app-settings-panels.js`（心跳、多视角探测、版本更新提示，259 行）；原单文件删除，5 个消费模块的导入路径同步更新。

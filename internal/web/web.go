@@ -321,6 +321,8 @@ func (s *Server) routes(static http.Handler) []route {
 		// 公开页的全部静态资源都必须显式登记：启用 -auth 时 "/" 受保护，
 		// 少登记一个就会让页面卡在骨架屏或裸样式。
 		{"/status.js", authPublic, s.publicGate(static)},
+		// 公开状态页多语言运行时（v1.62.0）：与 status.js 同门槛，页面静态骨架不依赖它但首屏文案需要
+		{"/i18n.js", authPublic, s.publicGate(static)},
 		// 状态页渲染运行时（v1.52.0 起替代 Vue 3 runtime）：与 status.js 同为公开资源
 		{"/status-ui.js", authPublic, s.publicGate(static)},
 		// 状态页骨架/首屏兜底样式：从 HTML 内联 <style> 拆出为同源文件，

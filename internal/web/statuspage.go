@@ -46,6 +46,7 @@ const statusPageHTML = `<!DOCTYPE html>
 </div>
 <script src="/status-ui.js"></script>
 <script src="/ep-shim.js"></script>
+<script src="/i18n.js"></script>
 <script src="/status.js"></script>
 </body>
 </html>`
