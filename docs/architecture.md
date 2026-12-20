@@ -81,7 +81,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 | 文件 | 作用 | 加载方 |
 |---|---|---|
-| `index.html` + `app-*.js`（13 个） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 12 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
+| `index.html` + `app-*.js`（17 个） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 16 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
 | `status.js` + `status-ui.js` + `ep-shim.js` | 公开状态页 | `/status`（自研轻量运行时 13KB：响应式 + vnode/就地 patch；`ep-shim.js` 为纯函数组件，无 Vue） |
 | `monitor-panel/index.html` → `dist/monitor.{html,css,js}` | 控制台式监控页 | `/monitor`；唯一源在 `monitor-panel/`，改动后必须重跑 `node monitor-panel/build.mjs` |
 | `tokens.css` | 三端共享设计令牌：色板 / 字体栈 / 圆角 / 动效曲线（v1.59.0 唯一来源） | 管理台、`/status`、`/monitor` 均先加载 |
@@ -89,9 +89,9 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | `theme-boot.js` | 样式生效前确定深浅色 | 公开页 head |
 
 - 管理台为**原生 ES 模块**（零构建链，无打包器）：`index.html` 只加载入口 `app.js`（`type="module"`），依赖关系由各模块顶部的
-  `import { … } from './app-*.js'` 显式声明，不再共享全局词法环境。模块按职责划分为 13 个文件：
-  `app-core`（状态/工具/请求/图表）→ `app-tables`（表格增强）→ `app-ui`（组件模板）→ `app-admin`（后台助手/账号/TOTP）→ `app-views-overview`（概览/节点/批量操作）→ `app-views-detail`（节点详情）→ `app-views-services`（探测/对比）→ `app-views-alerts`（告警/静默/规则）→ `app-views-assets`（台账/节点对比）→ `app-settings`（实例健康/设置页/接入导入升级）→ `app-statuspage`（状态页管理/维护/故障/节点编辑弹窗）→ `app-audit`（审计）→ `app.js`（路由/主题/启动）。
-  模块间存在双向调用（视图与入口互相引用函数），靠 ES 模块的函数提升与 live binding 支持；跨模块可变状态只有 `serverTheme`（经 `setServerTheme` 写入、`import` 读取）与归位到入口模块的 `liveStream`。新增模块必须被某模块 `import`（`frontend-unit.mjs` 校验无孤儿模块、导入目标存在），并同步更新 `internal/web/frontend_src_test.go` 的 `appBundle()` 清单与 `TestAdminBundleIsNativeESM` 清单。
+  `import { … } from './app-*.js'` 显式声明，不再共享全局词法环境。模块按职责划分为 17 个文件：
+  `app-core`（状态/工具/请求/图表）→ `app-tables`（表格增强）→ `app-ui`（组件模板）→ `app-admin`（后台助手/账号/TOTP）→ `app-views-overview`（概览/节点/批量操作）→ `app-views-detail`（节点详情）→ `app-views-services`（探测/对比）→ `app-views-alerts`（告警/静默/规则）→ `app-views-assets`（台账/节点对比）→ `app-settings-health`（实例健康/能力矩阵/标签激活与定位）→ `app-settings-view`（设置页视图与模板）→ `app-settings-bind`（设置页事件绑定）→ `app-settings-agent`（节点接入/导入结果/升级/远程恢复辅助）→ `app-settings-panels`（心跳/多视角/版本更新提示面板）→ `app-statuspage`（状态页管理/维护/故障/节点编辑弹窗）→ `app-audit`（审计）→ `app.js`（路由/主题/启动）。
+  模块间存在双向调用（视图与入口互相引用函数），靠 ES 模块的函数提升与 live binding 支持；跨模块可变状态只有 `serverTheme`（经 `setServerTheme` 写入、`import` 读取）与归位到入口模块的 `liveStream`；设置页健康轮询定时器由 `app-settings-health.js` 持有，视图模块只能经 `startHealthTimer()` 重置（ES 模块的导入绑定只读，直接赋值会在运行期抛 TypeError）。新增模块必须被某模块 `import`（`frontend-unit.mjs` 校验无孤儿模块、导入目标存在），导入与导出都必须被实际引用（校验无空导入、无死 export），并同步更新 `internal/web/frontend_src_test.go` 的 `appBundle()` 清单与 `TestAdminBundleIsNativeESM` 清单。
   `app.js` 暴露只读巡检桥 `window.__rcTestHooks`（`setBusy` / `toast` / `openToastHistory`）供 `tools/ui-check.mjs` 页面内断言调用，不用于业务逻辑。
 - 移动端（≤720px）底部栏只保留 6 个主入口 + 「更多」；状态页 / 审计 / 设置收进浮层，桌面端三项仍为普通侧栏项。
 - CSP：`script-src 'self'` 与 `style-src 'self'` 均不含 `'unsafe-inline'`。HTML 模板中的静态/动态样式统一输出 `data-s="..."`，由 `app-core.js` / `monitor.js` 的 `applyDataStyles()` 在 MutationObserver 微任务里用 CSSOM 赋值（CSSOM 不受 `style-src` 限制）；状态页内联 `<style>` 已拆到 `status-boot.css`。此前 223 处内联 `style=` 已全部迁移。
@@ -103,7 +103,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 |---|---|---|
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
-| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；三端引用共享令牌且外壳加载 tokens.css；校验文档断言数、版本号、Go 版本、入口脚本标签与模块导入目标一致（共 33 项） |
+| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；三端引用共享令牌且外壳加载 tokens.css；校验文档断言数、版本号、Go 版本、入口脚本标签、模块导入目标、import/export 契约、顶层重名与模块卫生（无未使用导入、无死导出）（共 35 项） |
 | 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级、窄屏滚动提示与卡片分块、共享令牌、Toast 队列与消息记录、命令面板与运行诊断、表头吸顶与边缘渐隐、公开页窄屏折叠（共 64 条断言，示例数据按情形命中 62–64 条，全部通过） |
 | 配色 | `node tools/check-contrast.mjs` | 解析 tokens.css 深浅色板 + style.css 别名做 WCAG 对比度（fail=0） |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |

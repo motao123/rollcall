@@ -11,7 +11,8 @@ import { viewNodeDetail } from './app-views-detail.js';
 import { viewServices } from './app-views-services.js';
 import { viewAlerts } from './app-views-alerts.js';
 import { viewAssets, viewCompare } from './app-views-assets.js';
-import { showAgentConfig, showImportResult, viewSettings } from './app-settings.js';
+import { showAgentConfig, showImportResult } from './app-settings-agent.js';
+import { viewSettings } from './app-settings-view.js';
 import { closeTopDialog, dialogStack, enhanceDialog, openDialog, trapDialogFocus, viewStatusPage } from './app-statuspage.js';
 import { viewAudit } from './app-audit.js';
 

@@ -3,6 +3,14 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-20，P1-1 收尾：设置模块拆分 + 模块卫生护栏）
+
+- **管理台 `app-settings.js`（2244 行）拆分为 5 个同目录 ES 子模块**：`app-settings-health.js`（实例健康卡片、能力矩阵、标签激活/定位，206 行）、`app-settings-view.js`（`viewSettings` 与 `settingsTemplate`，846 行）、`app-settings-bind.js`（`bindSettingsEvents`，685 行）、`app-settings-agent.js`（节点接入/导入结果/升级/远程恢复辅助，284 行）、`app-settings-panels.js`（心跳、多视角探测、版本更新提示，259 行）；原单文件删除，5 个消费模块的导入路径同步更新。
+- **跨模块可变定时器改为函数接口**：`healthTimer` 由 `app-settings-health.js` 持有，视图模块改为调用 `startHealthTimer()` 重置 5 秒轮询（ES 模块导入绑定只读，原写法在运行期会抛 TypeError）。
+- **前端护栏新增两项（33 → 35）**：管理台无未使用 `import`（每个导入都在模块体内被引用）、无未被引用的死 `export`；`internal/web/frontend_src_test.go` 的 `appBundle()` 与 `TestAdminBundleIsNativeESM` 清单同步为 17 个模块。
+- 文档同步：`docs/architecture.md`（模块清单、跨模块可变状态说明、护栏项数 33 → 35）、`CONTRIBUTING.md`、`docs/comparison-2026-12-20.md` 落地记录。
+- 验证：`node tools/frontend-unit.mjs` 35/35；`gofmt`/`go vet` 双目标、`staticcheck` 双目标 0 告警、`go test -count=1 ./...` 全绿；演示实例无头浏览器冒烟（17 个模块全部按 import 图加载、10 条路由 + 设置页 6 个标签 + 主题切换/命令面板 + 未登录登录层 0 客户端错误）；`tools/ui-check.mjs` 62/62。
+
 ### v1.60.0（2026-12-20，对外转化与护栏 + 探测增强 + 文档站 + 容器与温度采集 + 结构拆分 + 前端 ESM 化）
 
 对应 `docs/comparison-2026-12-20.md` 的 P0-1 ~ P0-5、P1-1（第一步：原生 ES 模块化）、P1-2、P1-5、P1-6（文档站 + API 参考页 + Markdown 全量化）、P1-3 第一批（Docker 容器指标）与第二批（多传感器温度明细）、P2-3 第一批（状态徽章）、P2-4 与 P2-8（通知通道补齐到 18 个）；另完成 P0-5 遗留的 staticcheck 存量清零并转为 CI 门禁。

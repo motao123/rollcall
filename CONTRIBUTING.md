@@ -101,7 +101,7 @@ Commit subjects follow the existing `type(scope): summary` style (`feat`, `fix`,
 3. **提交前自检**：`make fmt && make vet && go test ./...`，再跑
    `node tools/check-contrast.mjs`、`node tools/frontend-unit.mjs`、`node monitor-panel/build.mjs --check`
    和 `for f in internal/web/dist/*.js tools/*.mjs; do node --check "$f"; done`。有 Chrome 时可再跑 `tools/ui-check.mjs`。
-4. **硬约束**：Agent 不引入 `os/exec`、不 `net.Listen`、服务端不下发命令；运行期零第三方依赖；前端禁止内联 `style=`/内联脚本（用 `data-s="..."` 辅助函数）；新路由必须在 `routes()` 表登记鉴权级别；新公开静态资源要显式登记；管理台为原生 ES 模块（`index.html` 仅以 `type="module"` 加载入口 `/app.js`），模块间必须显式 `import`/`export`，禁止回退到经典脚本的全局词法共享；新增模块须被某模块 `import` 并同步 `frontend_src_test.go` 的清单。
+4. **硬约束**：Agent 不引入 `os/exec`、不 `net.Listen`、服务端不下发命令；运行期零第三方依赖；前端禁止内联 `style=`/内联脚本（用 `data-s="..."` 辅助函数）；新路由必须在 `routes()` 表登记鉴权级别；新公开静态资源要显式登记；管理台为原生 ES 模块（`index.html` 仅以 `type="module"` 加载入口 `/app.js`），模块间必须显式 `import`/`export`，禁止回退到经典脚本的全局词法共享；新增模块须被某模块 `import`，导入/导出须被实际引用（`frontend-unit` 校验无空导入与死 export），并同步 `frontend_src_test.go` 的清单。
 5. **改测试断言数**要同步更新 `docs/architecture.md` / `docs/release-checklist.md` 中的「共 N 条断言」，否则 `tools/frontend-unit.mjs` 的文档护栏会失败。
 6. **改存储 schema** 必须兼容旧快照并补一条读取旧格式的回归测试；快照损坏时绝不能静默以空库启动。
 7. 提交信息沿用 `feat(scope): 摘要` / `fix(scope): 摘要` 风格；PR 请说明问题、方案与已跑过的验证命令。安全问题请走私密渠道（见 [SECURITY.md](SECURITY.md)），不要开公开 Issue。

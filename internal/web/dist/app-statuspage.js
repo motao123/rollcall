@@ -4,7 +4,7 @@
 
 import { $, $$, TRAFFIC_MODES, api, clock, emptyStateHTML, esc, sectionActions, setBusy, state, withBusy } from './app-core.js';
 import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
-import { viewSettings } from './app-settings.js';
+import { viewSettings } from './app-settings-view.js';
 import { render } from './app.js';
 
 /* ---------------- 状态页管理 ---------------- *

@@ -5,7 +5,7 @@
 import { $, $$, ago, api, areaChart, bytes, clock, copyText, dur, esc, nodeState, pct, rate, state, trafficModeLabel } from './app-core.js';
 import { adminApi, field, toast } from './app-admin.js';
 import { loginStateHtml, openTrafficAdjustDialog } from './app-views-overview.js';
-import { showAgentConfig } from './app-settings.js';
+import { showAgentConfig } from './app-settings-agent.js';
 import { showNodeEdit } from './app-statuspage.js';
 import { render } from './app.js';
 

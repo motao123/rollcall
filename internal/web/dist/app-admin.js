@@ -3,7 +3,7 @@
  */
 
 import { $, api, authLost, esc, reqEnd, reqStart, setBusy, state } from './app-core.js';
-import { viewSettings } from './app-settings.js';
+import { viewSettings } from './app-settings-view.js';
 import { openDialog } from './app-statuspage.js';
 import { updateUserMenu } from './app.js';
 

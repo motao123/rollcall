@@ -5,7 +5,7 @@
 import { $, $$, ALERT_PAGE_SIZE, TRAFFIC_MODES, ago, api, areaChart, bytes, dur, emptyForSearch, emptyStateHTML, esc, fixed, flagEmoji, hasNodeData, matchesSearch, nodeState, osBadge, pct, rate, sectionActions, sparkline, state } from './app-core.js';
 import { kpi, nodeCard, tbar } from './app-ui.js';
 import { adminApi, checkbox, field, selectField, toast } from './app-admin.js';
-import { showAgentConfig, showNodeUpgrade } from './app-settings.js';
+import { showAgentConfig, showNodeUpgrade } from './app-settings-agent.js';
 import { editNodeById, modalConfirm, modalPrompt, openDialog, openUpgradeBatchDialog, splitTags } from './app-statuspage.js';
 import { bindNodeClicks, showAgentWizard, showNezhaImport } from './app.js';
 

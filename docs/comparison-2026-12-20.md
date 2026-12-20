@@ -370,6 +370,7 @@
 | P1-3 温度明细（第二批） | 已完成（第十批次） | `internal/collect/temps.go` 多传感器解析（chip + `tempN_label` 命名、>0 读数过滤、降序最多 12 个）；`Metrics.temps`（`TempInfo{name,c}`）+ `sanitizeMetrics` 温度清洗（含修复 `TempC` NaN/Inf 编码隐患）；节点详情温度卡片底部传感器明细；演示 n06 温度曲线与 3 个传感器；旧 `readTempC*` 移除并迁移测试 |
 | P1-5 结构拆分与消费侧接口 | 已完成（第十一批次） | `internal/web/web.go` 3057 行拆为同包 8 个域文件（`web.go` 788 行 + report/views/util/admin_nodes/admin_services/admin_settings/admin_rules）+ `storeapi.go`；`web`(84 方法)/`alert`(16 方法)/`backupjob`(1 方法) 定义消费侧存储接口并加编译期断言，`backupjob` 生产代码不再 import store；按包聚合为单一接口而非按域多个子接口，不拆子包、无行为变更 |
 | P1-1 前端 ESM 化（第一步） | 部分完成（第十三批次） | `index.html` 改为单入口 `<script type="module" src="/app.js">`；13 个管理台脚本改为原生 ES 模块，显式 import/export（217 个顶层声明 / 107 个导出 / 289 条导入绑定，无重复名、无未使用导出）；`liveStream` 归位入口、`serverTheme` 改 `setServerTheme`、`window.__rcTestHooks` 巡检桥；`frontend-unit` 33 项（孤儿模块/导入目标/入口标签 + import 导出契约 + 顶层重名）+ 新增 `TestAdminBundleIsNativeESM`；无头浏览器全路由/设置 6 标签/登录层 0 错误、`ui-check` 62/62；未含 `app-settings.js` 拆分子模块与 tsc/ESLint 静态检查护栏 |
+| P1-1 前端 ESM 化（第二步：设置模块拆分） | 已完成 | `app-settings.js`（2244 行）拆为 5 个同目录子模块（health 206 / view 846 / bind 685 / agent 284 / panels 259 行），`healthTimer` 改为 `startHealthTimer()` 函数接口；`frontend-unit` 33 → 35 项（新增无未使用 import、无死 export 校验）；`frontend_src_test.go` 清单同步为 17 模块；演示实例 17 模块加载 + 10 路由 + 设置 6 标签 0 错误、`ui-check` 62/62；tsc/ESLint 仍未引入（以模块卫生契约护栏替代） |
 
 **执行中的额外发现**：
 
@@ -377,4 +378,4 @@
 - `FuzzParseCaps` 发现 `ParseCaps` 的超长上限可被非法 UTF-8 绕过（64 字节输入规整后膨胀到约 192 字节）→ 已修复为在 token 边界截断，并保留回归种子。
 - `staticcheck` 当前有 11 条存量告警（SA1019 crypto 弃用、未使用符号/变量、3 条错误文案大小写等），暂以 advisory 运行；清零后应去掉 `continue-on-error` 转为门禁。
 
-**未开始 / 待资源**：P1 其余（P1-1 后续——拆分 `app-settings.js` 与静态检查护栏、采集深度第三批——磁盘健康、i18n）；P1-6 的在线 Demo 托管；P2 其余条目（持久化演进、多用户/SSO、多状态页与自定义域名、Agent 平台、事件 Webhook、主题生态）。
+**未开始 / 待资源**：P1 其余（P1-1 的 tsc/ESLint 静态检查护栏未引入、采集深度第三批——磁盘健康、i18n）；P1-6 的在线 Demo 托管；P2 其余条目（持久化演进、多用户/SSO、多状态页与自定义域名、Agent 平台、事件 Webhook、主题生态）。

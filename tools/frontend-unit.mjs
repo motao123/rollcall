@@ -291,6 +291,30 @@ function testDocsGuard() {
   ok('所有具名 import 都由目标模块 export（无悬空符号）', badNames.length === 0, badNames.slice(0, 5).join('; '));
   ok('管理台顶层声明跨模块无重名', topDecls.size >= 200 && dupDecls.length === 0,
     `decls=${topDecls.size} dups=${dupDecls.slice(0, 5).join(',')}`);
+  // 符号卫生：导入的每个名字都要在本模块体内被引用（去掉 import 行后按词边界匹配），
+  // 导出的每个名字都要被某个模块 import —— 拆分后的空导入 / 僵尸导出是纯噪声，
+  // 运行期也不会报错，只能在静态护栏里拦。
+  const importedSymbols = new Set();
+  const unusedImports = [];
+  const deadExports = [];
+  for (const f of onDisk) {
+    const src = read('internal/web/dist/' + f);
+    const lines = src.split('\n');
+    const body = lines.filter((l) => !/^import \{ .* \} from '\.\/app[a-z0-9-]*\.js';$/.test(l)).join('\n');
+    for (const m of src.matchAll(/^import \{ ([^}]+) \} from '\.\/(app[a-z0-9-]*\.js)';$/gm)) {
+      const tgt = m[2];
+      for (const nm of m[1].split(',').map((x) => x.trim())) {
+        importedSymbols.add(tgt + '#' + nm);
+        const re = new RegExp('(^|[^A-Za-z0-9_$.])' + nm.replace(/\$/g, '\\$') + '([^A-Za-z0-9_$]|$)', 'm');
+        if (!re.test(body)) unusedImports.push(`${f}:${nm}<-${tgt}`);
+      }
+    }
+  }
+  for (const f of onDisk) {
+    for (const nm of exportsOf[f]) if (!importedSymbols.has(f + '#' + nm)) deadExports.push(`${f}:${nm}`);
+  }
+  ok('管理台没有未使用的 import（每个导入都在模块体内被引用）', unusedImports.length === 0, unusedImports.slice(0, 6).join(', '));
+  ok('管理台没有被引用不到的死 export', deadExports.length === 0, deadExports.slice(0, 6).join(', '));
 }
 
 /* ---------------- 主流程 ---------------- */
