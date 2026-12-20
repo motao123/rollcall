@@ -42,8 +42,10 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:19080", "监听地址（默认仅回环）")
-	dataDir := flag.String("data", "./data", "数据目录")
+	// 高价值参数同时支持 ROLLCALL_* 环境变量作为默认值（显式 flag 仍优先），
+	// 便于容器/编排部署。映射集中在这里，变量说明见 deploy/rollcall.env.example。
+	addr := flag.String("addr", envStr("ROLLCALL_ADDR", "127.0.0.1:19080"), "监听地址（默认仅回环；可用 ROLLCALL_ADDR）")
+	dataDir := flag.String("data", envStr("ROLLCALL_DATA", "./data"), "数据目录（可用 ROLLCALL_DATA）")
 	demo := flag.Bool("demo", false, "载入演示数据（仅用于预览 UI）")
 	probeEvery := flag.Duration("probe-interval", 10*time.Second, "探测调度粒度（每个服务仍按自身 interval 执行）")
 	adminToken := flag.String("admin-token", "", "管理 API 令牌（留空则读取/生成 data/admin.token）")
@@ -52,32 +54,44 @@ func main() {
 	adminPassword := flag.String("admin-password", "", "初始/重置密码，至少 12 位（建议用 ROLLCALL_ADMIN_PASSWORD；仅在首次创建或 -reset-admin-password 时生效）")
 	resetAdminPassword := flag.Bool("reset-admin-password", false, "用 -admin-password/ROLLCALL_ADMIN_PASSWORD 重置管理员密码，并使旧会话失效")
 	basicAuth := flag.String("auth", "", "兼容用 Basic Auth，格式 user:password（面板 UI 不再使用，留空则不启用）")
-	panelLink := flag.String("panel-link", "", "面板对外地址（拼进告警通知，可留空）")
-	tzName := flag.String("timezone", "", "时区（IANA 名，如 Asia/Shanghai）；留空则跟随系统 TZ")
-	tlsCert := flag.String("tls-cert", "", "TLS 证书路径（与 -tls-key 同时提供则启用 HTTPS）")
-	tlsKey := flag.String("tls-key", "", "TLS 私钥路径")
+	panelLink := flag.String("panel-link", envStr("ROLLCALL_PANEL_LINK", ""), "面板对外地址（拼进告警通知，可留空；可用 ROLLCALL_PANEL_LINK）")
+	tzName := flag.String("timezone", envStr("ROLLCALL_TIMEZONE", ""), "时区（IANA 名，如 Asia/Shanghai）；留空则跟随系统 TZ（可用 ROLLCALL_TIMEZONE）")
+	tlsCert := flag.String("tls-cert", envStr("ROLLCALL_TLS_CERT", ""), "TLS 证书路径（与 -tls-key 同时提供则启用 HTTPS；可用 ROLLCALL_TLS_CERT）")
+	tlsKey := flag.String("tls-key", envStr("ROLLCALL_TLS_KEY", ""), "TLS 私钥路径（可用 ROLLCALL_TLS_KEY）")
 	allowPublic := flag.Bool("allow-public", false, "已废弃：面板账号登录默认启用，该开关不再影响启动")
-	allowInsecure := flag.Bool("allow-insecure", false, "允许在非回环地址上使用明文 HTTP（不建议）")
-	allowPrivateProbes := flag.Bool("allow-private-probes", false, "允许探测回环/私网/链路本地目标")
-	insecureProbeTLS := flag.Bool("insecure-probe-tls", false, "探测 HTTPS 时跳过证书校验（仅用于自签名目标）")
-	allowPrivateNotify := flag.Bool("allow-private-notify", false, "允许通知通道访问回环/私网目标（自建 Gotify/Bark/Webhook 时使用）")
-	allowPrivateOffsite := flag.Bool("allow-private-offsite", false, "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用）")
-	updateCheckFlag := flag.Bool("update-check", false, "在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼）")
-	agentDir := flag.String("agent-dir", "", "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」）")
-	backupDir := flag.String("backup-dir", "", "自动备份目录（默认 <data>/backups；需同时配置备份密码才启用）")
-	backupEvery := flag.Duration("backup-interval", 24*time.Hour, "自动备份间隔（1m–30d）")
-	backupKeep := flag.Int("backup-keep", 14, "自动备份保留份数（1–365）")
+	allowInsecure := flag.Bool("allow-insecure", envBool("ROLLCALL_ALLOW_INSECURE", false), "允许在非回环地址上使用明文 HTTP（不建议；可用 ROLLCALL_ALLOW_INSECURE）")
+	allowPrivateProbes := flag.Bool("allow-private-probes", envBool("ROLLCALL_ALLOW_PRIVATE_PROBES", false), "允许探测回环/私网/链路本地目标（可用 ROLLCALL_ALLOW_PRIVATE_PROBES）")
+	insecureProbeTLS := flag.Bool("insecure-probe-tls", envBool("ROLLCALL_INSECURE_PROBE_TLS", false), "探测 HTTPS 时跳过证书校验（仅用于自签名目标；可用 ROLLCALL_INSECURE_PROBE_TLS）")
+	allowPrivateNotify := flag.Bool("allow-private-notify", envBool("ROLLCALL_ALLOW_PRIVATE_NOTIFY", false), "允许通知通道访问回环/私网目标（自建 Gotify/Bark/Webhook 时使用；可用 ROLLCALL_ALLOW_PRIVATE_NOTIFY）")
+	allowPrivateOffsite := flag.Bool("allow-private-offsite", envBool("ROLLCALL_ALLOW_PRIVATE_OFFSITE", false), "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用；可用 ROLLCALL_ALLOW_PRIVATE_OFFSITE）")
+	updateCheckFlag := flag.Bool("update-check", envBool("ROLLCALL_UPDATE_CHECK", false), "在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼；可用 ROLLCALL_UPDATE_CHECK）")
+	agentDir := flag.String("agent-dir", envStr("ROLLCALL_AGENT_DIR", ""), "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」；可用 ROLLCALL_AGENT_DIR）")
+	backupDir := flag.String("backup-dir", envStr("ROLLCALL_BACKUP_DIR", ""), "自动备份目录（默认 <data>/backups；需同时配置备份密码才启用；可用 ROLLCALL_BACKUP_DIR）")
+	backupEvery := flag.Duration("backup-interval", envDuration("ROLLCALL_BACKUP_INTERVAL", 24*time.Hour), "自动备份间隔（1m–30d；可用 ROLLCALL_BACKUP_INTERVAL）")
+	backupKeep := flag.Int("backup-keep", envInt("ROLLCALL_BACKUP_KEEP", 14), "自动备份保留份数（1–365；可用 ROLLCALL_BACKUP_KEEP）")
 	backupPasswordFile := flag.String("backup-password-file", "", "自动备份密码文件（0600；也可用 ROLLCALL_BACKUP_PASSWORD）")
 	notifyPlugins := flag.String("notify-plugins", "", "通知插件目录（显式启用本地插件，目录内 *.json 清单）")
-	trustedProxies := flag.String("trusted-proxies", "",
-		"可信反向代理网段（逗号分隔 CIDR，如 127.0.0.1/32,10.0.0.0/8）；留空仅信任回环")
+	trustedProxies := flag.String("trusted-proxies", envStr("ROLLCALL_TRUSTED_PROXIES", ""),
+		"可信反向代理网段（逗号分隔 CIDR，如 127.0.0.1/32,10.0.0.0/8）；留空仅信任回环（可用 ROLLCALL_TRUSTED_PROXIES）")
 	saveInterval := flag.Duration("save-interval", 60*time.Second, "自动保存快照间隔（10s–1h）")
 	history1m := flag.Duration("history-1m-retention", 7*24*time.Hour, "1 分钟聚合层保留时长（默认 7 天）")
 	history5m := flag.Duration("history-5m-retention", 30*24*time.Hour, "5 分钟聚合层保留时长（默认 30 天）")
 	history1h := flag.Duration("history-1h-retention", 365*24*time.Hour, "1 小时聚合层保留时长（默认 365 天）")
 	cnyRate := flag.Float64("cny-rate", 7.2, "CNY 折算 USD 的汇率（用于成本聚合）")
+	configFile := flag.String("config", envStr("ROLLCALL_CONFIG", ""),
+		"配置文件路径（TOML 子集：平铺 key = value，见 deploy/rollcall.toml.example；优先级 显式参数 > 环境变量 > 配置文件 > 默认值；可用 ROLLCALL_CONFIG）")
 	showVersion := flag.Bool("version", false, "打印版本后退出")
 	flag.Parse()
+
+	// 配置文件在 flag.Parse 之后应用：默认值（含环境变量）已就位，
+	// 未被显式设置的参数才允许被配置文件改写（优先级见 configfile.go）。
+	if *configFile != "" {
+		applied, err := applyConfigFile(*configFile, flag.CommandLine)
+		if err != nil {
+			log.Fatalf("配置文件 %s 无效: %v", *configFile, err)
+		}
+		log.Printf("已加载配置文件 %s（应用 %d 项；显式参数 > 环境变量 > 配置文件 > 默认值）", *configFile, applied)
+	}
 
 	if *showVersion {
 		fmt.Printf("rollcall-server %s\n", version.Version)

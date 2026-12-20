@@ -3,12 +3,14 @@
    - 无框架、无图表库：曲线用内联 SVG 自绘
    - 无外部请求：全部同源 /api
    ============================================================ */
-'use strict';
 
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+import { checkbox, field } from './app-admin.js';
+import { render, renderErrorHTML, showLoginGate, updateUserMenu } from './app.js';
 
-const state = {
+export const $ = (s, r = document) => r.querySelector(s);
+export const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+export const state = {
   route: 'overview',
   param: null,
   range: '1h',
@@ -49,16 +51,16 @@ const state = {
   timers: [],
 };
 
-const VALID_RANGES = ['1h', '6h', '24h', '7d', '30d', '365d'];
+export const VALID_RANGES = ['1h', '6h', '24h', '7d', '30d', '365d'];
 // 概览「正在告警」分页：机群规模大时异常节点可能远超一屏。
-const ALERT_PAGE_SIZE = 10;
+export const ALERT_PAGE_SIZE = 10;
 
 /* ---------------- 工具 ---------------- */
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-async function copyText(text) {
+export async function copyText(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
@@ -80,7 +82,7 @@ async function copyText(text) {
 /* ---------------- 前端错误采集（运行诊断用） ----------------
    不主动外发任何数据：只在本页内存保留最近 20 条脚本错误 / 未处理的 Promise 拒绝，
    在「运行诊断」弹窗里展示并可一键复制，便于排查或提交缺陷。 */
-const clientErrorLog = [];
+export const clientErrorLog = [];
 function recordClientError(kind, message, extra) {
   const msg = String(message == null ? '' : message).replace(/\s+/g, ' ').trim().slice(0, 240);
   if (!msg) return;
@@ -109,12 +111,12 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 window.__rcClientErrors = () => clientErrorLog.slice();
 
-function pct(used, total) {
+export function pct(used, total) {
   if (!total) return 0;
   return (used / total) * 100;
 }
 
-function bytes(n) {
+export function bytes(n) {
   n = Number(n) || 0;
   if (n < 1024) return n + ' B';
   const u = ['KB', 'MB', 'GB', 'TB', 'PB'];
@@ -123,12 +125,12 @@ function bytes(n) {
   return n.toFixed(n >= 100 ? 0 : n >= 10 ? 1 : 2) + ' ' + u[i];
 }
 
-function fixed(v, n = 0) {
+export function fixed(v, n = 0) {
   return (Number(v) || 0).toFixed(n);
 }
 
 /** 坐标轴用的紧凑速率格式：293K / 1.2M / 45B */
-function rate(v) {
+export function rate(v) {
   v = Number(v) || 0;
   if (v >= 1048576) return (v / 1048576).toFixed(1) + 'M';
   if (v >= 1024) return Math.round(v / 1024) + 'K';
@@ -137,18 +139,18 @@ function rate(v) {
 
 // 流量口径文案。服务商计费方式不同：收发合计 / 只算下行 / 只算上行 / 取较大者。
 // 服务端返回的 mode 已归一化，这里只需映射成中文。
-const TRAFFIC_MODES = [
+export const TRAFFIC_MODES = [
   { v: 'sum', t: '收发合计（默认）' },
   { v: 'rx', t: '只计下行' },
   { v: 'tx', t: '只计上行' },
   { v: 'max', t: '取收发较大者' },
 ];
-function trafficModeLabel(mode) {
+export function trafficModeLabel(mode) {
   const m = TRAFFIC_MODES.find((x) => x.v === (mode || 'sum'));
   return m ? m.t : '收发合计';
 }
 
-function dur(sec) {  sec = Number(sec) || 0;
+export function dur(sec) {  sec = Number(sec) || 0;
   if (sec < 60) return sec + ' 秒';
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
@@ -158,7 +160,7 @@ function dur(sec) {  sec = Number(sec) || 0;
   return m + ' 分钟';
 }
 
-function ago(ts) {
+export function ago(ts) {
   if (!ts) return '从未';
   const s = Math.floor(Date.now() / 1000) - ts;
   if (s < 60) return s + ' 秒前';
@@ -168,7 +170,7 @@ function ago(ts) {
 }
 
 // 节点状态：后端 state 与 online 同时下发；旧数据缺少 state 时退回 online。
-function nodeState(n) {
+export function nodeState(n) {
   const s = n.state || (n.online ? 'online' : 'offline');
   const labels = {
     online: { text: '在线', tone: 'ok' },
@@ -181,13 +183,13 @@ function nodeState(n) {
   return base;
 }
 
-function hasNodeData(n) {
+export function hasNodeData(n) {
   return (n.state || (n.online ? 'online' : 'offline')) !== 'no_data';
 }
 
 // ISO 3166-1 alpha-2 → 地区旗帜 emoji（区域指示符拼字）。
 // country 未登记时返回空串，调用方无需再判空。
-function flagEmoji(code) {
+export function flagEmoji(code) {
   if (!code || !/^[A-Za-z]{2}$/.test(code)) return '';
   const cc = code.toUpperCase();
   return String.fromCodePoint(...[...cc].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
@@ -195,7 +197,7 @@ function flagEmoji(code) {
 
 // OS 家族短标签：卡片/表格里代替完整发行版字符串（悬停可见全名）。
 // 顺序即优先级：先匹配具体发行版，兜底取首词。
-function osBadge(os) {
+export function osBadge(os) {
   const s = (os || '').toLowerCase();
   if (!s) return '';
   const table = [
@@ -212,7 +214,7 @@ function osBadge(os) {
   return esc((os || '').split(/[ /]/)[0].slice(0, 10));
 }
 
-function clock(ts) {
+export function clock(ts) {
   const d = new Date(ts * 1000);
   const p = (n) => String(n).padStart(2, '0');
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -220,7 +222,7 @@ function clock(ts) {
 
 // 顶栏同步时间：每次成功拉取（含静默轮询）都刷新，
 // 让"页面是否还在自动更新"可见，而不是只能靠观察数字变化。
-function markSynced() {
+export function markSynced() {
   const now = new Date();
   const p = (n) => String(n).padStart(2, '0');
   const hms = `${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;
@@ -236,7 +238,7 @@ function markSynced() {
   if (time) time.textContent = ' · ' + hms;
 }
 
-function markOffline() {
+export function markOffline() {
   const text = $('#liveText');
   const badge = $('#liveBadge');
   const time = $('#liveTime');
@@ -247,7 +249,7 @@ function markOffline() {
 
 // markReconnecting：SSE 断开、浏览器正在自动重连期间的状态提示。
 // 与「离线」区分开：轮询仍可能成功，只是实时推送暂不可用。
-function markReconnecting() {
+export function markReconnecting() {
   const text = $('#liveText');
   const badge = $('#liveBadge');
   if (text) text.textContent = '重连中';
@@ -258,24 +260,24 @@ function markReconnecting() {
 }
 
 // 本地日期（YYYY-MM-DD）。toISOString 是 UTC，东八区凌晨会落到前一天。
-function localDate(d = new Date()) {
+export function localDate(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-function tone(v, warnAt, critAt) {
+export function tone(v, warnAt, critAt) {
   if (v >= critAt) return 'crit';
   if (v >= warnAt) return 'warn';
   return 'ok';
 }
 
 // 顶栏搜索是全局的：各列表页只需要声明参与匹配的字段。
-function matchesSearch(parts) {
+export function matchesSearch(parts) {
   if (!state.search) return true;
   return parts.some((v) => String(v ?? '').toLowerCase().includes(state.search));
 }
 
-function sectionActions(meta, buttons = '') {
+export function sectionActions(meta, buttons = '') {
   return `<div class="section-actions">
     ${meta ? `<span class="section-meta">${meta}</span>` : ''}
     ${buttons}
@@ -288,7 +290,7 @@ function sectionActions(meta, buttons = '') {
    超过 180ms 才显现（快请求不闪），隐藏前至少可见 300ms（避免一闪而过）；
    背景轮询传 { background: true } 不计入，否则每 30 秒闪一下很打扰。 */
 const reqTracker = { pending: 0, showTimer: null, hideTimer: null, shownAt: 0 };
-function reqStart() {
+export function reqStart() {
   reqTracker.pending++;
   if (reqTracker.pending !== 1) return;
   clearTimeout(reqTracker.showTimer);
@@ -300,7 +302,7 @@ function reqStart() {
     }
   }, 180);
 }
-function reqEnd() {
+export function reqEnd() {
   reqTracker.pending = Math.max(0, reqTracker.pending - 1);
   if (reqTracker.pending !== 0) return;
   clearTimeout(reqTracker.showTimer);
@@ -314,7 +316,7 @@ function reqEnd() {
   }, wait);
 }
 
-async function api(path, opts = {}) {
+export async function api(path, opts = {}) {
   // 没有超时的 fetch 会永久挂起：轮询回调 await 住之后再也不返回，
   // 表现为"页面卡在旧数据上，手动刷新才恢复"。
   const background = !!opts.background;
@@ -372,7 +374,7 @@ async function api(path, opts = {}) {
 // setBusy：切换按钮的忙碌态（旋转指示 + 禁用 + aria-busy）。
 // 管理台所有异步按钮统一走这里：手写 btn.disabled 的地方被替换成 setBusy，
 // 视觉上才有一致的「正在处理」反馈。withBusy 是它的 Promise 包装。
-function setBusy(btn, on) {
+export function setBusy(btn, on) {
   if (!btn) return;
   btn.classList.toggle('busy', !!on);
   if (on) {
@@ -386,7 +388,7 @@ function setBusy(btn, on) {
 
 // withBusy：异步操作期间锁定按钮并显示旋转指示（.btn.busy），结束后恢复。
 // 防止弱网下重复提交，也让用户知道「点击已生效、正在处理」。
-async function withBusy(btn, task) {
+export async function withBusy(btn, task) {
   if (!btn) return task();
   if (btn.classList.contains('busy')) return undefined;
   setBusy(btn, true);
@@ -398,7 +400,7 @@ async function withBusy(btn, task) {
 }
 
 // emptyStateHTML 统一空状态：图标 + 标题 + 可选说明 + 可选操作按钮（HTML 片段）。
-function emptyStateHTML(title, opts = {}) {
+export function emptyStateHTML(title, opts = {}) {
   const icon = '<svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M8 15h4"/></svg>';
   return `<div class="empty">
     ${icon}
@@ -409,7 +411,7 @@ function emptyStateHTML(title, opts = {}) {
 }
 
 // emptyForSearch 检索无结果时的统一空状态（带「清除检索」按钮）。
-function emptyForSearch(subject) {
+export function emptyForSearch(subject) {
   return emptyStateHTML(`没有匹配的${subject}`, {
     hint: '检索只匹配当前页面的可见字段；换个关键词，或清除检索查看全部。',
     action: '<button class="btn sm" type="button" data-clear-search>清除检索</button>',
@@ -417,7 +419,7 @@ function emptyForSearch(subject) {
 }
 
 // clearSearch 清空顶栏检索并重绘（供空状态按钮与清空按钮共用）。
-function clearSearch() {
+export function clearSearch() {
   const inp = document.getElementById('searchInput');
   if (inp) inp.value = '';
   const clearBtn = document.getElementById('searchClear');
@@ -537,7 +539,7 @@ document.addEventListener('submit', (e) => {
 
 // 会话失效统一入口：停掉轮询并弹出登录页。authRequired 同时是
 // "登录页已显示" 的标记，重复触发不再重绘，避免抹掉用户正在输入的内容。
-function authLost() {
+export function authLost() {
   state.authenticated = false;
   state.user = null;
   updateUserMenu();
@@ -563,7 +565,7 @@ function pathFrom(values, w, h, pad = 2) {
 }
 
 /** 迷你曲线：带渐变填充 */
-function sparkline(values, color, h = 34) {
+export function sparkline(values, color, h = 34) {
   if (!values || values.length < 2) {
     return `<svg viewBox="0 0 100 ${h}" preserveAspectRatio="none"><line x1="0" y1="${h / 2}" x2="100" y2="${h / 2}" stroke="var(--line-2)" stroke-width="1" stroke-dasharray="2 3"/></svg>`;
   }
@@ -654,7 +656,7 @@ function showChartPoint(wrap, idx, clientX) {
   }
 }
 
-function bindChartHover() {
+export function bindChartHover() {
   const view = $('#view');
   if (!view || view.dataset.chartBound) return;
   view.dataset.chartBound = '1';
@@ -717,7 +719,7 @@ function bindChartHover() {
 }
 
 /** 大图：带网格、坐标、面积填充；可传入 times/label 启用横轴与悬停读数 */
-function areaChart(values, color, opts = {}) {
+export function areaChart(values, color, opts = {}) {
   const w = 640, h = opts.height || 132, padL = 34, padR = 6, padT = 8, padB = 18;
   if (!values || values.length < 2) {
     return `<div class="empty" data-s="padding:34px 0">暂无数据</div>`;

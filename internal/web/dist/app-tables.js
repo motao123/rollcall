@@ -1,8 +1,11 @@
-/* Rollcall 管理台模块（按原 app.js 分区行号切分，浏览器按加载顺序执行）
+/* Rollcall 管理台模块（按原 app.js 分区行号切分；原生 ES 模块，依赖见文件头 import）
  * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
- * 加载顺序见 index.html：app-core → app-tables → app-ui → app-views → app-settings → app.js
+ * 原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
+
+import { $, $$, esc, state } from './app-core.js';
+import { checkbox } from './app-admin.js';
+
 /* ---------------- 表格增强：排序 / 列显隐 / 分页 ----------------
    后台表格数量多，逐个页面改标记成本高且容易漏。
    这里对 #view 内所有表格统一增强：表头可排序，右侧「列」菜单控制显隐，
@@ -200,7 +203,7 @@ function applyTablePagination(table) {
   }
 }
 
-function enhanceTables() {
+export function enhanceTables() {
   // 横向可滚动容器需要可聚焦，键盘用户才能用方向键/空格滚动（WCAG 2.1.1）。
   $$('#view .table-wrap').forEach((w) => {
     if (w.dataset.scrollReady === '1') return;

@@ -236,14 +236,61 @@ function testDocsGuard() {
   const stale = readme.match(/Go\s*>=?\s*1\.24|go 1\.24\+/);
   ok('README 不再残留过时的 Go 1.24 要求', !stale, stale ? stale[0] : '');
 
-  // index.html 引用的管理台脚本都真实存在，且目录内 app-*.js 全部被引用
+  // 管理台为原生 ES 模块：index.html 只以 type="module" 加载入口 /app.js，
+  // 其余 app-*.js 必须通过显式 import 接入（目录内不允许有孤儿模块），
+  // 且所有相对 import 的目标文件真实存在（避免重命名后运行时 404）。
   const html = read('internal/web/dist/index.html');
-  const scripts = [...html.matchAll(/<script src="\/(app[^"]+)"><\/script>/g)].map((m) => m[1]);
-  const missing = scripts.filter((s) => !fs.existsSync(path.join(dist, s)));
+  const moduleEntry = html.includes('<script type="module" src="/app.js"></script>');
+  const classicLeft = /<script src="\/app[^"]*"><\/script>/.test(html);
   const onDisk = fs.readdirSync(dist).filter((f) => /^app.*\.js$/.test(f)).sort();
-  const notLoaded = onDisk.filter((f) => !scripts.includes(f));
-  ok('index.html 的管理台脚本全部存在且无遗漏', scripts.length >= 13 && missing.length === 0 && notLoaded.length === 0,
-    `missing=${missing.join(',')} notLoaded=${notLoaded.join(',')}`);
+  const imported = new Set(['app.js']);
+  const badImports = [];
+  for (const f of onDisk) {
+    const src = read('internal/web/dist/' + f);
+    for (const m of src.matchAll(/from '\.\/(app[a-z0-9-]*\.js)'/g)) {
+      imported.add(m[1]);
+      if (!onDisk.includes(m[1])) badImports.push(f + ' -> ' + m[1]);
+    }
+    if (!src.includes('export ')) badImports.push(f + ' 缺少 export');
+  }
+  const orphans = onDisk.filter((f) => !imported.has(f));
+  ok('index.html 仅以 type=module 加载入口 /app.js 且无经典脚本标签', moduleEntry && !classicLeft,
+    `moduleEntry=${moduleEntry} classicLeft=${classicLeft}`);
+  ok('管理台模块全部被 import 接入且导入目标存在', onDisk.length >= 13 && orphans.length === 0 && badImports.length === 0,
+    `orphans=${orphans.join(',')} bad=${badImports.join(',')}`);
+
+  // 模块契约：每条具名 import 都必须由目标模块 export（曾因顶层 const $$ 未被导出/导入而在首屏报 ReferenceError）；
+  // 同时顶层声明跨模块不能重名（ES 模块各有作用域，重名说明模块职责重叠或文件被复制粘贴）。
+  const exportsOf = {};
+  const topDecls = new Map();
+  const dupDecls = [];
+  for (const f of onDisk) {
+    const src = read('internal/web/dist/' + f);
+    const ex = new Set();
+    for (const m of src.matchAll(/^export (?:async )?function ([A-Za-z0-9_$]+)\s*\(/gm)) ex.add(m[1]);
+    for (const m of src.matchAll(/^export (?:const|let|var) ([A-Za-z0-9_$]+)(?![A-Za-z0-9_$])/gm)) ex.add(m[1]);
+    for (const m of src.matchAll(/^export class ([A-Za-z0-9_$]+)(?![A-Za-z0-9_$])/gm)) ex.add(m[1]);
+    exportsOf[f] = ex;
+    for (const m of src.matchAll(/^(?:export\s+)?(?:(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(|(?:const|let|var)\s+([A-Za-z0-9_$]+)(?![A-Za-z0-9_$])|class\s+([A-Za-z0-9_$]+)(?![A-Za-z0-9_$]))/gm)) {
+      const nm = m[1] || m[2] || m[3];
+      if (topDecls.has(nm)) dupDecls.push(`${nm}(${topDecls.get(nm)}+${f})`);
+      else topDecls.set(nm, f);
+    }
+  }
+  const badNames = [];
+  for (const f of onDisk) {
+    const src = read('internal/web/dist/' + f);
+    for (const m of src.matchAll(/^import \{ ([^}]+) \} from '\.\/(app[a-z0-9-]*\.js)';$/gm)) {
+      const tgt = m[2];
+      if (!exportsOf[tgt]) { badNames.push(`${f} -> ${tgt} 模块不存在`); continue; }
+      for (const nm of m[1].split(',').map((x) => x.trim())) {
+        if (!exportsOf[tgt].has(nm)) badNames.push(`${f} 导入 ${nm} 未由 ${tgt} 导出`);
+      }
+    }
+  }
+  ok('所有具名 import 都由目标模块 export（无悬空符号）', badNames.length === 0, badNames.slice(0, 5).join('; '));
+  ok('管理台顶层声明跨模块无重名', topDecls.size >= 200 && dupDecls.length === 0,
+    `decls=${topDecls.size} dups=${dupDecls.slice(0, 5).join(',')}`);
 }
 
 /* ---------------- 主流程 ---------------- */

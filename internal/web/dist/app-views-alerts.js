@@ -1,8 +1,14 @@
 /* Rollcall 管理台模块：告警、静默与规则编辑
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
-async function viewAlerts() {
+
+import { $, $$, api, clock, emptyForSearch, emptyStateHTML, esc, matchesSearch, sectionActions, setBusy, state, withBusy } from './app-core.js';
+import { kpi } from './app-ui.js';
+import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
+import { setAlertBadge } from './app-views-overview.js';
+import { modalConfirm, openDialog, openNotifyJobsDialog } from './app-statuspage.js';
+
+export async function viewAlerts() {
   const canManage = state.authenticated;
   // 告警历史改为服务端分页（/api/v1/alerts）：存储保留 500 条，而老接口
   // /api/alerts 只给最近 200 条，更早的记录在界面上完全不可达。

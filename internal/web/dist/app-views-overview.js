@@ -1,15 +1,17 @@
 /* Rollcall 管理台模块：概览 / 节点列表与批量操作
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
-/* Rollcall 管理台模块（按原 app.js 分区行号切分，浏览器按加载顺序执行）
- * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
- * 加载顺序见 index.html：app-core → app-tables → app-ui → app-views → app-settings → app.js
- */
-'use strict';
+
+import { $, $$, ALERT_PAGE_SIZE, TRAFFIC_MODES, ago, api, areaChart, bytes, dur, emptyForSearch, emptyStateHTML, esc, fixed, flagEmoji, hasNodeData, matchesSearch, nodeState, osBadge, pct, rate, sectionActions, sparkline, state } from './app-core.js';
+import { kpi, nodeCard, tbar } from './app-ui.js';
+import { adminApi, checkbox, field, selectField, toast } from './app-admin.js';
+import { showAgentConfig, showNodeUpgrade } from './app-settings.js';
+import { editNodeById, modalConfirm, modalPrompt, openDialog, openUpgradeBatchDialog, splitTags } from './app-statuspage.js';
+import { bindNodeClicks, showAgentWizard, showNezhaImport } from './app.js';
+
 /* ---------------- 视图 ---------------- */
 
-function setAlertBadge(n) {
+export function setAlertBadge(n) {
   const el = $('#navAlertCount');
   if (!el) return;
   el.hidden = !n;
@@ -171,7 +173,7 @@ function applyLiveCells(row, html) {
 
 // patchLive 只更新当前列表页的节点行与概览数字。
 // 节点增删、筛选结果、分组顺序或告警集合变化时返回 false，由调用方整页重绘。
-function patchLive(ov, nodes) {
+export function patchLive(ov, nodes) {
   if (!state.liveNodeSig || state.rendering) return false;
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const sigs = new Map(nodes.map((n) => [n.id, nodeLiveSig(n)]));
@@ -317,7 +319,7 @@ function fleetTrendHTML(trend) {
     </section>`;
 }
 
-async function viewOverview() {
+export async function viewOverview() {
   const [ov, nodes, trend] = await Promise.all([
     api('/api/overview'), api('/api/nodes'),
     api('/api/overview/trend?range=' + encodeURIComponent(state.ovRange)).catch(() => null),
@@ -415,7 +417,7 @@ async function viewOverview() {
   rememberLiveNodes(nodes);
 }
 
-async function viewNodes() {
+export async function viewNodes() {
   // 筛选条件入 URL（#/nodes?provider=..&group=..&state=..）：刷新/分享可还原，
   // 也便于把「某分组当前离线的机器」这条链接发给未来的自己。
   // 路由只取 path 段，带查询串不会误入节点详情。
@@ -714,7 +716,7 @@ function batchDialog(ids, title, bodyHTML, after, buildBody) {
 // 刻意不写"正常/异常"这种判定：这批节点上实测到的两种情况（wtmp 多日未写、
 // 或只写 LOGIN_PROCESS 没有登录记录）在数据上无法与"最近确实没人登录"区分。
 // 摆事实 + 一句自查提示，比给一个可能是错的结论有用。
-function loginStateHtml(n) {
+export function loginStateHtml(n) {
   const st = n.loginState || '';
   if (!st) {
     return '<span class="badge mute">未上报</span> Agent 较旧（v1.19.1+ 才报状态）';
@@ -738,7 +740,7 @@ function loginStateHtml(n) {
   return `${badge} ${wrote} · ${seen}${hint ? ` <span class="muted">${hint}</span>` : ''}`;
 }
 
-function openTrafficAdjustDialog(nodeId, currentUsed, after) {
+export function openTrafficAdjustDialog(nodeId, currentUsed, after) {
   const gb = (currentUsed / (1024 ** 3)).toFixed(2);
   const d = openDialog('校正本周期已用流量', `
     <p class="modal-text">按服务商面板上的数字填一次即可；写入后 Agent 的增量会继续在它之上累加。</p>

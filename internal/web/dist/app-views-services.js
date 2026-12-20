@@ -1,7 +1,11 @@
 /* Rollcall 管理台模块：服务探测与同目标对比
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
+
+import { $, $$, api, emptyForSearch, emptyStateHTML, esc, matchesSearch, sectionActions, setBusy, sparkline, state, tone, withBusy } from './app-core.js';
+import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
+import { modalConfirm, openDialog } from './app-statuspage.js';
+
 function serviceCompareSection(data) {
   if (!data) return '';
   const groups = data.groups || [];
@@ -81,7 +85,7 @@ function serviceCompareGroupHTML(g) {
   }).join('');
 }
 
-async function viewServices() {
+export async function viewServices() {
   const [svcs, nodes, svcCompare, vantages] = await Promise.all([
     api('/api/services'),
     api('/api/nodes').catch(() => []),
@@ -194,7 +198,7 @@ async function viewServices() {
 }
 
 // openServiceDialog 新增或编辑探测目标。后端用 PUT 更新，保留探测历史。
-async function testServiceNow(svc, btn) {
+export async function testServiceNow(svc, btn) {
   await withBusy(btn, async () => {
     try {
       const r = await adminApi('/api/admin/services/' + encodeURIComponent(svc.id) + '/test', { method: 'POST' });
@@ -206,6 +210,7 @@ async function testServiceNow(svc, btn) {
       if (r.latencyMs) bits.push(r.latencyMs + ' ms');
       if (r.status) bits.push('HTTP ' + r.status);
       if (r.certDays >= 0) bits.push(r.certDays === 0 ? '证书已过期' : '证书 ' + r.certDays + ' 天');
+      if (r.certIssuer) bits.push(r.certIssuer);
       toast(`${svc.name}：${bits.join(' · ')}`);
     } catch (e) {
       toast('检测失败：' + e.message, 'err');
@@ -213,15 +218,29 @@ async function testServiceNow(svc, btn) {
   });
 }
 
-function openServiceDialog(svc, nodes, after) {
+export function openServiceDialog(svc, nodes, after) {
   const editing = !!svc;
+  const headersText = Object.entries(svc?.headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
   const dlg = openDialog(editing ? '编辑探测目标' : '新增探测目标', `
-    <p class="modal-sub">HTTP/HTTPS 会同时校验证书；TCP/DNS 只判断连通性；ICMP 测的是「机器在不在线 + 往返延迟」（仅 IPv4，需控制端内核允许非特权 ping）。间隔最小 10 秒。</p>
+    <p class="modal-sub">HTTP/HTTPS 会同时校验证书，并支持自定义方法、请求头、请求体与响应断言；TCP/DNS 只判断连通性；ICMP 测的是「机器在不在线 + 往返延迟」（仅 IPv4，需控制端内核允许非特权 ping）。间隔最小 10 秒。</p>
     <form id="svcDialogForm" class="form-grid">
       ${field('名称', 'name', svc?.name || '', { required: true, placeholder: '例如 example.com' })}
       ${selectField('类型', 'type', svc?.type || 'https', [{ v: 'https', t: 'HTTPS' }, { v: 'http', t: 'HTTP' }, { v: 'tcp', t: 'TCP' }, { v: 'dns', t: 'DNS' }, { v: 'icmp', t: 'ICMP（ping）' }])}
       ${field('目标', 'target', svc?.target || '', { required: true, placeholder: 'https://example.com / 1.2.3.4:3306 / 1.1.1.1（ICMP 只填主机）' })}
       ${field('间隔（秒）', 'interval', String(svc?.interval || 60), { type: 'number', min: 10, max: 86400, title: '请输入 10–86400 之间的秒数', hint: '10–86400 秒' })}
+      ${selectField('请求方法', 'method', svc?.method || 'GET', [{ v: 'GET', t: 'GET' }, { v: 'HEAD', t: 'HEAD' }, { v: 'POST', t: 'POST' }])}
+      <div class="field">
+        <span class="field-label">请求头（仅 HTTP/HTTPS，可选）</span>
+        <textarea name="headers" rows="2" placeholder="每行一个 Name: value，例如 Authorization: Bearer ...">${esc(headersText)}</textarea>
+        <span class="field-hint">最多 20 个、总长 ≤8KB；以明文保存在服务端快照，勿填长期高权限凭据</span>
+      </div>
+      <div class="field">
+        <span class="field-label">请求体（仅 POST，可选，≤4KB）</span>
+        <textarea name="reqBody" rows="2" placeholder='例如 {"ping":true}'>${esc(svc?.body || '')}</textarea>
+      </div>
+      ${field('断言：包含关键字', 'assertKeyword', svc?.assertKeyword || '', { maxlength: 256, placeholder: '例如 "status":"ok"', hint: '响应体前 64KB 必须包含该文本；留空不校验' })}
+      ${field('断言：JSON 路径', 'assertJsonPath', svc?.assertJsonPath || '', { maxlength: 256, placeholder: 'data.ok 或 items.0.status', hint: '点路径，数组用下标；留空不校验' })}
+      ${field('断言：JSON 期望值', 'assertJsonEquals', svc?.assertJsonEquals || '', { maxlength: 256, placeholder: 'true', hint: '填写后要求路径值等于该文本；留空只判断路径存在' })}
       ${selectField('归属节点', 'nodeId', svc?.nodeId || '', [{ v: '', t: '不关联' }].concat(nodes.map((n) => ({ v: n.id, t: n.name }))))}
       ${checkbox('启用探测', 'enabled', editing ? svc.enabled !== false : true)}
       <div class="form-actions">
@@ -233,9 +252,26 @@ function openServiceDialog(svc, nodes, after) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const d = formData(form);
+    // 请求头文本域按「每行一个 Name: value」解析；空行与 # 开头的行忽略。
+    const headers = {};
+    let badHeader = false;
+    (d.headers || '').split('\n').forEach((line) => {
+      const t = line.trim();
+      if (!t || t.startsWith('#')) return;
+      const i = t.indexOf(':');
+      if (i <= 0) { badHeader = true; return; }
+      headers[t.slice(0, i).trim()] = t.slice(i + 1).trim();
+    });
+    if (badHeader) {
+      toast('请求头格式应为 Name: value（每行一个）', 'err');
+      return;
+    }
+    const rawBody = form.querySelector('[name=reqBody]').value || '';
     const body = JSON.stringify({
       name: d.name, type: d.type, target: d.target,
       interval: Number(d.interval) || 60, nodeId: d.nodeId || '', enabled: !!d.enabled,
+      method: d.method || 'GET', headers, body: rawBody,
+      assertKeyword: d.assertKeyword || '', assertJsonPath: d.assertJsonPath || '', assertJsonEquals: d.assertJsonEquals || '',
     });
     const btn = form.querySelector('button[type=submit]');
     try {

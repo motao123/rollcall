@@ -131,10 +131,7 @@ func httpsURL(reqLine, host string) (string, bool) {
 		return "", false
 	}
 	// Host 可能自带 :80 端口 —— 换成 https 时不能沿用 80。
-	h := strings.TrimSpace(host)
-	if strings.HasSuffix(h, ":80") {
-		h = strings.TrimSuffix(h, ":80")
-	}
+	h := strings.TrimSuffix(strings.TrimSpace(host), ":80")
 	return "https://" + h + path, true
 }
 

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rollcall — Lightweight Fleet Monitoring</title>
+<meta name="description" content="Rollcall is a zero-dependency, self-hosted server monitoring platform with a read-only agent: host metrics, service probes, alerts, an asset ledger and public status pages in a single binary.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5d8a'/><path d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../index.html" aria-label="Rollcall home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15l4-6 3.5 4.5L14 9l7 8"/></svg>
+      </span>
+      Rollcall
+    </a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="../index.html">简体中文</a>
+      <a href="index.html" aria-current="page">Overview</a>
+      <a href="#features">Features</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#docs">Docs</a>
+      <a href="../api.html">API</a>
+      <a href="https://github.com/motao123/rollcall/releases/latest">Releases</a>
+      <a class="nav-cta" href="https://github.com/motao123/rollcall">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Self-hosted · Go standard library · Single binary</p>
+        <h1>Lightweight fleet monitoring<br>with a read-only agent.</h1>
+        <p class="lead">Rollcall packs host metrics, service probes, alert de-duplication, an asset ledger and public status pages into one zero-dependency binary. Agents only collect and report — the panel can never push commands to your nodes.</p>
+        <ul class="tag-row" aria-label="Highlights">
+          <li class="tag">Zero third-party dependencies</li>
+          <li class="tag">Read-only agent</li>
+          <li class="tag">Embedded UI, no build chain</li>
+          <li class="tag">MIT License</li>
+        </ul>
+        <div class="cta-row">
+          <a class="btn primary" href="#quickstart">Run with Docker</a>
+          <a class="btn" href="../api.html">API Reference</a>
+          <a class="btn" href="https://github.com/motao123/rollcall/blob/main/README_EN.md">Full Guide</a>
+        </div>
+      </div>
+      <figure class="shot">
+        <img src="../assets/screenshots/overview.png" alt="Rollcall admin overview with node cards, resource charts and alert summary" width="1280" height="800">
+        <figcaption>Admin overview (light theme)</figcaption>
+      </figure>
+    </div>
+    <div class="wrap shot-pair">
+      <figure class="shot">
+        <img src="../assets/screenshots/dark.png" alt="Rollcall admin in dark theme" width="640" height="400" loading="lazy">
+        <figcaption>Dark theme</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="../assets/screenshots/monitor.png" alt="Rollcall console-style monitor page" width="640" height="400" loading="lazy">
+        <figcaption>Console monitor page /monitor</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="why">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Why Rollcall</h2>
+        <p>Nezha-style service probing plus Komari-style single-binary operations — without the "run commands on nodes" attack surface.</p>
+      </div>
+      <div class="card-grid">
+        <article class="card">
+          <h3>A read-only agent, no RCE surface</h3>
+          <p>The agent never imports <code>os/exec</code> and never calls <code>net.Listen</code>; the server never pushes commands. A compromised panel can at most forge metrics — it cannot execute code on your fleet.</p>
+          <span class="card-meta">Verifiable via dependency and symbol tables</span>
+        </article>
+        <article class="card">
+          <h3>Zero third-party dependencies</h3>
+          <p>Server, agent and tools use only the Go standard library; the frontend is embedded with <code>go:embed</code>. No bundler, no CDN, and <code>go build</code> works offline.</p>
+          <span class="card-meta">No require lines in go.mod</span>
+        </article>
+        <article class="card">
+          <h3>A complete loop for small fleets</h3>
+          <p>Alert silences, digests, escalation and ACKs; renewals and cost ledger; traffic quotas; encrypted local and offsite backups (WebDAV/S3); control-plane self-checks and trend prediction.</p>
+          <span class="card-meta">Ready out of the box for ~40 nodes</span>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Features</h2>
+        <p>Everything essential lives inside the main binary — no external database or message queue.</p>
+      </div>
+      <div class="card-grid">
+        <article class="card">
+          <h3>Host monitoring</h3>
+          <p>CPU, memory/swap, load, per-mount disks, per-NIC traffic, disk I/O, TCP connections, process count, uptime and named temperature sensor details (chip + label); Docker container summaries on Linux cgroup v2 hosts (CPU%, memory vs limit, OOM kills); tiered 1m/5m/1h history with 1h–365d ranges.</p>
+        </article>
+        <article class="card">
+          <h3>Service probes with assertions</h3>
+          <p>Server-side HTTP(S), TCP, DNS and ICMP (IPv4 + IPv6) probes. HTTP probes support custom methods, headers, a POST body, substring assertions and JSON dot-path existence/equality checks.</p>
+          <span class="card-meta">SSRF guard · per-hop redirect checks</span>
+        </article>
+        <article class="card">
+          <h3>Alerts with 18 notification channels</h3>
+          <p>Sustained-duration suppression, per-service targeting, certificate expiry, traffic quotas, trend prediction, silences and quiet hours, digests and escalation, persistent outbox retries, plus local notification plugins.</p>
+          <span class="card-meta">Telegram · Slack · Teams · Matrix · PagerDuty · Email · Webhook …</span>
+        </article>
+        <article class="card">
+          <h3>Public status pages</h3>
+          <p><code>/status</code> and <code>/monitor</code> publish availability, incidents and maintenance without login; a 13 KB in-house runtime, theme packs, drag-and-drop layout and a strict CSP.</p>
+        </article>
+        <article class="card">
+          <h3>Asset ledger and renewals</h3>
+          <p>Track provider, region, price, renewal dates, traffic quotas and billing modes per node; monthly cost rollups and advance renewal reminders are computed automatically.</p>
+        </article>
+        <article class="card">
+          <h3>Backup and restore</h3>
+          <p>Encrypted in-panel backups, scheduled automatic backups, WebDAV or S3-compatible offsite sync; restore requires explicit confirmation, and a corrupt snapshot refuses to boot as an empty database.</p>
+        </article>
+        <article class="card">
+          <h3>Multi-vantage and push heartbeats</h3>
+          <p>An independent <code>rollcall-vantage</code> worker re-checks targets from another network; heartbeat items expose a push URL and alert when reports stop arriving.</p>
+        </article>
+        <article class="card">
+          <h3>Automation interfaces</h3>
+          <p>Scoped API tokens, paginated <code>/api/v1</code> with public OpenAPI 3.0.3, Prometheus <code>/metrics</code>, CSV exports and a read-only MCP stdio server.</p>
+          <a class="card-meta" href="../api.html">Open API Reference →</a>
+        </article>
+        <article class="card">
+          <h3>Secure defaults</h3>
+          <p>Strict CSP with no inline scripts or styles, TOTP and Passkey, outbound SSRF guards, PBKDF2 admin credentials, Ed25519-signed releases and agent self-update rollback.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="quickstart">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Quick start</h2>
+        <p>Official images are built by CI on every tag for <code>linux/amd64</code>, <code>linux/arm64</code> and <code>linux/arm/v7</code>.</p>
+      </div>
+      <div class="start-grid">
+        <div class="step">
+          <h3>1. Run with Docker</h3>
+          <p>Open <code>http://127.0.0.1:19080</code> and sign in as <code>admin</code> with the password you passed below.</p>
+<pre><code>docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
+  -e ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars' \
+  ghcr.io/motao123/rollcall:latest</code></pre>
+          <h3>2. Add your first node</h3>
+          <p>Use <strong>Overview → ＋ Add node</strong> in the panel to get a one-line install command, run it on a Linux host, and watch the node come online within seconds.</p>
+          <h3>3. Or use Compose for persistent setups</h3>
+<pre><code>export ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars'
+docker compose -f deploy/docker-compose.yml up -d</code></pre>
+          <div class="btn-row">
+            <a class="btn" href="https://github.com/motao123/rollcall/releases/latest">Download binaries</a>
+            <a class="btn" href="https://github.com/motao123/rollcall/blob/main/README_EN.md">Full English guide</a>
+          </div>
+        </div>
+        <aside>
+          <div class="aside-note">
+            <strong>Secure defaults</strong>
+            <ul>
+              <li>The container publishes port 19080 on host loopback only. For public access, terminate TLS in a reverse proxy or set <code>ROLLCALL_TLS_CERT</code> / <code>ROLLCALL_TLS_KEY</code>.</li>
+              <li>Probes to loopback, private ranges and metadata addresses are denied by default; opt in with <code>ROLLCALL_ALLOW_PRIVATE_PROBES=1</code> when you really need internal targets.</li>
+              <li>Ports, timezone, trusted proxies and backups are configurable via <code>ROLLCALL_*</code> environment variables; explicit CLI flags always win.</li>
+            </ul>
+          </div>
+          <div class="aside-note doc-card-gap">
+            <strong>Local demo (no deployment)</strong>
+            <p>After cloning the repo and running <code>make server</code>:</p>
+<pre><code>ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
+  ./rollcall-server -addr 127.0.0.1:9188 -demo</code></pre>
+            <p>Demo mode uses a temporary data directory with seeded sample data and cleans up on exit.</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="docs">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Documentation</h2>
+        <p>Guides live in the repository and are reviewed together with the code.</p>
+      </div>
+      <div class="doc-grid">
+        <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/README_EN.md">
+          <span class="doc-lang">EN</span>
+          <strong>English guide</strong>
+          <span>Positioning, features, architecture, Docker quick start, configuration reference and limitations</span>
+        </a>
+        <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/README.md">
+          <span class="doc-lang">中文</span>
+          <strong>完整中文指南</strong>
+          <span>功能说明、安装、接入节点、API 约定、容量基线与升级回滚</span>
+        </a>
+        <a class="doc-card" href="../api.html">
+          <span class="doc-lang">API</span>
+          <strong>API Reference</strong>
+          <span>Paginated v1 endpoints and data models rendered from the runtime OpenAPI 3.0.3 description</span>
+        </a>
+        <a class="doc-card" href="../docs/architecture.html">
+          <span class="doc-lang">中文</span>
+          <strong>Architecture</strong>
+          <span>Process boundaries, data flow, storage layout, route auth levels and verification matrix</span>
+        </a>
+        <a class="doc-card" href="../docs/operations.html">
+          <span class="doc-lang">中文</span>
+          <strong>Operations runbook</strong>
+          <span>Deployment layout, upgrades and rollback, signing keys, backup/restore, accounts and tokens</span>
+        </a>
+        <a class="doc-card" href="../docs/contributing.html">
+          <span class="doc-lang">中文</span>
+          <strong>Contributing</strong>
+          <span>Development setup, test commands, hard constraints and pull request process</span>
+        </a>
+        <a class="doc-card" href="../docs/security.html">
+          <span class="doc-lang">中文</span>
+          <strong>Security policy</strong>
+          <span>How to report vulnerabilities and the design boundaries of the read-only agent</span>
+        </a>
+        <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/CHANGELOG.md">
+          <span class="doc-lang">中文</span>
+          <strong>Changelog</strong>
+          <span>Per-release notes, root-cause analyses and production verification records</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span>Rollcall · MIT License · Self-hosted fleet monitoring with zero third-party dependencies</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/motao123/rollcall">GitHub</a>
+      <a href="https://github.com/motao123/rollcall/issues">Issues</a>
+      <a href="../docs/security.html">Security</a>
+      <a href="../index.html">简体中文</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

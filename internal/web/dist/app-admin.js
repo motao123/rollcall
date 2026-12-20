@@ -1,34 +1,38 @@
 /* Rollcall 管理台模块：通用后台助手、管理员账号与两步验证
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
-/* Rollcall 管理台模块（按原 app.js 分区行号切分，浏览器按加载顺序执行）
- * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
- * 加载顺序见 index.html：app-core → app-tables → app-ui → app-views → app-settings → app.js
- */
-'use strict';
+
+import { $, api, authLost, esc, reqEnd, reqStart, setBusy, state } from './app-core.js';
+import { viewSettings } from './app-settings.js';
+import { openDialog } from './app-statuspage.js';
+import { updateUserMenu } from './app.js';
+
 /* ---------------- 设置 / 管理 ---------------- */
 
 // 主题偏好仍保存在本机；管理会话由服务端 HttpOnly Cookie 承载，
 // 前端不再保存任何凭证。
-const LS_THEME = 'rollcall-theme';
-const LS_THEME_LEGACY = 'probe-theme';
+export const LS_THEME = 'rollcall-theme';
+export const LS_THEME_LEGACY = 'probe-theme';
 
 // 服务端下发的外观配置（仅固定字段）。用户本机手动切换模式仍优先，
 // 强调色 / 圆角 / 密度则始终跟随运营配置。
-let serverTheme = null;
+export let serverTheme = null;
 
-function lsGet(key, legacy) {
+// ES 模块的导入绑定对导入方只读：其他模块修改 serverTheme 统一调用 setServerTheme，
+// 读取仍可直接 import（live binding 会看到更新后的值）。
+export function setServerTheme(v) { serverTheme = v; }
+
+export function lsGet(key, legacy) {
   return localStorage.getItem(key) || localStorage.getItem(legacy) || '';
 }
-function lsSet(key, legacy, v) {
+export function lsSet(key, legacy, v) {
   localStorage.setItem(key, v);
   localStorage.removeItem(legacy); // 迁移后清掉旧 key，避免两份不一致
 }
 
 // 登录后所有管理请求都靠同源 Cookie；写操作额外带 X-Requested-With，
 // 与服务端的 CSRF 校验配套。
-async function adminApi(path, opts = {}) {
+export async function adminApi(path, opts = {}) {
   reqStart();
   try {
     const method = (opts.method || 'GET').toUpperCase();
@@ -81,7 +85,7 @@ async function adminApi(path, opts = {}) {
    - 错误停留 4.6s、提示 3.2s，鼠标悬停暂停倒计时，点击立即关闭；
    - #toast 仍是容器（保留 id 兼容既有断言与样式钩子），每条是 .toast 子项；
    - 最近 40 条只留在本页内存，可在「命令面板 → 最近消息记录」查看。 */
-const toastLog = [];
+export const toastLog = [];
 const TOAST_MAX_VISIBLE = 3;
 let toastSeq = 0;
 
@@ -114,7 +118,7 @@ function dismissToast(el) {
 }
 
 // toast 统一反馈：默认成功（深底），err 红底并持续更久，info 强调色。
-function toast(msg, kind = 'ok') {
+export function toast(msg, kind = 'ok') {
   const text = String(msg ?? '');
   const ts = Date.now();
   toastLog.push({ id: ++toastSeq, ts, msg: text, kind });
@@ -160,14 +164,14 @@ function toast(msg, kind = 'ok') {
   el.dataset.timer = String(setTimeout(() => dismissToast(el), ttl));
 }
 
-function toastClock(ts) {
+export function toastClock(ts) {
   const d = new Date(ts);
   const p = (n) => String(n).padStart(2, '0');
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
 // openToastHistory：查看本页最近的通知记录（错误 / 提示 / 完成）。
-function openToastHistory() {
+export function openToastHistory() {
   const renderRows = () => (toastLog.length
     ? toastLog.slice().reverse().map((t) => `<li class="toast-log-item ${esc(t.kind)}">
         <span class="toast-log-time mono">${toastClock(t.ts)}</span>
@@ -189,7 +193,7 @@ function openToastHistory() {
   };
 }
 
-function field(label, name, value, opts = {}) {
+export function field(label, name, value, opts = {}) {
   const type = opts.type || 'text';
   const ph = opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : '';
   const req = opts.required ? ' required' : '';
@@ -207,14 +211,14 @@ function field(label, name, value, opts = {}) {
   </label>`;
 }
 
-function checkbox(label, name, checked) {
+export function checkbox(label, name, checked) {
   return `<label class="check">
     <input type="checkbox" name="${name}"${checked ? ' checked' : ''}>
     <span>${esc(label)}</span>
   </label>`;
 }
 
-function selectField(label, name, value, options) {
+export function selectField(label, name, value, options) {
   return `<label class="field">
     <span class="field-label">${esc(label)}</span>
     <select name="${name}">
@@ -223,7 +227,7 @@ function selectField(label, name, value, options) {
   </label>`;
 }
 
-function formData(form) {
+export function formData(form) {
   const o = {};
   new FormData(form).forEach((v, k) => { o[k] = typeof v === 'string' ? v.trim() : v; });
   form.querySelectorAll('input[type=checkbox]').forEach((c) => { o[c.name] = c.checked; });
@@ -249,7 +253,7 @@ function applyAccountResponse(res) {
   refreshAccountCard();
 }
 
-function showAccountDialog() {
+export function showAccountDialog() {
   const u = state.user || {};
   const dlg = openDialog('编辑管理员账号', `
     <p class="modal-sub">保存后当前浏览器会自动续签会话，其他已登录设备需要重新登录。</p>
@@ -309,7 +313,7 @@ function showAccountDialog() {
   form.querySelector('input[name=username]').focus();
 }
 
-function showPasswordDialog() {
+export function showPasswordDialog() {
   const dlg = openDialog('修改管理员密码', `
     <p class="modal-sub">密码至少 12 个字符。修改成功后其他设备上的会话立即失效，当前浏览器自动续签。</p>
     <form class="form-grid" id="passwordForm">
@@ -370,7 +374,7 @@ function showPasswordDialog() {
 
 /* ---------------- 两步验证 ---------------- */
 
-function showTOTPSetupDialog() {
+export function showTOTPSetupDialog() {
   const dlg = openDialog('启用两步验证', `
     <p class="modal-sub">使用 Google Authenticator、1Password、Microsoft Authenticator 等扫描或手动录入密钥。启用后登录需要额外输入 6 位动态码。</p>
     <form id="totpSetupForm" class="form-grid">
@@ -446,7 +450,7 @@ function showTOTPSetupDialog() {
   };
 }
 
-function showTOTPDisableDialog() {
+export function showTOTPDisableDialog() {
   const dlg = openDialog('停用两步验证', `
     <p class="modal-sub" data-s="color:var(--warn)">停用后仅凭密码即可登录，安全性会下降。请输入当前密码与动态验证码确认。</p>
     <form id="totpDisableForm" class="form-grid">
@@ -484,7 +488,7 @@ function showTOTPDisableDialog() {
   };
 }
 
-function showRawToken(token, meta) {
+export function showRawToken(token, meta) {
   const dlg = openDialog('API 令牌已创建', `
     <p class="modal-sub">明文只显示这一次，关闭后无法再次查看。请立即复制并保存到密钥管理系统。</p>
     <pre class="code" id="rawTokenText" data-s="word-break:break-all"></pre>

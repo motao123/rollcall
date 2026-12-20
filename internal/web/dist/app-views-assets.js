@@ -1,8 +1,13 @@
 /* Rollcall 管理台模块：台账与节点对比
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
-async function viewAssets() {
+
+import { $, $$, api, bytes, emptyForSearch, emptyStateHTML, esc, localDate, matchesSearch, nodeState, rate, sectionActions, state, withBusy } from './app-core.js';
+import { kpi, tbar } from './app-ui.js';
+import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
+import { editNodeById, modalConfirm, openDialog } from './app-statuspage.js';
+
+export async function viewAssets() {
   const [d, renewals] = await Promise.all([
     api('/api/assets'),
     api('/api/renewals').catch(() => []),
@@ -168,7 +173,7 @@ async function viewAssets() {
 
 /* ---------------- 节点对比 ---------------- */
 
-async function viewCompare() {
+export async function viewCompare() {
   if (state.compareGroup == null) state.compareGroup = '';
   if (state.compareFav == null) state.compareFav = false;
   const qs = new URLSearchParams();

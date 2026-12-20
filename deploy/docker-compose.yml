@@ -5,18 +5,21 @@
 #
 # 用法：
 #   export ROLLCALL_ADMIN_PASSWORD='至少12位'     # 可选；不设则随机生成并打印一次
-#   docker compose up -d --build
+#   docker compose up -d
 #   docker compose logs rollcall                  # 首次启动会打印初始密码（仅一次）
+#
+# 默认拉取官方镜像 ghcr.io/motao123/rollcall（CI 随 tag 发布，amd64/arm64/armv7）。
+# 需要本地自构建时取消下面 build 段的注释（`docker compose up -d --build`）。
 #
 # 首次登录后请立即在「设置 → 管理员账号」改名改密，并开启两步验证。
 
 services:
   rollcall:
-    build:
-      context: ..
-      args:
-        VERSION: ${ROLLCALL_VERSION:-dev}
-    image: rollcall:${ROLLCALL_VERSION:-dev}
+    image: ghcr.io/motao123/rollcall:${ROLLCALL_VERSION:-latest}
+    # build:
+    #   context: ..
+    #   args:
+    #     VERSION: ${ROLLCALL_VERSION:-dev}
     container_name: rollcall
     restart: unless-stopped
 
@@ -31,26 +34,25 @@ services:
     volumes:
       - rollcall-data:/data
 
+    # 配置全部走环境变量（镜像内已默认 ROLLCALL_ADDR=0.0.0.0:19080 / ROLLCALL_DATA=/data /
+    # ROLLCALL_ALLOW_INSECURE=1，见 Dockerfile）。完整列表见 deploy/rollcall.env.example。
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      ROLLCALL_TIMEZONE: ${TZ:-Asia/Shanghai}
       # 仅在首次启动创建账号时生效；账号已存在时被忽略。
       ROLLCALL_ADMIN_PASSWORD: ${ROLLCALL_ADMIN_PASSWORD:-}
-
-    command:
-      - -addr
-      - 0.0.0.0:19080
-      - -data
-      - /data
-      # 容器里监听 0.0.0.0 必然被视为对外暴露，明文需显式确认。
-      # 安全性建立在「端口只绑 127.0.0.1（见上）」之上，链路不出宿主。
-      - -allow-insecure
-      - -timezone
-      - ${TZ:-Asia/Shanghai}
       # ★ 反代在 Docker 网桥上（默认 172.16.0.0/12）。
       #   不配这一项会有两个后果：登录 Cookie 不带 Secure（v1.35.2 修过一次
       #   公开页的同类问题）、审计日志里记录到的来源 IP 全是网关地址。
-      - -trusted-proxies
-      - ${ROLLCALL_TRUSTED_PROXIES:-172.16.0.0/12}
+      ROLLCALL_TRUSTED_PROXIES: ${ROLLCALL_TRUSTED_PROXIES:-172.16.0.0/12}
+
+    # 安全说明：容器里监听 0.0.0.0 必然被视为对外暴露，明文需显式确认
+    # （镜像内 ROLLCALL_ALLOW_INSECURE=1）。安全性建立在「端口只绑 127.0.0.1（见上）」之上，
+    # 链路不出宿主。若把 ports 改成对公网开放，请改用 TLS：
+    #   ROLLCALL_TLS_CERT: /tls/cert.pem
+    #   ROLLCALL_TLS_KEY: /tls/key.pem
+    #   ROLLCALL_ALLOW_INSECURE: "0"
+    # 并挂载证书目录。
 
     # 不写 healthcheck：运行镜像是 distroless（无 shell / curl / wget），
     # 用 CMD 形式的二进制自检只能证明文件可执行，不代表 /readyz 通过。

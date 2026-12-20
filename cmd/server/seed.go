@@ -63,7 +63,17 @@ func seedDemo(st *store.Store) {
 		// 否则详情页会显示「Agent 未上报采集能力（v1.40.0 起支持）」，
 		// 等于把演示数据的年代感当成产品缺陷展示给首次访问者。
 		st.SetAgentVersion(id, version.Version)
-		st.SetNodeCaps(id, agentwire.CapsNone)
+		// 自建节点（n15）是演示里唯一运行 Docker 的机器：能力头报 containers，
+		// 详情页会渲染容器列表；n06 演示带名称的 hwmon 温度传感器明细（caps=temp）；
+		// 其余节点保持 none，展示"没有可选能力"的空态。
+		switch id {
+		case "n15":
+			st.SetNodeCaps(id, "containers")
+		case "n06":
+			st.SetNodeCaps(id, "temp")
+		default:
+			st.SetNodeCaps(id, agentwire.CapsNone)
+		}
 
 		cores := 2
 		if sp.baseCPU > 30 {
@@ -125,7 +135,7 @@ func seedDemo(st *store.Store) {
 				h = host
 				first = false
 			}
-			st.AddMetrics(id, h, model.Metrics{
+			met := model.Metrics{
 				TS:       t,
 				CPUPct:   round2(cpu),
 				Load1:    round2(cpu / 100 * float64(cores) * 1.6),
@@ -141,7 +151,33 @@ func seedDemo(st *store.Store) {
 				TCPConn:   int(cpu*2.1) + rnd.Intn(40),
 				Uptime:    uint64(t - bootAt),
 				Procs:     120 + rnd.Intn(60),
-			})
+			}
+			// n06 演示 hwmon 温度采集：历史曲线用 tempC（最高温），最新一帧附带
+			// 带名称的传感器明细；曲线随日间负载起伏，与 CPU/内存趋势一致。
+			if sp.id == "n06" {
+				tc := round2(48 + wave*12 + noise*0.4)
+				met.TempC = tc
+				if t == now {
+					met.Temps = []model.TempInfo{
+						{Name: "coretemp Package id 0", C: tc},
+						{Name: "coretemp Core 0", C: round2(tc - 3.2)},
+						{Name: "nvme Composite", C: round2(tc - 9.5)},
+					}
+				}
+			}
+			// 只把容器摘要挂在最新一帧：历史点不需要（也不该）重复携带容器列表，
+			// 否则每个节点几千个历史点各带一份容器数组，白占快照体积。
+			if t == now && sp.id == "n15" {
+				met.Containers = []model.ContainerInfo{
+					{ID: "3f9a1c2b7d4e", Name: "nginx", Image: "nginx:1.27-alpine", CPUPct: 3.2,
+						MemUsed: 42 * 1024 * 1024, MemLimit: 256 * 1024 * 1024, Pids: 9},
+					{ID: "8b2e5f7a9c10", Name: "mysql", Image: "mysql:8.4", CPUPct: 12.6,
+						MemUsed: 612 * 1024 * 1024, MemLimit: 1024 * 1024 * 1024, Pids: 38, OOMKills: 2},
+					{ID: "c41d9e8f0a2b", Name: "rollcall-agent", Image: "rollcall-agent:latest", CPUPct: 0.4,
+						MemUsed: 18 * 1024 * 1024, Pids: 6},
+				}
+			}
+			st.AddMetrics(id, h, met)
 		}
 		offline := id == offlineNode
 		for _, seg := range segments {

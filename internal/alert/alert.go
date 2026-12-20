@@ -30,7 +30,7 @@ const (
 const _ = uint64(flapWindow - flapGrace - 1)
 
 type Engine struct {
-	st     *store.Store
+	st     storeAPI
 	evalMu sync.Mutex // 保证 Evaluate 单飞
 	mu     sync.Mutex
 	since  map[string]int64        // ruleID|nodeID -> 首次越界时间
@@ -93,7 +93,7 @@ func (e *Engine) now() int64 {
 }
 
 // New 初始化引擎，并从持久化的未恢复告警恢复状态。
-func New(st *store.Store) *Engine {
+func New(st storeAPI) *Engine {
 	e := &Engine{
 		st:     st,
 		since:  map[string]int64{},

@@ -113,6 +113,11 @@ type Metrics struct {
 	// TempC 是 hwmon 传感器的最高温度（℃）。0/缺席表示无数据：
 	// 多数 VPS 没有温度传感器，字段整个不出现，不参与聚合与告警。
 	TempC float64 `json:"tempC,omitempty"`
+	// Temps 是带名称的温度传感器明细（按温度降序，最多 12 个）。
+	// TempC 仍然等于其中最高温，告警与历史聚合口径不变；
+	// 旧 Agent 不上报该字段，面板可据此区分「只上报最高温」与「无传感器」。
+	// ★ 与 containers 一样走 DisallowUnknownFields 的上报体：先升服务端再升 Agent。
+	Temps []TempInfo `json:"temps,omitempty"`
 	// DiskReadBytes / DiskWriteBytes 是累计磁盘 I/O 字节数。
 	DiskReadBytes  uint64 `json:"diskReadBytes,omitempty"`
 	DiskWriteBytes uint64 `json:"diskWriteBytes,omitempty"`
@@ -122,6 +127,24 @@ type Metrics struct {
 	IowaitPct float64     `json:"iowaitPct,omitempty"`
 	Mounts    []MountInfo `json:"mounts,omitempty"`
 	NICs      []NICInfo   `json:"nics,omitempty"`
+	// Containers 是运行中的 Docker 容器摘要（按内存倒序，最多 12 个）。
+	// 仅 Linux cgroup v2 节点上报；其余平台或旧 Agent 缺席。
+	// ★ 上报 JSON 走 DisallowUnknownFields：加字段要求**先升服务端、再升 Agent**。
+	Containers []ContainerInfo `json:"containers,omitempty"`
+}
+
+// ContainerInfo 是节点上一个 Docker 容器的资源快照。
+// 由 Agent 只读解析 cgroup v2 伪文件与 Docker 元数据得到（不调用 docker 命令）；
+// 字段刻意保持紧凑——它随每次上报进入 Metrics，也随原始点进入历史分片。
+type ContainerInfo struct {
+	ID       string  `json:"id"`                 // 容器 ID 前 12 位
+	Name     string  `json:"name"`               // 容器名；读不到 Docker 元数据时等于短 ID
+	Image    string  `json:"image,omitempty"`    // 镜像名（config.v2.json 的 Config.Image）
+	CPUPct   float64 `json:"cpuPct"`             // 100 = 占满 1 核（与 docker stats 同口径，可超过 100）
+	MemUsed  uint64  `json:"memUsed"`            // 工作集字节数：memory.current − inactive_file
+	MemLimit uint64  `json:"memLimit,omitempty"` // 内存上限字节数；0 = 未限制
+	Pids     int     `json:"pids,omitempty"`
+	OOMKills uint64  `json:"oomKills,omitempty"` // 累计 OOM kill 次数（memory.events 的 oom_kill）
 }
 
 // NICInfo 是单块网卡的累计流量。
@@ -129,6 +152,12 @@ type NICInfo struct {
 	Name string `json:"name"`
 	Rx   uint64 `json:"rx"`
 	Tx   uint64 `json:"tx"`
+}
+
+// TempInfo 是一个 hwmon 温度传感器的读数。
+type TempInfo struct {
+	Name string  `json:"name"` // 传感器名：chip + label（如 coretemp Package id 0）
+	C    float64 `json:"c"`    // 摄氏度
 }
 
 // TrafficCycle 是一个流量周期的累计用量。
@@ -246,17 +275,28 @@ type Service struct {
 	Target   string `json:"target"`
 	Interval int    `json:"interval"` // 秒
 	Enabled  bool   `json:"enabled"`
+
+	// 以下仅 HTTP/HTTPS 探测使用（其余类型由 normalizeService 清空，
+	// ValidateHTTPOptions 在入库与运行期都会复核）：
+	Method           string            `json:"method,omitempty"`           // GET（默认）/ HEAD / POST
+	Headers          map[string]string `json:"headers,omitempty"`          // 自定义请求头（≤20 个、总长 ≤8KB）
+	Body             string            `json:"body,omitempty"`             // 请求体（仅 POST，≤4KB）
+	AssertKeyword    string            `json:"assertKeyword,omitempty"`    // 响应体前 64KB 必须包含该文本
+	AssertJSONPath   string            `json:"assertJsonPath,omitempty"`   // 响应 JSON 点路径（如 data.ok / items.0.status），必须存在
+	AssertJSONEquals string            `json:"assertJsonEquals,omitempty"` // 路径值必须等于该文本（留空只判断存在）
 }
 
 // ServiceResult 是一次探测结果。
 type ServiceResult struct {
-	ServiceID string `json:"serviceId"`
-	TS        int64  `json:"ts"`
-	OK        bool   `json:"ok"`
-	LatencyMs int    `json:"latencyMs"`
-	CertDays  int    `json:"certDays"` // TLS 证书剩余天数：-1=非 TLS，0=已过期，>0=剩余天数（不足一天按 1 计）
-	Status    int    `json:"status"`   // HTTP 状态码，TCP 为 0
-	Detail    string `json:"detail"`
+	ServiceID     string `json:"serviceId"`
+	TS            int64  `json:"ts"`
+	OK            bool   `json:"ok"`
+	LatencyMs     int    `json:"latencyMs"`
+	CertDays      int    `json:"certDays"`                // TLS 证书剩余天数：-1=非 TLS，0=已过期，>0=剩余天数（不足一天按 1 计）
+	CertIssuer    string `json:"certIssuer,omitempty"`    // TLS 叶证书颁发者（CN，回退 Organization；非 TLS 为空）
+	CertExpiresAt int64  `json:"certExpiresAt,omitempty"` // TLS 叶证书 NotAfter（Unix 秒；非 TLS 为 0）
+	Status        int    `json:"status"`                  // HTTP 状态码，TCP 为 0
+	Detail        string `json:"detail"`
 }
 
 // ServiceSample 是探测历史的存储形态。

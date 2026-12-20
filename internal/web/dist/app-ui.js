@@ -1,8 +1,10 @@
-/* Rollcall 管理台模块（按原 app.js 分区行号切分，浏览器按加载顺序执行）
+/* Rollcall 管理台模块（按原 app.js 分区行号切分；原生 ES 模块，依赖见文件头 import）
  * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
- * 加载顺序见 index.html：app-core → app-tables → app-ui → app-views → app-settings → app.js
+ * 原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
+
+import { $, bytes, dur, esc, flagEmoji, hasNodeData, nodeState, osBadge, pct, sparkline, tone } from './app-core.js';
+
 /* ---------------- 组件 ---------------- */
 
 function barRow(label, pctVal, warnAt = 75, critAt = 90) {
@@ -22,7 +24,7 @@ function barRow(label, pctVal, warnAt = 75, critAt = 90) {
   </div>`;
 }
 
-function kpi(label, value, unit, foot) {
+export function kpi(label, value, unit, foot) {
   return `<div class="kpi">
     <div class="kpi-label">${label}</div>
     <div class="kpi-value"><span class="mono">${value}</span>${unit ? `<span class="kpi-unit">${unit}</span>` : ''}</div>
@@ -31,14 +33,14 @@ function kpi(label, value, unit, foot) {
 }
 
 // tbar 表格单元格里的迷你用量条：数值 + 底部细条，一眼可比。
-function tbar(v, warnAt = 75, critAt = 90) {
+export function tbar(v, warnAt = 75, critAt = 90) {
   if (v == null) return '<span class="mono" data-s="color:var(--fg-3)">—</span>';
   const tone = v >= critAt ? 'crit' : v >= warnAt ? 'warn' : 'ok';
   const color = tone === 'crit' ? 'var(--crit)' : tone === 'warn' ? 'var(--warn)' : 'var(--accent)';
   return `<span class="tbar"><span class="tbar-fill ${tone}" data-s="width:${Math.min(100, v).toFixed(1)}%;background:${color}"></span></span><span class="mono tbar-val">${v.toFixed(0)}%</span>`;
 }
 
-function nodeCard(n) {
+export function nodeCard(n) {
   const hasData = hasNodeData(n);
   const cpu = hasData ? n.latest.cpuPct || 0 : null;
   const mem = hasData ? pct(n.latest.memUsed, n.latest.memTotal) : null;

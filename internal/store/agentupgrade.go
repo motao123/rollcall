@@ -29,7 +29,7 @@ func (s *Store) agentUpgradesLocked() ([]*model.AgentUpgradeBatch, error) {
 		return out, nil
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, fmt.Errorf("Agent 升级批次配置损坏: %w", err)
+		return nil, fmt.Errorf("agent 升级批次配置损坏: %w", err)
 	}
 	kept := out[:0]
 	for _, b := range out {

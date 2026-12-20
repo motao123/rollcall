@@ -20,7 +20,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/motao123/rollcall/internal/auth"
@@ -41,11 +40,6 @@ type passkeyChallenge struct {
 	// begin（回环 http）与 finish（域名 https）跨来源混用。
 	rp      webauthn.RelyingParty
 	purpose string // "register" | "login"
-}
-
-type passkeyChallengeStore struct {
-	mu         sync.Mutex
-	challenges map[string]passkeyChallenge
 }
 
 func (s *Server) newPasskeyChallenge(purpose string, rp webauthn.RelyingParty) (string, []byte, error) {

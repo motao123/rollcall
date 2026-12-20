@@ -44,50 +44,10 @@ func itoa(v int64) string {
 	return string(b[i:])
 }
 
-// TestReadTempCFrom 覆盖 hwmon 读取的三类现实情况：
-// 正常多传感器取最高、恒为 0 的伪传感器被忽略、坏读数被跳过。
-// （本机群实测：13 台 VPS 全部没有温度传感器 —— 空目录/不存在返回 0
-// 必须与"有数据"严格区分，否则 UI 会出现一根贴地的假温度线。）
-func TestReadTempCFrom(t *testing.T) {
-	// 正常：coretemp 85℃ 是最热的
-	root := mkFakeHwmon(t, map[string]int64{
-		"hwmon0/temp1_input": 45000,
-		"hwmon1/temp1_input": 85000,
-		"hwmon1/temp2_input": 78000,
-	})
-	if got := readTempCFrom(root); got != 85 {
-		t.Fatalf("多传感器应取最高温 85，实际 %.1f", got)
-	}
-
-	// 恒为 0 的伪传感器 + 一个真实读数：0 不参与
-	root2 := mkFakeHwmon(t, map[string]int64{
-		"hwmon0/temp1_input": 0,
-		"hwmon1/temp1_input": 62000,
-	})
-	if got := readTempCFrom(root2); got != 62 {
-		t.Fatalf("0℃ 伪传感器应被忽略，实际 %.1f", got)
-	}
-
-	// 全是 0 / 坏读数 / 目录不存在：一律 0（= 无数据）
-	root3 := mkFakeHwmon(t, map[string]int64{"hwmon0/temp1_input": 0})
-	if got := readTempCFrom(root3); got != 0 {
-		t.Fatalf("全 0 应返回 0，实际 %.1f", got)
-	}
-	if got := readTempCFrom(filepath.Join(root, "nonexistent")); got != 0 {
-		t.Fatalf("不存在的目录应返回 0，实际 %.1f", got)
-	}
-
-	// 负读数（少数传感器会报负值）：不参与最高温
-	root4 := mkFakeHwmon(t, map[string]int64{"hwmon0/temp1_input": -3000})
-	if got := readTempCFrom(root4); got != 0 {
-		t.Fatalf("负读数不应成为最高温，实际 %.1f", got)
-	}
-}
-
 // TestHasHwmonTempIn 覆盖能力探测：有 temp*_input 即认为本机具备温度采集条件。
 //
 // 判据刻意不用"这次读数是否 >0"：虚拟化环境里的传感器可能恒返回 0
-// （readTempCFrom 会把它当无效值丢弃），但文件存在说明机器确实有传感器，
+// （readTempsFrom 会把它当无效值丢弃），但文件存在说明机器确实有传感器，
 // 不该被上报成"没有传感器"——那会让面板给出错误结论。
 func TestHasHwmonTempIn(t *testing.T) {
 	// 有传感器（读数恒 0 也算有）
@@ -118,10 +78,15 @@ func TestHasHwmonTempIn(t *testing.T) {
 // 断言具体内容会让测试在开发机（通常有传感器）与 VPS（通常没有）上结果不同。
 func TestDetectCapsShape(t *testing.T) {
 	caps := DetectCaps()
-	if len(caps) > 1 {
-		t.Fatalf("当前只定义了一种可选能力，实际返回 %v", caps)
-	}
-	if len(caps) == 1 && caps[0] != "temp" {
-		t.Fatalf("未知能力项: %v", caps)
+	allowed := map[string]bool{"temp": true, "containers": true}
+	seen := map[string]bool{}
+	for _, c := range caps {
+		if !allowed[c] {
+			t.Fatalf("未知能力项 %q（caps=%v）", c, caps)
+		}
+		if seen[c] {
+			t.Fatalf("能力项重复 %q（caps=%v）", c, caps)
+		}
+		seen[c] = true
 	}
 }

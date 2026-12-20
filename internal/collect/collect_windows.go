@@ -45,7 +45,6 @@ var (
 	procGlobalMemoryStatus = modKernel32.NewProc("GlobalMemoryStatusEx")
 	procGetDiskFreeSpaceEx = modKernel32.NewProc("GetDiskFreeSpaceExW")
 	procGetTickCount64     = modKernel32.NewProc("GetTickCount64")
-	procGetLogicalDriveStr = modKernel32.NewProc("GetLogicalDriveStringsW")
 	procGetPerformanceInfo = modPsapi.NewProc("GetPerformanceInfo")
 	procGetTcpTable        = modIphlpapi.NewProc("GetTcpTable")
 	procGetIfTable         = modIphlpapi.NewProc("GetIfTable")

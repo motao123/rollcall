@@ -32,9 +32,6 @@ const (
 	// ICMPv6（RFC 4443）echo request/reply 类型号
 	icmpv6EchoRequest = 128
 	icmpv6EchoReply   = 129
-	// icmpPayload 是echo 载荷长度。只用来自证"这个回复是我发的"，
-	// 16 字节足够且不会让包超过常见 MTU。
-	icmpPayload = 16
 	// icmpTimeout 是单次等待回包的上限。选 2 秒：跨洲 RTT 通常 < 400ms，
 	// 2 秒既能容忍一次重传，又不会让一轮探测长时间挂住。
 	icmpTimeout = 2 * time.Second

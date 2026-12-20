@@ -1,9 +1,6 @@
 package alert
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/motao123/rollcall/internal/model"
 )
 
@@ -148,18 +145,5 @@ func (e *Engine) trendValue(metric, nodeID string, now int64) (float64, bool) {
 	return 0, false
 }
 
-// describeTrend 生成趋势预测告警文案（"预计 N 天后…"）。
-func describeTrend(rule *model.AlertRule, node string, v float64) string {
-	if strings.HasPrefix(rule.Metric, "pred_") {
-		name := "磁盘写满"
-		if rule.Metric == "pred_traffic_days" {
-			name = "流量配额耗尽"
-		}
-		days := v
-		if days < 1 {
-			return fmt.Sprintf("%s 按当前趋势预计 %s不足 1 天（%s）", node, name, fmt.Sprintf("%.1f%%/天", 0.0))
-		}
-		return fmt.Sprintf("%s 按当前趋势预计 %.1f 天后%s，低于阈值 %.0f 天", node, days, name, rule.Threshold)
-	}
-	return fmt.Sprintf("%s %s = %.2f", node, rule.Metric, v)
-}
+// 趋势预测告警文案由 alert 引擎按规则另行拼接（见 engine 中 pred_* 分支），
+// 此处不再保留未使用的早期草稿函数 describeTrend。

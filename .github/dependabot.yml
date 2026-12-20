@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Go 模块为零依赖，无需 Dependabot；这里只跟踪 CI 中使用的 GitHub Actions，
+  # 避免 setup-go / build-push-action 等长期停留在旧大版本。
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    labels:
+      - "dependencies"

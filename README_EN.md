@@ -1,0 +1,195 @@
+# Rollcall — Lightweight Fleet Monitoring
+
+[![Release](https://img.shields.io/github/v/release/motao123/rollcall?color=2f5d8a)](https://github.com/motao123/rollcall/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/motao123/rollcall)](LICENSE)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/motao123/rollcall)](go.mod)
+[![GHCR](https://img.shields.io/badge/ghcr.io-motao123%2Frollcall-2f5d8a?logo=docker&logoColor=white)](https://github.com/motao123/rollcall/pkgs/container/rollcall)
+
+**English** | [简体中文](README.md) · [Docs site](https://motao123.github.io/rollcall/en/) · [API Reference](https://motao123.github.io/rollcall/api.html)
+
+> A zero-dependency, self-hosted server monitoring platform with a **read-only agent**: host metrics, service probes, alerts, an asset ledger and public status pages — shipped as a single binary.
+
+![Rollcall admin overview](docs/screenshots/overview.png)
+
+| Dark theme | Node detail | Console monitor |
+|---|---|---|
+| ![Dark theme](docs/screenshots/dark.png) | ![Node detail](docs/screenshots/detail.png) | ![Console monitor](docs/screenshots/monitor.png) |
+
+## Why Rollcall
+
+Rollcall combines the **service probing and alerting** of Nezha with the **single-binary simplicity** of Komari, then removes the largest attack surface: the agent can only report.
+
+- **The agent cannot execute anything.** `cmd/agent` does not import `os/exec`, never calls `net.Listen`, and the server never pushes commands to nodes. A compromised panel can at most forge metrics — it cannot run code on your fleet. The only code-replacement path is an optional, locally configured, Ed25519-signed self-update that the panel cannot trigger.
+- **Zero third-party dependencies.** Built purely on the Go standard library, with the frontend embedded via `go:embed`. `go build` works offline; the whole UI is audited by hand-written tests and CI gates.
+- **Batteries included for a small fleet.** Alert de-duplication (silences, digests, escalation, ACKs), renewal calendar and asset ledger, encrypted local + offsite (WebDAV/S3) backups, encrypted admin backup, Prometheus `/metrics`, a public status page, a REST API with OpenAPI, and a read-only MCP server.
+
+| | Rollcall | Nezha | Komari | Beszel | Uptime Kuma |
+|---|---|---|---|---|---|
+| Host metrics | ✅ | ✅ | ✅ | ✅ | ✗ |
+| Service probes (HTTP/TCP/DNS/ICMP) | ✅ | ✅ | ◐ | ◐ | ✅ (many types) |
+| Web terminal / remote commands | — (by design) | ✅ | ✅ | ✗ | ✗ |
+| Asset ledger, renewals, cost, traffic quota | ✅ | ✗ | ✗ | ✗ | ✗ |
+| Public status page + themes | ✅ | ◐ | ◐ | ✗ | ✅ |
+| Multi-user / OAuth | ✗ (single admin + scoped tokens) | ✅ | ✅ | ✅ | ✅ |
+| Third-party runtime dependencies | **none** | many | several | several | many |
+
+## Features
+
+- **Host monitoring** — CPU, memory, swap, load, disk (every mount point), network (every NIC, plus cumulative disk I/O), TCP connections, process count, uptime, and temperature sensors where available (each hwmon sensor is reported by name — chip plus label, up to 12, hottest kept as the alerting `tempC`). On Linux cgroup v2 hosts the agent also reports a Docker container summary (name, image, CPU % on the `docker stats` scale, working-set memory vs limit, PIDs, cumulative OOM kills; up to 12 containers, read-only from cgroup files with no `docker` commands). Linux agents collect the full set; Windows agents collect the core set. Historical data is tiered (1m / 5m / 1h) with 1h–365d ranges.
+- **Service probes from the server** — HTTP(S), TCP, DNS, ICMP (IPv4 and IPv6). Tracks availability, latency, jitter, packet loss, HTTP status and TLS certificate days remaining (on-demand test results also include the leaf certificate issuer and expiry timestamp). HTTP probes support a custom method (`GET` / `HEAD` / `POST`), custom headers, a POST body up to 4 KB, and response assertions: substring match, or JSON dot-path existence/equality such as `data.ok == "true"` or `items.0.status` existing (first 64 KB of the response). A healthy status code with a failing assertion marks the probe as failed with a specific reason in `detail`. Targets are checked against an SSRF guard (loopback / RFC1918 / link-local / metadata denied by default, redirects re-validated per hop).
+- **Alerts and notifications** — threshold rules with sustained-duration suppression, per-service targeting, traffic quotas, certificate expiry, trend predictions (`pred_disk_days`, `pred_traffic_days`), and control-plane self-checks. 18 built-in channels (Telegram, Slack, Discord, Microsoft Teams, Matrix, PagerDuty, Email, Gotify, ntfy, Pushover, WeCom, webhook, …), plus local plugins. A persistent outbox retries with backoff; global/rule silences, quiet hours, digests and escalation are built in.
+- **Public status pages** — `/status` and `/monitor` with a self-hosted lightweight runtime, dark/light themes, theme packs, drag-and-drop layout, manual incidents and maintenance, all served with a strict CSP. A shields-style SVG badge is available at `/badge.svg` (`?metric=status|uptime`, `?label=`), behind the same public gate and exposing only aggregate status.
+- **Passive heartbeat monitoring** — a push URL per heartbeat item (`GET/POST /api/ping/<token>`), alerting when reports go missing.
+- **Multi-vantage probes** — a separate `rollcall-vantage` worker pulls probe targets with its own token and reports results from another network, so you can distinguish "the target is down" from "the control plane's network is down".
+- **Asset ledger** — provider, region, price, renewal date, traffic quota and billing cycle for each node, with rollups across the fleet.
+- **Backups** — optional encrypted automatic backups, offsite sync to WebDAV or S3-compatible storage (SigV4 implemented with the standard library), and one-click download/restore from the panel.
+- **Automation** — scoped API tokens (read-only / admin, path prefixes, expiry), a versioned `/api/v1` with server-side pagination, a public OpenAPI 3.0.3 document (`/api/v1/openapi.json`), Prometheus `/metrics`, CSV exports, and a read-only MCP stdio server for AI tooling.
+
+## Architecture
+
+```
+┌────────────────┐                          ┌──────────────────────────────┐
+│ rollcall-agent │  ── one-way POST ─────▶  │  rollcall-server             │
+│ read-only      │     (node token +        │  store · alerts · notify     │
+│ no os/exec     │      HMAC signature)     │  probe · status page · API   │
+└────────────────┘                          └──────────────┬───────────────┘
+                                                           │ embedded UI (go:embed)
+                                     ┌─────────────────────┴───────────────────┐
+                                     │ Web UI · /status · /monitor · /metrics  │
+                                     └─────────────────────────────────────────┘
+```
+
+| Binary | Role |
+|---|---|
+| `rollcall-server` | Receives reports, stores history, evaluates alerts, runs probes, serves the UI/API and status pages, handles backups. The only process that listens on a port or persists data. |
+| `rollcall-agent` | Read-only metric collection and one-way POST reporting. |
+| `rollcall-vantage` | Optional multi-vantage probe worker with its own token. |
+| `rollcall-mcp` | Read-only MCP stdio client for querying the API. |
+| `rollsign` | Release/update manifest signing tool (private key stays on the signing machine). |
+
+Storage is a memory ring buffer plus JSON snapshots (`state.json`, `history.json`, per-node `series/<id>.json.gz`), written atomically and guarded by a single-instance lock.
+
+## Quick start
+
+### Docker (recommended)
+
+Published images are built by CI on every tag to `ghcr.io/motao123/rollcall` for `linux/amd64`, `linux/arm64` and `linux/arm/v7`:
+
+```bash
+docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
+  -e ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars' \
+  ghcr.io/motao123/rollcall:latest
+```
+
+1. Open <http://127.0.0.1:19080> and sign in as `admin` with the password you passed above (omit it to have a random password printed once in the container logs).
+2. In the panel, open **Overview → ＋ Add node** and copy the one-line install command to a Linux node.
+3. Wait a few seconds — the node comes online and metrics start moving.
+
+The image sets `ROLLCALL_ADDR=0.0.0.0:19080`, `ROLLCALL_DATA=/data` and `ROLLCALL_ALLOW_INSECURE=1` so that the container can bind and store data; the port is bound to host loopback only. For public exposure, terminate TLS in a reverse proxy (see `deploy/docker-compose.yml` and `deploy/nginx.conf`) or pass `ROLLCALL_TLS_CERT` / `ROLLCALL_TLS_KEY` and set `ROLLCALL_ALLOW_INSECURE=0`.
+
+A Compose sample with volume, timezone and trusted-proxy presets lives in [`deploy/docker-compose.yml`](deploy/docker-compose.yml):
+
+```bash
+export ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars'
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+### Binary install
+
+Prebuilt binaries for amd64 / arm64 / arm / 386 (server, agent, mcp, vantage, rollsign) are attached to every GitHub release together with `SHA256SUMS`; server releases are also signed with Ed25519 (`.sig`). See the [Chinese README](README.md#五快速开始) for the 5-step binary walkthrough and the hardened systemd unit in `deploy/rollcall-server.service`.
+
+### Local demo
+
+```bash
+ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
+  ./rollcall-server -addr 127.0.0.1:9188 -demo
+```
+
+`-demo` uses a temporary data directory with seeded sample data and removes it on exit.
+
+## Configuration
+
+High-value server flags can be supplied as `ROLLCALL_*` environment variables. For long-lived settings you can also use a TOML-subset config file via `-config <path>` (or `ROLLCALL_CONFIG`). Template with comments: [`deploy/rollcall.env.example`](deploy/rollcall.env.example) and [`deploy/rollcall.toml.example`](deploy/rollcall.toml.example).
+
+**Precedence:** explicit CLI flag > `ROLLCALL_*` environment variable > config file > built-in default. The config file accepts only flat `key = value` lines (double-quoted strings with `\\ \" \n \t \r` escapes, single-quoted literal strings, `true`/`false`, integers/decimals, `#` comments); `[section]` headers, arrays and inline tables are rejected, as are the one-shot switches `-config`, `-demo`, `-version` and `-reset-admin-password`.
+
+```toml
+# /etc/rollcall/rollcall.toml (chmod 0600)
+addr = "127.0.0.1:19080"
+data = "/opt/rollcall/data"
+timezone = "Asia/Shanghai"
+trusted-proxies = "127.0.0.1/32"
+backup-dir = "/opt/rollcall/backups"
+backup-interval = "24h"
+backup-keep = 14
+cny-rate = 7.2
+```
+
+| Environment variable | Flag | Default | Notes |
+|---|---|---|---|
+| `ROLLCALL_ADDR` | `-addr` | `127.0.0.1:19080` | Listen address; non-loopback requires TLS or explicit `ROLLCALL_ALLOW_INSECURE=1` |
+| `ROLLCALL_DATA` | `-data` | `./data` | Data directory |
+| `ROLLCALL_TIMEZONE` | `-timezone` | system `TZ` | IANA name, e.g. `Asia/Shanghai` |
+| `ROLLCALL_PANEL_LINK` | `-panel-link` | — | Public base URL used in alert links and install commands |
+| `ROLLCALL_TRUSTED_PROXIES` | `-trusted-proxies` | loopback only | Comma-separated CIDRs of reverse proxies (required for correct `Secure` cookies and client IPs) |
+| `ROLLCALL_TLS_CERT` / `ROLLCALL_TLS_KEY` | `-tls-cert` / `-tls-key` | — | Enable built-in HTTPS when both are set |
+| `ROLLCALL_ALLOW_INSECURE` | `-allow-insecure` | `false` | Allow plaintext HTTP on non-loopback addresses |
+| `ROLLCALL_ALLOW_PRIVATE_PROBES` | `-allow-private-probes` | `false` | Permit probing private targets |
+| `ROLLCALL_ALLOW_PRIVATE_NOTIFY` | `-allow-private-notify` | `false` | Permit notifications to private targets |
+| `ROLLCALL_ALLOW_PRIVATE_OFFSITE` | `-allow-private-offsite` | `false` | Permit offsite backups to private targets |
+| `ROLLCALL_INSECURE_PROBE_TLS` | `-insecure-probe-tls` | `false` | Skip certificate verification for probes |
+| `ROLLCALL_BACKUP_DIR` | `-backup-dir` | `<data>/backups` | Automatic encrypted backup directory |
+| `ROLLCALL_BACKUP_INTERVAL` | `-backup-interval` | `24h` | Backup interval (`1m`–`30d`) |
+| `ROLLCALL_BACKUP_KEEP` | `-backup-keep` | `14` | Backups to retain (`1`–`365`) |
+| `ROLLCALL_AGENT_DIR` | `-agent-dir` | — | Directory with agent binaries for the one-line install command |
+| `ROLLCALL_UPDATE_CHECK` | `-update-check` | `false` | Show an in-panel notice when a newer release exists (no auto-upgrade, no outbound call unless enabled) |
+| `ROLLCALL_ADMIN_USER` / `ROLLCALL_ADMIN_EMAIL` / `ROLLCALL_ADMIN_PASSWORD` | `-admin-user` etc. | `admin` / — / random | Admin account creation or reset only |
+| `ROLLCALL_BACKUP_PASSWORD` | — | — | Passphrase for automatic encrypted backups |
+
+Run `rollcall-server -h` for the full flag list (flags such as `-save-interval`, `-probe-interval`, `-cny-rate` and `-admin-token` are flag-only).
+
+## Adding a node
+
+The panel's **Add node** flow generates a one-line install command. If you prefer scripting:
+
+```bash
+# On the server: create a node (returns id + token)
+TOKEN=$(cat /opt/rollcall/data/admin.token)
+curl -s -X POST http://127.0.0.1:19080/api/admin/nodes \
+  -H "X-Admin-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"edge-01","provider":"Hetzner","region":"Falkenstein","group":"prod"}'
+```
+
+Install the agent on the node with the generated command, then verify the node shows up as online. Host metrics need no extra privileges: the Linux agent reads `/proc` and `/sys` only.
+
+## Operations, security and limits
+
+- **Upgrades** — server upgrades use the release binaries with the one-click `deploy/rollcall-server-upgrade.sh` (SHA-256 check, health probe, automatic rollback, optional Ed25519 release signature verification); the agent supports signed self-update with rollback on Linux. See [`docs/operations.md`](docs/operations.md) (Chinese).
+- **Security** — see [`SECURITY.md`](SECURITY.md) for the vulnerability reporting process and design boundaries. Highlights: strict CSP without `unsafe-inline`, HttpOnly + SameSite=Strict sessions with TOTP and Passkey (WebAuthn ES256 implemented with the standard library), scoped API tokens, SSRF guards for probes/notifications/offsite, signed updates.
+- **Known limitations**
+  - Single admin account (plus two API-token scopes); no multi-user roles or OAuth yet.
+  - Single process, single instance, JSON snapshot storage; tested capacity is up to ~40 nodes on 1 vCPU / 1.5–2 GB RAM, ~100 nodes around 1.25 GB RSS.
+  - No web terminal, remote command execution, scheduled tasks or remote-triggered upgrades — these are excluded by design.
+  - The embedded UI is currently Simplified Chinese only; English UI/API localization is in progress.
+  - Container metrics cover Docker on Linux cgroup v2 only (systemd or cgroupfs driver; no Podman / containerd / Kubernetes), are kept on the latest snapshot only (no per-container history), and require upgrading the server before agents.
+
+## Documentation
+
+Detailed documentation is currently written in Chinese:
+
+| Document | Contents |
+|---|---|
+| [`README.md`](README.md) | Complete guide: features, data collection, UI design, installation, API, capacity baseline |
+| [`docs/architecture.md`](docs/architecture.md) | Process boundaries, data flow, storage layout, route auth levels, embedded frontend, test matrix |
+| [`docs/operations.md`](docs/operations.md) | Deployment layout, upgrades and rollback, backup/restore, tokens and accounts |
+| [`docs/release-checklist.md`](docs/release-checklist.md) | Release definition of done |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-release change log with root-cause notes |
+| [`docs/comparison-2026-12-20.md`](docs/comparison-2026-12-20.md) | Comparison against Nezha / Komari / Beszel / Uptime Kuma and roadmap |
+
+## Contributing
+
+Contributions are welcome — bug reports, documentation, translations and code. Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) first. For security issues, do not open a public issue; use the process in [`SECURITY.md`](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

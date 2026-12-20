@@ -14,7 +14,7 @@ import (
 )
 
 // ErrPasskeyNotFound 表示凭据 ID 不存在于账号上。
-var ErrPasskeyNotFound = errors.New("Passkey 凭据不存在")
+var ErrPasskeyNotFound = errors.New("passkey 凭据不存在")
 
 // AddPasskey 注册一把新凭据。ID 重复视为同一把（重放注册响应），直接拒绝。
 func AddPasskey(path string, current *User, cred PasskeyCredential) (*User, error) {

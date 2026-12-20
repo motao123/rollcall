@@ -182,6 +182,3 @@ func (s *Server) publicTokenOK(w http.ResponseWriter, r *http.Request, want stri
 	}
 	return false
 }
-
-// statusGateEnabled 供测试与内部调用判断公开页是否开放。
-func (s *Server) statusGateEnabled() bool { return s.st.StatusPage().IsEnabled() }

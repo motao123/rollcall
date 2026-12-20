@@ -1,7 +1,12 @@
 /* Rollcall 管理台模块：审计日志视图
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
+
+import { $, $$, api, bytes, clock, emptyForSearch, emptyStateHTML, esc, sectionActions, state } from './app-core.js';
+import { kpi } from './app-ui.js';
+import { adminApi, field } from './app-admin.js';
+import { showLoginGate } from './app.js';
+
 /* ---------------- 审计日志 ---------------- */
 
 const AUDIT_ACTIONS = [
@@ -35,7 +40,7 @@ const AUDIT_ACTIONS = [
   ['notify.test', '测试通知'],
 ];
 
-async function viewAudit() {
+export async function viewAudit() {
   if (!state.authenticated) {
     state.authRequired = true;
     showLoginGate();

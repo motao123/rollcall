@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>API 参考 — Rollcall</title>
+<meta name="description" content="Rollcall v1 API 参考：由运行时 OpenAPI 3.0.3 描述渲染的分页接口文档与数据模型。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5d8a'/><path d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html" aria-label="Rollcall 首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15l4-6 3.5 4.5L14 9l7 8"/></svg>
+      </span>
+      Rollcall
+    </a>
+    <nav class="topnav" aria-label="主导航">
+      <a href="index.html">概览</a>
+      <a href="index.html#features">功能</a>
+      <a href="index.html#quickstart">快速开始</a>
+      <a href="index.html#docs">文档</a>
+      <a href="api.html" aria-current="page">API 参考</a>
+      <a href="en/index.html">English</a>
+      <a class="nav-cta" href="https://github.com/motao123/rollcall">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="docs-shell">
+
+  <nav class="side-nav" id="apiNav" aria-label="API 导航">
+    <p class="side-title">API 参考</p>
+    <ul>
+      <li><a href="#overview" class="active">概览与鉴权</a></li>
+    </ul>
+    <p class="side-title">接口</p>
+    <ul id="apiEndpoints">
+      <li><a href="#loading">加载中…</a></li>
+    </ul>
+    <p class="side-title">文档</p>
+    <ul>
+      <li><a href="index.html">返回文档首页</a></li>
+      <li><a href="en/index.html">English overview</a></li>
+    </ul>
+  </nav>
+
+  <main class="content">
+    <h1>API 参考</h1>
+    <p class="lead">以下内容由 Rollcall 运行时的 <code>/api/v1/openapi.json</code> 在构建文档站时固化生成，与代码中的路由表保持一致。</p>
+
+    <div id="apiStatus" class="api-loading" role="status">正在加载 OpenAPI 描述…</div>
+
+    <noscript>
+      <div class="callout">需要启用 JavaScript 才能渲染接口列表。也可以直接访问运行中实例的 <code>/api/v1/openapi.json</code> 获取原始描述。</div>
+    </noscript>
+
+    <section id="overview" class="anchor-target" aria-labelledby="overviewTitle">
+      <div id="apiOverview"></div>
+    </section>
+
+    <section id="operations" aria-labelledby="operationsTitle">
+      <div id="apiOperations"></div>
+    </section>
+
+    <section id="schemas" aria-labelledby="schemasTitle">
+      <div id="apiSchemas"></div>
+    </section>
+  </main>
+
+</div>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span>Rollcall · MIT License</span>
+    <nav aria-label="页脚链接">
+      <a href="index.html">文档首页</a>
+      <a href="https://github.com/motao123/rollcall/blob/main/README.md">完整指南</a>
+      <a href="https://github.com/motao123/rollcall/issues">问题反馈</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="assets/openapi.js"></script>
+<script src="assets/api.js"></script>
+</body>
+</html>

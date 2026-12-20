@@ -1,0 +1,248 @@
+package web
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/motao123/rollcall/internal/model"
+	"github.com/motao123/rollcall/internal/probe"
+	"github.com/motao123/rollcall/internal/store"
+)
+
+// ---------- 服务探测管理 API ----------
+
+func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, 200, s.st.Services())
+
+	case http.MethodPost:
+		body := http.MaxBytesReader(w, r.Body, 16<<10)
+		// Enabled 用指针接收，以区分"未提供"（默认启用）与"显式 false"
+		var req struct {
+			ID               string            `json:"id"`
+			NodeID           string            `json:"nodeId"`
+			Name             string            `json:"name"`
+			Type             string            `json:"type"`
+			Target           string            `json:"target"`
+			Interval         int               `json:"interval"`
+			Enabled          *bool             `json:"enabled"`
+			Method           string            `json:"method"`
+			Headers          map[string]string `json:"headers"`
+			Body             string            `json:"body"`
+			AssertKeyword    string            `json:"assertKeyword"`
+			AssertJSONPath   string            `json:"assertJsonPath"`
+			AssertJSONEquals string            `json:"assertJsonEquals"`
+		}
+		dec := json.NewDecoder(body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
+			fail(w, 400, "bad json: "+err.Error())
+			return
+		}
+		in := model.Service{
+			ID: req.ID, NodeID: req.NodeID, Name: req.Name,
+			Type: req.Type, Target: req.Target, Interval: req.Interval,
+			Enabled: true, // 默认启用
+			Method:  req.Method, Headers: req.Headers, Body: req.Body,
+			AssertKeyword: req.AssertKeyword, AssertJSONPath: req.AssertJSONPath, AssertJSONEquals: req.AssertJSONEquals,
+		}
+		if req.Enabled != nil {
+			in.Enabled = *req.Enabled
+		}
+		if msg := s.normalizeService(&in); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		if in.ID == "" {
+			in.ID = store.NewID("s")
+		}
+		// 客户端自带 ID 时按「新建」处理：已存在必须报 409，
+		// 不能让一次复制粘贴的 POST 静默覆盖线上服务配置。
+		if req.ID != "" && !s.st.CreateService(&in) {
+			fail(w, 409, "service id already exists")
+			return
+		}
+		if req.ID == "" {
+			s.st.UpsertService(&in)
+		}
+		writeJSON(w, 201, in)
+
+	default:
+		fail(w, 405, "method not allowed")
+	}
+}
+
+// normalizeService 统一校验并规整服务定义，POST 与 PUT 共用。
+func (s *Server) normalizeService(in *model.Service) string {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return "name is required"
+	}
+	typ := strings.ToLower(strings.TrimSpace(in.Type))
+	if typ != "http" && typ != "https" && typ != "tcp" && typ != "dns" && typ != "icmp" {
+		return "type 必须是 http / https / tcp / dns / icmp"
+	}
+	in.Type = typ
+	in.Target = strings.TrimSpace(in.Target)
+	if in.Target == "" {
+		return "target is required"
+	}
+	if in.Interval <= 0 {
+		in.Interval = 60
+	}
+	if in.Interval < 10 {
+		return "interval 不能小于 10 秒"
+	}
+	if in.Interval > 86400 {
+		return "interval 不能超过 86400 秒"
+	}
+	// HTTP/HTTPS 专属选项：规整取值；非 HTTP 类型一律清空（编辑时切换类型
+	// 不必手工清理残留字段）。校验独立于 runner，runner 未启用时同样生效。
+	if in.Type != "http" && in.Type != "https" {
+		in.Method, in.Headers, in.Body = "", nil, ""
+		in.AssertKeyword, in.AssertJSONPath, in.AssertJSONEquals = "", "", ""
+	} else {
+		in.Method = strings.ToUpper(strings.TrimSpace(in.Method))
+		if in.Method == "" {
+			in.Method = http.MethodGet
+		}
+		if len(in.Headers) > 0 {
+			cleaned := make(map[string]string, len(in.Headers))
+			for k, v := range in.Headers {
+				cleaned[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+			in.Headers = cleaned
+		} else {
+			in.Headers = nil
+		}
+		// Body 保持原样：请求体里的空白/换行可能是协议要求的一部分。
+		in.AssertKeyword = strings.TrimSpace(in.AssertKeyword)
+		in.AssertJSONPath = strings.TrimSpace(in.AssertJSONPath)
+		in.AssertJSONEquals = strings.TrimSpace(in.AssertJSONEquals)
+	}
+	if err := probe.ValidateHTTPOptions(*in); err != nil {
+		return err.Error()
+	}
+	if s.runner != nil {
+		if err := s.runner.ValidateService(*in); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
+func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/services/")
+	if rest == "" || strings.HasPrefix(rest, "/") {
+		fail(w, 400, "missing service id")
+		return
+	}
+	// POST /api/admin/services/{id}/test 立即执行一次探测，不写历史。
+	// 结果只用于后台「检测」按钮核对目标与证书状态。
+	if id, ok := strings.CutSuffix(rest, "/test"); ok {
+		if r.Method != http.MethodPost {
+			fail(w, 405, "method not allowed")
+			return
+		}
+		if id == "" || strings.Contains(id, "/") {
+			fail(w, 404, "service not found")
+			return
+		}
+		sv, found := s.st.Service(id)
+		if !found {
+			fail(w, 404, "service not found")
+			return
+		}
+		if s.runner == nil {
+			fail(w, 503, "探测执行器未启用")
+			return
+		}
+		writeJSON(w, 200, s.runner.Do(*sv))
+		return
+	}
+	id := rest
+	switch r.Method {
+	case http.MethodPut:
+		old, ok := s.st.Service(id)
+		if !ok {
+			fail(w, 404, "service not found")
+			return
+		}
+		body := http.MaxBytesReader(w, r.Body, 16<<10)
+		// 新增的 HTTP 选项用指针接收：省略（或 null）表示保持原值，
+		// 旧客户端（例如只改启停状态的脚本）不会把已配置的请求头/断言清空；
+		// 显式传空串 / {} 才表示清除。
+		var req struct {
+			NodeID           string             `json:"nodeId"`
+			Name             string             `json:"name"`
+			Type             string             `json:"type"`
+			Target           string             `json:"target"`
+			Interval         int                `json:"interval"`
+			Enabled          *bool              `json:"enabled"`
+			Method           *string            `json:"method"`
+			Headers          *map[string]string `json:"headers"`
+			Body             *string            `json:"body"`
+			AssertKeyword    *string            `json:"assertKeyword"`
+			AssertJSONPath   *string            `json:"assertJsonPath"`
+			AssertJSONEquals *string            `json:"assertJsonEquals"`
+		}
+		dec := json.NewDecoder(body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
+			fail(w, 400, "bad json: "+err.Error())
+			return
+		}
+		in := model.Service{
+			ID: id, NodeID: req.NodeID, Name: req.Name,
+			Type: req.Type, Target: req.Target, Interval: req.Interval,
+			// 未提供 enabled 时保持原状态，避免一次编辑把已停用的探测悄悄启用。
+			Enabled: old.Enabled,
+			// HTTP 选项同样默认沿用旧值（旧快照里的字段为零值时原样保留）。
+			Method: old.Method, Headers: old.Headers, Body: old.Body,
+			AssertKeyword: old.AssertKeyword, AssertJSONPath: old.AssertJSONPath, AssertJSONEquals: old.AssertJSONEquals,
+		}
+		if req.Method != nil {
+			in.Method = *req.Method
+		}
+		if req.Headers != nil {
+			in.Headers = *req.Headers
+		}
+		if req.Body != nil {
+			in.Body = *req.Body
+		}
+		if req.AssertKeyword != nil {
+			in.AssertKeyword = *req.AssertKeyword
+		}
+		if req.AssertJSONPath != nil {
+			in.AssertJSONPath = *req.AssertJSONPath
+		}
+		if req.AssertJSONEquals != nil {
+			in.AssertJSONEquals = *req.AssertJSONEquals
+		}
+		if req.Enabled != nil {
+			in.Enabled = *req.Enabled
+		}
+		if msg := s.normalizeService(&in); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		s.st.UpsertService(&in)
+		writeJSON(w, 200, in)
+
+	case http.MethodDelete:
+		active := s.st.ActiveAlertsByService(id)
+		if !s.st.DeleteService(id) {
+			fail(w, 404, "service not found")
+			return
+		}
+		if s.engine != nil {
+			s.engine.RecoverClosed(active, "服务已删除")
+		}
+		writeJSON(w, 200, map[string]any{"deleted": id})
+
+	default:
+		fail(w, 405, "method not allowed")
+	}
+}

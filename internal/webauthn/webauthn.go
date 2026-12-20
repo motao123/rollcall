@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"strings"
 )
 
@@ -239,12 +238,42 @@ func validateCOSEKey(cose []byte) error {
 	if y, err = padCoordinate(y); err != nil {
 		return fmt.Errorf("公钥 Y 坐标: %w", err)
 	}
-	// 坐标必须在曲线上：拒绝随手构造的字节（负路径覆盖）
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: bytesToBigInt(x), Y: bytesToBigInt(y)}
-	if !pub.Curve.IsOnCurve(pub.X, pub.Y) {
+	// 坐标必须在曲线上：拒绝随手构造的字节（负路径覆盖）。
+	// 走 ParseUncompressedPublicKey 而不是手拼 PublicKey.X/Y —— Go 1.26 起
+	// 大整数坐标字段与 Curve.IsOnCurve 均已弃用，新 API 内置点合法性校验。
+	if _, err := parseP256PublicKey(x, y); err != nil {
 		return errors.New("公钥坐标不在 P-256 曲线上")
 	}
 	return nil
+}
+
+// parseP256PublicKey 由定宽 32 字节的 X/Y 坐标解析 P-256 公钥。
+// 输入长度或点不在曲线上都会报错（调用方负责给出自己的错误文案）。
+func parseP256PublicKey(x, y []byte) (*ecdsa.PublicKey, error) {
+	if len(x) != 32 || len(y) != 32 {
+		return nil, errors.New("公钥坐标长度无效")
+	}
+	raw := make([]byte, 0, 65)
+	raw = append(raw, 0x04)
+	raw = append(raw, x...)
+	raw = append(raw, y...)
+	return ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
+}
+
+// pubKeyXY 把 P-256 公钥编码为定宽 32 字节的 X/Y 坐标
+// （PublicKey.Bytes() 输出未压缩点 0x04 || X || Y，固定 65 字节）。
+func pubKeyXY(pub *ecdsa.PublicKey) (x, y []byte, err error) {
+	if pub == nil {
+		return nil, nil, errors.New("公钥为空")
+	}
+	raw, err := pub.Bytes()
+	if err != nil {
+		return nil, nil, fmt.Errorf("公钥编码失败: %w", err)
+	}
+	if len(raw) != 65 || raw[0] != 0x04 {
+		return nil, nil, errors.New("仅支持 P-256 未压缩公钥")
+	}
+	return raw[1:33], raw[33:65], nil
 }
 
 // padCoordinate 把剥掉前导零的坐标（如 31 字节）左填充回 32 字节。
@@ -323,8 +352,8 @@ func VerifyP256(cose, data, sigDER []byte) error {
 	if err != nil {
 		return errors.New("COSE key 坐标无效")
 	}
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: bytesToBigInt(px), Y: bytesToBigInt(py)}
-	if !pub.Curve.IsOnCurve(pub.X, pub.Y) {
+	pub, err := parseP256PublicKey(px, py)
+	if err != nil {
 		return errors.New("COSE key 坐标不在 P-256 曲线上")
 	}
 	digest := sha256.Sum256(data)
@@ -353,12 +382,13 @@ func BuildAuthData(rpID string, flags byte, signCount uint32, extra []byte) []by
 // 一个诚实的虚拟认证器：凭据 ID 与 COSE 公钥由调用方的密钥对给出。
 // 认证凭据数据的形状与真实认证器一致：AAGUID(16) + ID 长度(2) + ID + COSE key。
 func BuildAttestationNone(rpID string, challenge []byte, origin string, credID []byte, priv *ecdsa.PrivateKey, signCount uint32) (attObj, clientDataJSON, coseKey []byte, err error) {
-	// 坐标定宽 32 字节（规范行为）：big.Int.Bytes() 会剥前导零，
-	// 约 1/128 的密钥会产出 31 字节坐标——那是部分软件认证器才会有的编码。
-	xb := make([]byte, 32)
-	yb := make([]byte, 32)
-	priv.PublicKey.X.FillBytes(xb)
-	priv.PublicKey.Y.FillBytes(yb)
+	// 坐标定宽 32 字节（规范行为）：PublicKey.Bytes() 输出未压缩点，X/Y 天然定宽；
+	// 旧实现走 big.Int.Bytes() 会剥前导零，约 1/128 的密钥产出 31 字节坐标
+	// —— 那是部分软件认证器才会有的编码，由 validateCOSEKey 的 padCoordinate 兼容。
+	xb, yb, err := pubKeyXY(&priv.PublicKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	coseKey = MarshalCOSEKeyP256(xb, yb)
 	if len(credID) == 0 {
 		sum := sha256.Sum256(coseKey)
@@ -633,18 +663,7 @@ func toInt(v any) (int64, bool) {
 	return 0, false
 }
 
-// bytesToBigInt 把大端字节转成大整数（坐标转公钥用）。
 func hashClientData(b []byte) []byte {
 	sum := sha256.Sum256(b)
 	return sum[:]
-}
-
-// bytesToBigInt 把大端字节转成大整数（坐标转公钥用）。
-func bytesToBigInt(b []byte) *big.Int {
-	out := new(big.Int)
-	for _, c := range b {
-		out.Lsh(out, 8)
-		out.Or(out, big.NewInt(int64(c)))
-	}
-	return out
 }

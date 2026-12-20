@@ -1,6 +1,7 @@
 package webauthn
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -18,6 +19,24 @@ func testKey(t *testing.T) *ecdsa.PrivateKey {
 		t.Fatal(err)
 	}
 	return priv
+}
+
+// pubCoords 通过 PublicKey.Bytes() 取定宽 32 字节 X/Y，并给出剥掉前导零的版本
+// （复现部分软件认证器把坐标编码成 31 字节的行为）。
+func pubCoords(t *testing.T, priv *ecdsa.PrivateKey) (x, y, trimmedX, trimmedY []byte) {
+	t.Helper()
+	fx, fy, err := pubKeyXY(&priv.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fx, fy, bytes.TrimLeft(fx, "\x00"), bytes.TrimLeft(fy, "\x00")
+}
+
+// coseKeyOf 构造定宽 32 字节坐标的标准 ES256 COSE 公钥。
+func coseKeyOf(t *testing.T, priv *ecdsa.PrivateKey) []byte {
+	t.Helper()
+	x, y, _, _ := pubCoords(t, priv)
+	return MarshalCOSEKeyP256(x, y)
 }
 
 // fullRegistration 用虚拟认证器走完整注册，返回凭据与原始字节。
@@ -80,7 +99,7 @@ func TestRegistrationRejectsWrongOrigin(t *testing.T) {
 // TestRegistrationRejectsMissingUP UP 未置位必须拒绝。
 func TestRegistrationRejectsMissingUP(t *testing.T) {
 	priv := testKey(t)
-	cose := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), priv.PublicKey.Y.Bytes())
+	cose := coseKeyOf(t, priv)
 	// 手工构造 flags=UV|AT（缺 UP）的 authData
 	attData := BuildAuthData(testRP.ID, FlagAT|FlagUV, 1, []byte("cred-1"))
 	attData = append(attData, cose...)
@@ -110,7 +129,7 @@ func TestRegistrationRejectsWrongRPIDHash(t *testing.T) {
 func TestRegistrationRejectsUnsupportedAlg(t *testing.T) {
 	// 构造 alg=-257（RS256）的 COSE key：把标准 ES256 map 的 alg 换掉后重新编码
 	priv := testKey(t)
-	cose := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), priv.PublicKey.Y.Bytes())
+	cose := coseKeyOf(t, priv)
 	// 解开再改 alg
 	var key any
 	if _, err := cborDecode(cose, &key); err != nil {
@@ -192,7 +211,7 @@ func TestAssertionRejectsBadSignature(t *testing.T) {
 func TestAssertionRejectsUnknownCredentialID(t *testing.T) {
 	priv := testKey(t)
 	authData, cdj, _ := fullAssertion(t, testRP, priv, []byte("other-cred"), 1)
-	storedCOSE := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), priv.PublicKey.Y.Bytes())
+	storedCOSE := coseKeyOf(t, priv)
 	if _, err := ParseAssertionResponse(testRP, []byte("login-challenge-01"), cdj, authData,
 		mustSign(t, priv, authData, []byte(cdj)), []byte("other-cred"), storedCOSE, 1); err == nil {
 		t.Fatal("凭据 ID 不符应拒绝")
@@ -204,7 +223,7 @@ func TestAssertionAcceptsZeroCounters(t *testing.T) {
 	priv := testKey(t)
 	credID := []byte("cred-id-005")
 	authData, cdj, sig := fullAssertion(t, testRP, priv, credID, 0)
-	storedCOSE := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), priv.PublicKey.Y.Bytes())
+	storedCOSE := coseKeyOf(t, priv)
 	if _, err := ParseAssertionResponse(testRP, []byte("login-challenge-01"), cdj, authData, sig,
 		credID, storedCOSE, 0); err != nil {
 		t.Fatalf("双 0 计数应放行: %v", err)
@@ -221,7 +240,8 @@ func TestVerifyP256AcceptsPaddedCoordinate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(k.PublicKey.X.Bytes()) < 32 || len(k.PublicKey.Y.Bytes()) < 32 {
+		_, _, tx, ty := pubCoords(t, k)
+		if len(tx) < 32 || len(ty) < 32 {
 			priv = k
 			break
 		}
@@ -229,7 +249,9 @@ func TestVerifyP256AcceptsPaddedCoordinate(t *testing.T) {
 	if priv == nil {
 		t.Fatal("未生成带前导零坐标的密钥")
 	}
-	cose := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), priv.PublicKey.Y.Bytes())
+	// 刻意用剥掉前导零的坐标（旧实现里 big.Int.Bytes() 的输出），验证 31 字节兼容路径。
+	_, _, tx, ty := pubCoords(t, priv)
+	cose := MarshalCOSEKeyP256(tx, ty)
 	if err := validateCOSEKey(cose); err != nil {
 		t.Fatalf("注册路径应接受该 COSE 公钥: %v", err)
 	}
@@ -243,7 +265,7 @@ func TestVerifyP256AcceptsPaddedCoordinate(t *testing.T) {
 		t.Fatalf("验签路径应接受同一公钥: %v", err)
 	}
 	// 非法长度仍必须拒绝
-	bad := MarshalCOSEKeyP256(priv.PublicKey.X.Bytes(), append(priv.PublicKey.Y.Bytes(), 0))
+	bad := MarshalCOSEKeyP256(tx, append(append([]byte{}, ty...), 0))
 	if err := VerifyP256(bad, data, sig); err == nil {
 		t.Fatal("超长坐标应拒绝")
 	}
@@ -308,7 +330,8 @@ func smallCoordKey(t *testing.T) *ecdsa.PrivateKey {
 	t.Helper()
 	for i := 0; i < 4096; i++ {
 		priv := testKey(t)
-		if len(priv.PublicKey.X.Bytes()) < 32 || len(priv.PublicKey.Y.Bytes()) < 32 {
+		_, _, tx, ty := pubCoords(t, priv)
+		if len(tx) < 32 || len(ty) < 32 {
 			return priv
 		}
 	}
@@ -331,6 +354,7 @@ func TestRegistrationAcceptsStrippedLeadingZero(t *testing.T) {
 // TestCOSEKeyRejectsEmptyAndOversizedCoords 空坐标与超长坐标必须拒绝。
 func TestCOSEKeyRejectsEmptyAndOversizedCoords(t *testing.T) {
 	priv := testKey(t)
+	_, yFixed, _, _ := pubCoords(t, priv)
 	mk := func(x, y []byte) []byte {
 		out, err := encodeCBOR(map[any]any{
 			int64(1):  int64(2),
@@ -344,11 +368,11 @@ func TestCOSEKeyRejectsEmptyAndOversizedCoords(t *testing.T) {
 		}
 		return out
 	}
-	if err := validateCOSEKey(mk(nil, priv.PublicKey.Y.FillBytes(make([]byte, 32)))); err == nil {
+	if err := validateCOSEKey(mk(nil, yFixed)); err == nil {
 		t.Fatal("空 X 坐标应拒绝")
 	}
 	big := make([]byte, 33)
-	if err := validateCOSEKey(mk(big, priv.PublicKey.Y.FillBytes(make([]byte, 32)))); err == nil {
+	if err := validateCOSEKey(mk(big, yFixed)); err == nil {
 		t.Fatal("33 字节 X 坐标应拒绝")
 	}
 }

@@ -5,10 +5,13 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -16,10 +19,34 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/netguard"
 )
+
+// HTTP 探测可选请求与断言的上限。取值原则：足够覆盖常见业务健康检查，
+// 又不让一份服务定义把快照/请求体撑大或被当作通用 HTTP 客户端。
+const (
+	maxHTTPHeaders     = 20
+	maxHTTPHeaderValue = 1024
+	maxHTTPHeaderBytes = 8 << 10
+	maxHTTPBodyBytes   = 4 << 10
+	maxAssertKeyword   = 256
+	maxAssertValue     = 256
+	maxAssertPath      = 256
+	maxAssertBodyBytes = 64 << 10
+)
+
+// forbiddenHeaders 是请求头里不允许覆盖的头（小写）：
+// 由 Transport 自己管理（Host/Content-Length/Connection 等），
+// 用户覆盖轻则无效、重则破坏请求走私防线或绕过逐跳 SSRF 校验。
+var forbiddenHeaders = map[string]bool{
+	"host": true, "content-length": true, "transfer-encoding": true,
+	"connection": true, "keep-alive": true, "upgrade": true,
+	"trailer": true, "te": true, "expect": true,
+	"proxy-connection": true, "proxy-authorization": true, "proxy-authenticate": true,
+}
 
 // Config 控制探测的出站行为。
 type Config struct {
@@ -60,8 +87,136 @@ func NewRunner(cfg Config) *Runner {
 	return r
 }
 
+// ValidateHTTPOptions 校验 HTTP/HTTPS 探测的可选请求参数与响应断言。
+//
+// 与目标校验分开导出：web 层的 normalizeService 在 runner 未启用时也必须
+// 拒绝非法选项；Runner.ValidateService 在入库与运行期各自调用，避免
+// state.json 手工编辑绕过 API 校验后进入探测循环。
+func ValidateHTTPOptions(sv model.Service) error {
+	typ := strings.ToLower(strings.TrimSpace(sv.Type))
+	hasOpts := strings.TrimSpace(sv.Method) != "" || len(sv.Headers) > 0 || sv.Body != "" ||
+		sv.AssertKeyword != "" || sv.AssertJSONPath != "" || sv.AssertJSONEquals != ""
+	if typ != "http" && typ != "https" {
+		if hasOpts {
+			return errors.New("请求方法/请求头/请求体/响应断言仅支持 http/https 探测")
+		}
+		return nil
+	}
+	method := strings.ToUpper(strings.TrimSpace(sv.Method))
+	if method == "" {
+		method = http.MethodGet
+	}
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost:
+	default:
+		return errors.New("请求方法只支持 GET / HEAD / POST")
+	}
+	if len(sv.Headers) > maxHTTPHeaders {
+		return fmt.Errorf("请求头不能超过 %d 个", maxHTTPHeaders)
+	}
+	total := 0
+	for k, v := range sv.Headers {
+		if !validHeaderName(k) {
+			return fmt.Errorf("请求头名称无效: %q", clipText(k, 40))
+		}
+		if forbiddenHeaders[strings.ToLower(k)] {
+			return fmt.Errorf("不允许自定义请求头 %q（由 HTTP 客户端自动管理）", clipText(k, 40))
+		}
+		if !validHeaderValue(v) {
+			return fmt.Errorf("请求头 %q 的值含非法字符", clipText(k, 40))
+		}
+		if len(v) > maxHTTPHeaderValue {
+			return fmt.Errorf("请求头 %q 的值不能超过 %d 字节", clipText(k, 40), maxHTTPHeaderValue)
+		}
+		total += len(k) + len(v)
+	}
+	if total > maxHTTPHeaderBytes {
+		return errors.New("请求头总长度不能超过 8KB")
+	}
+	if len(sv.Body) > maxHTTPBodyBytes {
+		return errors.New("请求体不能超过 4KB")
+	}
+	if sv.Body != "" && method != http.MethodPost {
+		return errors.New("请求体仅支持 POST 方法")
+	}
+	hasAssert := sv.AssertKeyword != "" || sv.AssertJSONPath != "" || sv.AssertJSONEquals != ""
+	if hasAssert && method == http.MethodHead {
+		return errors.New("HEAD 不返回响应体，不能配合响应断言")
+	}
+	if utf8.RuneCountInString(sv.AssertKeyword) > maxAssertKeyword {
+		return fmt.Errorf("断言关键字不能超过 %d 个字符", maxAssertKeyword)
+	}
+	if strings.TrimSpace(sv.AssertJSONEquals) != "" && strings.TrimSpace(sv.AssertJSONPath) == "" {
+		return errors.New("填写断言期望值时必须同时填写 JSON 路径")
+	}
+	if utf8.RuneCountInString(sv.AssertJSONEquals) > maxAssertValue {
+		return fmt.Errorf("断言期望值不能超过 %d 个字符", maxAssertValue)
+	}
+	if p := strings.TrimSpace(sv.AssertJSONPath); p != "" {
+		if err := validateJSONPath(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validHeaderName(k string) bool {
+	if k == "" || len(k) > 64 {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0 {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validHeaderValue(v string) bool {
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if (c < 0x20 && c != '\t') || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// validateJSONPath 校验点路径语法：字段名与数组下标以 "." 分隔，不允许空段、
+// 空白/控制字符与方括号表达式——只支持最低复杂度的一种写法，便于跨语言实现一致。
+func validateJSONPath(p string) error {
+	if len(p) > maxAssertPath {
+		return fmt.Errorf("JSON 路径不能超过 %d 字节", maxAssertPath)
+	}
+	for _, seg := range strings.Split(p, ".") {
+		if seg == "" {
+			return errors.New("JSON 路径格式无效（例如 data.ok 或 items.0.status），不能有空段")
+		}
+		for _, c := range seg {
+			if c <= ' ' || c == 0x7f || c == '[' || c == ']' || c == '"' {
+				return errors.New("JSON 路径格式无效（仅支持点分字段与数组下标，如 data.ok / items.0.status）")
+			}
+		}
+	}
+	return nil
+}
+
+func clipText(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
+}
+
 // ValidateService 在入库前校验探测目标，返回用户可读的错误。
 func (r *Runner) ValidateService(sv model.Service) error {
+	if err := ValidateHTTPOptions(sv); err != nil {
+		return err
+	}
 	typ := strings.ToLower(sv.Type)
 	switch typ {
 	case "http", "https":
@@ -250,12 +405,23 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	method := strings.ToUpper(strings.TrimSpace(sv.Method))
+	if method == "" {
+		method = http.MethodGet
+	}
+	var bodyReader io.Reader
+	if sv.Body != "" {
+		bodyReader = strings.NewReader(sv.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), bodyReader)
 	if err != nil {
 		res.Detail = "bad url"
 		return
 	}
 	req.Header.Set("User-Agent", "motao-rollcall/1.1 (+availability check)")
+	for k, v := range sv.Headers {
+		req.Header.Set(k, v)
+	}
 
 	// resp 是跳转链的**最后一跳**，它的 TLS 描述的是跳转目标的证书。
 	// 目标 301 到 http:// 或别的域名时，用 resp.TLS 取天数会得到
@@ -326,7 +492,119 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 		tlsState = resp.TLS
 	}
 	if tlsState != nil && len(tlsState.PeerCertificates) > 0 {
-		res.CertDays = certDaysLeft(tlsState.PeerCertificates[0].NotAfter)
+		leaf := tlsState.PeerCertificates[0]
+		res.CertDays = certDaysLeft(leaf.NotAfter)
+		res.CertIssuer = certIssuer(leaf.Issuer.CommonName, leaf.Issuer.Organization)
+		res.CertExpiresAt = leaf.NotAfter.Unix()
+	}
+
+	// 响应断言：只在状态码本身健康时评估（状态异常时已有更直接的原因）。
+	// 读响应体上限 64KB，避免被超大响应拖垮内存；只有配置了断言才读取。
+	if res.OK && (sv.AssertKeyword != "" || sv.AssertJSONPath != "") {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAssertBodyBytes+1))
+		truncated := len(raw) > maxAssertBodyBytes
+		if truncated {
+			raw = raw[:maxAssertBodyBytes]
+		}
+		if msg := evalHTTPAssertions(sv, raw, truncated); msg != "" {
+			res.OK = false
+			res.Detail = msg
+		}
+	}
+}
+
+// certIssuer 取叶证书颁发者：优先 CN，缺失时回退 Organization 第一项。
+func certIssuer(cn string, org []string) string {
+	s := strings.TrimSpace(cn)
+	if s == "" && len(org) > 0 {
+		s = strings.TrimSpace(org[0])
+	}
+	return clipText(s, 120)
+}
+
+// evalHTTPAssertions 返回空串表示断言全部通过；否则返回用户可读的失败原因
+// （写入 ServiceResult.Detail，界面「检测」与告警详情可直接展示）。
+func evalHTTPAssertions(sv model.Service, body []byte, truncated bool) string {
+	if kw := sv.AssertKeyword; kw != "" && !bytes.Contains(body, []byte(kw)) {
+		return fmt.Sprintf("断言失败：响应未包含关键字 %q", clipText(kw, 40))
+	}
+	path := strings.TrimSpace(sv.AssertJSONPath)
+	if path == "" {
+		return ""
+	}
+	if truncated {
+		return "断言失败：响应体超过 64KB，无法完成 JSON 断言"
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
+		return "断言失败：响应不是合法 JSON（" + trimErr(err) + "）"
+	}
+	// 拒绝「合法 JSON + 尾随垃圾」：只看第一个值的解析器会把它当成功。
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return "断言失败：响应含多余的非 JSON 内容"
+	}
+	val, found := lookupJSONPath(doc, path)
+	if !found {
+		return fmt.Sprintf("断言失败：JSON 路径 %s 不存在", clipText(path, 80))
+	}
+	if want := sv.AssertJSONEquals; want != "" {
+		got := jsonScalarString(val)
+		if got != want {
+			return fmt.Sprintf("断言失败：JSON 路径 %s 的值为 %q，期望 %q",
+				clipText(path, 80), clipText(got, 60), clipText(want, 60))
+		}
+	}
+	return ""
+}
+
+// lookupJSONPath 沿点路径取值：对象按字段名、数组按下标；任一段不匹配即视为不存在。
+func lookupJSONPath(doc any, path string) (any, bool) {
+	cur := doc
+	for _, seg := range strings.Split(path, ".") {
+		switch node := cur.(type) {
+		case map[string]any:
+			v, ok := node[seg]
+			if !ok {
+				return nil, false
+			}
+			cur = v
+		case []any:
+			idx, err := strconv.Atoi(seg)
+			if err != nil || idx < 0 || idx >= len(node) {
+				return nil, false
+			}
+			cur = node[idx]
+		default:
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+// jsonScalarString 把 JSON 标量转成用于与 AssertJSONEquals 比较的文本：
+// 字符串取原值（不带引号）、数字保留字面量、布尔为 true/false、null 为 "null"，
+// 对象/数组退化为紧凑 JSON。
+func jsonScalarString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	case nil:
+		return "null"
+	default:
+		b, err := json.Marshal(x)
+		if err != nil {
+			return ""
+		}
+		return string(b)
 	}
 }
 

@@ -1,8 +1,26 @@
 /* Rollcall 管理台模块（按原 app.js 分区行号切分，浏览器按加载顺序执行）
  * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
- * 加载顺序见 index.html：app-core → app-tables → app-ui → app-views → app-settings → app.js
+ * 原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
+
+import { $, $$, VALID_RANGES, api, bindChartHover, clearSearch, clientErrorLog, copyText, esc, markOffline, markReconnecting, markSynced, setBusy, state, withBusy } from './app-core.js';
+import { enhanceTables } from './app-tables.js';
+import { LS_THEME, LS_THEME_LEGACY, adminApi, field, formData, lsGet, lsSet, openToastHistory, selectField, serverTheme, setServerTheme, toast, toastClock, toastLog } from './app-admin.js';
+import { patchLive, viewNodes, viewOverview } from './app-views-overview.js';
+import { viewNodeDetail } from './app-views-detail.js';
+import { viewServices } from './app-views-services.js';
+import { viewAlerts } from './app-views-alerts.js';
+import { viewAssets, viewCompare } from './app-views-assets.js';
+import { showAgentConfig, showImportResult, viewSettings } from './app-settings.js';
+import { closeTopDialog, dialogStack, enhanceDialog, openDialog, trapDialogFocus, viewStatusPage } from './app-statuspage.js';
+import { viewAudit } from './app-audit.js';
+
+// SSE 长连接的 EventSource 实例（原在 app-settings.js；ES 模块导入绑定只读，故归位到入口模块）
+let liveStream = null;
+
+// 管理台 UI 巡检桥：tools/ui-check.mjs 通过它调用内部函数做断言，不参与业务逻辑。
+window.__rcTestHooks = Object.freeze({ setBusy, toast, openToastHistory });
+
 /* ---------------- 路由 ---------------- */
 
 const ROUTES = {
@@ -17,7 +35,7 @@ const ROUTES = {
   settings: { title: '设置', sub: '节点、探测与通知配置', fn: viewSettings },
 };
 
-function bindNodeClicks() {
+export function bindNodeClicks() {
   $$('[data-node]', $('#view')).forEach((el) => {
     el.onclick = () => { location.hash = '#/nodes/' + el.dataset.node; };
   });
@@ -53,7 +71,7 @@ function closeLoginLayer() {
 
 // showLoginGate 渲染全屏账号密码登录页。
 // 会话 Cookie 由服务端签发（HttpOnly），前端不保存任何凭证。
-function showLoginGate() {
+export function showLoginGate() {
   if (window.__closeStream) window.__closeStream();
   state.authRequired = true;
   const layer = document.getElementById('loginLayer');
@@ -290,7 +308,7 @@ function showLoginGate() {
   markOffline();
 }
 
-async function doLogout() {
+export async function doLogout() {
   try {
     await fetch('/api/auth/logout', {
       method: 'POST',
@@ -310,7 +328,7 @@ async function doLogout() {
 
 // 错误态文案按「用户能采取的动作」分流：所有错误都提示"服务端没启动"
 // 会把 403/500/超时全部引向错误方向（还会暴露默认端口这种内部细节）。
-function renderErrorHTML(e) {
+export function renderErrorHTML(e) {
   const status = e && e.status;
   let title = '数据加载失败';
   let hint = '请稍后重试';
@@ -344,7 +362,7 @@ function renderErrorHTML(e) {
     </div>`;
 }
 
-async function render() {
+export async function render() {
   // 渲染是异步的（含最多 12 秒的请求超时）。期间的导航/刷新请求先记下来，
   // 等当前渲染结束后补跑，不能直接丢掉——否则点击导航后页面停在旧视图。
   if (state.rendering) {
@@ -430,8 +448,8 @@ async function render() {
 
 /* ---------------- 主题 ---------------- */
 
-const THEME_DEFAULT_ACCENT = '#2f5d8a';
-const THEME_DEFAULT_ACCENT_DARK = '#6ea8d8';
+export const THEME_DEFAULT_ACCENT = '#2f5d8a';
+export const THEME_DEFAULT_ACCENT_DARK = '#6ea8d8';
 
 function themeRgb(hex) {
   const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
@@ -445,7 +463,7 @@ function themeMix(rgb, amount) {
 }
 
 // 只写入白名单变量；服务端从不下发 CSS 文本，这里也不拼接到 <style>。
-function applyThemeVars(mode) {
+export function applyThemeVars(mode) {
   const root = document.documentElement;
   const t = serverTheme;
   const accent = t ? (mode === 'dark' ? (t.accentDark || THEME_DEFAULT_ACCENT_DARK) : (t.accent || THEME_DEFAULT_ACCENT)) : '';
@@ -473,7 +491,7 @@ async function loadServerTheme() {
   try {
     const r = await fetch('/api/theme', { headers: { Accept: 'application/json' } });
     if (!r.ok) return;
-    serverTheme = await r.json();
+    setServerTheme(await r.json());
     applyThemeVars(document.documentElement.dataset.theme || 'light');
   } catch (e) { /* 外观是增强功能，拉取失败不影响主流程 */ }
 }
@@ -503,7 +521,7 @@ function applyTheme(t, persist = true) {
 
 /* ---------------- 启动 ---------------- */
 
-function updateUserMenu() {
+export function updateUserMenu() {
   const u = state.user || {};
   const name = u.username || 'admin';
   const initial = (name.trim()[0] || 'A').toUpperCase();
@@ -1132,7 +1150,7 @@ function openCommandPalette() {
 // showNezhaImport 从 Nezha 一键迁移：服务端拉取清单并批量建档，
 // 结果弹窗复用批量导入的展示（每台的接入命令 + 跳过原因）。
 // Nezha 令牌只在本次请求中使用，不落盘也不回显。
-function showNezhaImport() {
+export function showNezhaImport() {
   if (!state.authenticated) { showLoginGate(); return; }
   const d = document.createElement('div');
   d.className = 'modal-mask';
@@ -1180,7 +1198,7 @@ function showNezhaImport() {
 
 // Passkey 注册：WebAuthn create ceremony + 当前密码确认。
 // base64url 转换与登录层同一套逻辑（各处独立定义，避免跨弹窗共享状态）。
-function showPasskeyRegisterDialog() {
+export function showPasskeyRegisterDialog() {
   const b64urlToBytes = (s) => {
     const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
     const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + pad);
@@ -1265,7 +1283,7 @@ function showPasskeyRegisterDialog() {
   };
 }
 
-function showPasskeyRevokeDialog(credID, name) {
+export function showPasskeyRevokeDialog(credID, name) {
   const d = openDialog('吊销 Passkey', `
     <p class="modal-sub">吊销「${esc(name || '该凭据')}」后，对应设备将无法再用 Passkey 登录。此操作需当前密码确认。</p>
     <label class="field"><span class="field-label">当前密码</span>
@@ -1292,7 +1310,7 @@ function showPasskeyRevokeDialog(credID, name) {
 
 // showAgentWizard 一站式接入向导：填台账 → 创建节点 → 直接给出安装命令。
 // 以前要「设置页建节点 → 复制 JSON → 手拼 systemd」，现在三步并一步。
-function showAgentWizard() {
+export function showAgentWizard() {
   if (!state.authenticated) { showLoginGate(); return; }
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';

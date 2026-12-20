@@ -21,7 +21,6 @@ import (
 	"github.com/motao123/rollcall/internal/atomicfile"
 	"github.com/motao123/rollcall/internal/backup"
 	"github.com/motao123/rollcall/internal/offsite"
-	"github.com/motao123/rollcall/internal/store"
 )
 
 const (
@@ -32,12 +31,18 @@ const (
 	filePrefix     = "rollcall-auto-"
 )
 
+// ConfigStore 是备份任务对存储层的全部依赖：导出待备份的配置快照。
+// 用消费侧窄接口替代 *store.Store，任务本身不再绑定具体存储实现。
+type ConfigStore interface {
+	ExportConfig() ([]byte, error)
+}
+
 type Config struct {
 	Dir      string
 	Interval time.Duration
 	Keep     int
 	Password string
-	Store    *store.Store
+	Store    ConfigStore
 	// Notify 在连续失败时调用；可为空。
 	Notify func(error)
 }

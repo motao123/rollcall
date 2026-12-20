@@ -76,7 +76,20 @@ func ParseCaps(header string) (caps string, known bool) {
 	if len(h) > maxCapsLen {
 		h = h[:maxCapsLen]
 	}
-	return NormalizeCaps(strings.Split(h, ",")), true
+	caps = NormalizeCaps(strings.Split(h, ","))
+	// 规整后仍需再守一次上限：NormalizeCaps 里的 ToLower 会把非法 UTF-8 字节替换成
+	// U+FFFD（1 字节变 3 字节），输入恰好卡在 64 字节时结果可能膨胀到约 3 倍
+	// （fuzz 发现：64 字节非法字节 → 192 字节）。在 token 边界截断，不切开多字节字符；
+	// 单个超长 token 不是合法能力名，直接视为无能力。
+	if len(caps) > maxCapsLen {
+		cut := caps[:maxCapsLen]
+		if i := strings.LastIndexByte(cut, ','); i > 0 {
+			caps = cut[:i]
+		} else {
+			caps = CapsNone
+		}
+	}
+	return caps, true
 }
 
 // HasCaps 判断规整后的能力串里是否包含某项能力。

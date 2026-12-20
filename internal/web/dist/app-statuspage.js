@@ -1,7 +1,12 @@
 /* Rollcall 管理台模块：状态页管理、维护/故障/升级批次与节点编辑弹窗
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
+
+import { $, $$, TRAFFIC_MODES, api, clock, emptyStateHTML, esc, sectionActions, setBusy, state, withBusy } from './app-core.js';
+import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
+import { viewSettings } from './app-settings.js';
+import { render } from './app.js';
+
 /* ---------------- 状态页管理 ---------------- *
  *
  * 这里改的每一项都会立刻反映到公开状态页（/status）：
@@ -19,7 +24,7 @@
 //
 // 为什么用弹窗而不是把设置页的表格改成服务端分页：设置页一次要拉十几个
 // 接口，为翻一页而重渲染整页代价过大；弹窗可以只重取队列这一块。
-function openNotifyJobsDialog() {
+export function openNotifyJobsDialog() {
   const pageSize = 10;
   // 与设置页 qBadge 保持一致的文案与配色；两处若不一致，同一状态在
   // 两个界面会显示成不同颜色的标签。
@@ -117,10 +122,10 @@ function openNotifyJobsDialog() {
  * 标题关联、初始焦点、Esc 关闭、Tab 焦点圈定与关闭后焦点归还。
  * 不改各弹窗自己的关闭逻辑（点遮罩/Esc 都走它原本的 onclick 路径，
  * 这样 onClose 回调与 modalConfirm 的 Promise 结果不会被绕过）。 */
-const dialogStack = [];
+export const dialogStack = [];
 let dialogSeq = 0;
 
-function enhanceDialog(mask) {
+export function enhanceDialog(mask) {
   if (!mask || mask.dataset.a11y === '1') return;
   const modal = mask.querySelector('.modal');
   if (!modal) return;
@@ -158,7 +163,7 @@ function enhanceDialog(mask) {
   };
 }
 
-function closeTopDialog() {
+export function closeTopDialog() {
   const mask = dialogStack[dialogStack.length - 1];
   if (!mask) return false;
   if (mask.tagName === 'DIALOG' && typeof mask.close === 'function') { mask.close(); return true; }
@@ -167,7 +172,7 @@ function closeTopDialog() {
   return false;
 }
 
-function trapDialogFocus(e) {
+export function trapDialogFocus(e) {
   const mask = dialogStack[dialogStack.length - 1];
   if (!mask) return;
   const modal = mask.querySelector('.modal') || mask;
@@ -184,7 +189,7 @@ function trapDialogFocus(e) {
   }
 }
 
-function openDialog(title, bodyHTML, onClose) {
+export function openDialog(title, bodyHTML, onClose) {
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `<div class="modal"><div class="modal-title">${esc(title)}</div>${bodyHTML}</div>`;
@@ -209,7 +214,7 @@ function openDialog(title, bodyHTML, onClose) {
 // modalConfirm 用界面内弹窗代替原生 confirm：
 // 原生 confirm 在部分浏览器里会被"阻止此页面再显示对话框"静默吞掉，
 // 导致删除操作既不执行也没有任何反馈。
-function modalConfirm(title, text, opts = {}) {
+export function modalConfirm(title, text, opts = {}) {
   return new Promise((resolve) => {
     let answered = false;
     const d = openDialog(title, `
@@ -225,7 +230,7 @@ function modalConfirm(title, text, opts = {}) {
 }
 
 // modalPrompt 对应原生 prompt；返回 null 表示取消，空字符串仅在 allowEmpty 时出现。
-function modalPrompt(title, label, opts = {}) {
+export function modalPrompt(title, label, opts = {}) {
   return new Promise((resolve) => {
     let answered = false;
     const attrs = [
@@ -301,7 +306,7 @@ const INC_UPDATE_LABELS = {
   resolved: '已恢复',
 };
 
-async function viewStatusPage() {
+export async function viewStatusPage() {
   const [cfgRes, nodes, mtRes, incRes] = await Promise.all([
     adminApi('/api/admin/status-page'),
     api('/api/nodes'),
@@ -756,7 +761,7 @@ function openIncidentUpdateDialog(inc) {
 // openUpgradeBatchDialog 创建 Agent 升级清单。
 // 服务端不远程执行升级，清单只记录"升级前的版本"用于推导进度；
 // 目标版本默认填控制端版本，便于统一升级到同一版本。
-function openUpgradeBatchDialog(nodes, presetIDs, after) {
+export function openUpgradeBatchDialog(nodes, presetIDs, after) {
   if (!nodes.length) { toast('还没有节点可以加入清单', 'err'); return; }
   const picked = new Set(presetIDs || []);
   const current = state.serverVersion || '';
@@ -832,17 +837,17 @@ function openUpgradeBatchDialog(nodes, presetIDs, after) {
 
 // showNodeEdit 编辑节点台账，避免为了改名/改价删除节点、丢失历史。
 // editNodeById 拉取完整节点台账后打开编辑弹窗，完成后刷新调用方页面。
-async function editNodeById(id, after) {
+export async function editNodeById(id, after) {
   const n = await adminApi('/api/admin/nodes/' + encodeURIComponent(id));
   showNodeEdit(n, after);
 }
 
 // splitTags 解析逗号分隔的标签输入（中英文逗号都接受）。
-function splitTags(s) {
+export function splitTags(s) {
   return String(s || '').split(/[,，]/).map((t) => t.trim()).filter(Boolean).slice(0, 8);
 }
 
-function showNodeEdit(n, after) {
+export function showNodeEdit(n, after) {
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
   dlg.innerHTML = `<div class="modal">

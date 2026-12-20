@@ -54,9 +54,18 @@ type Collector struct {
 	prevIowait uint64
 	hostOnce   sync.Once
 	host       model.HostInfo
+	// containers 持有容器 CPU 差分基线与 Docker 元数据缓存（cgroup v2 只读采集）。
+	containers containerTracker
 }
 
 func New() *Collector { return &Collector{} }
+
+// 容器采集的默认读取路径（测试通过 containerTracker.sample 的参数注入临时目录，
+// 不依赖这两个变量）。
+var (
+	cgroupRootDir        = "/sys/fs/cgroup"
+	dockerContainersRoot = "/var/lib/docker/containers"
+)
 
 // Supported 表示当前平台有真实采集实现。
 func Supported() bool { return true }
@@ -291,13 +300,21 @@ func (c *Collector) Collect() model.Metrics {
 	// 网络（排除 lo）：总量用于流量配额，明细用于面板展示
 	m.NetRx, m.NetTx, m.NICs = readNetDev()
 
-	// 温度（hwmon 传感器的最高值）。多数 VPS 没有传感器，这里就是 0，
-	// 字段整个缺席 —— 对"没有数据"与"真的是 0℃"必须可区分。
-	m.TempC = readTempC()
+	// 温度（hwmon）：TempC 沿用历史口径 = 所有传感器最高温；Temps 是带名称的
+	// 明细（按温度降序，最多 maxTemps 个）。多数 VPS 没有传感器，两者都缺席 ——
+	// 对"没有数据"与"真的是 0℃"必须可区分。
+	if temps := readTempsFrom("/sys/class/hwmon"); len(temps) > 0 {
+		m.TempC = temps[0].C
+		m.Temps = temps
+	}
 
 	// 磁盘 IO 累计扇区数与多挂载点
 	m.DiskReadBytes, m.DiskWriteBytes = readDiskIO()
 	m.Mounts = readMounts()
+
+	// Docker 容器摘要（cgroup v2 + Docker 元数据，只读；非 cgroup v2 或没有
+	// 容器时为空，字段整体缺席）。
+	m.Containers = c.containers.sample(cgroupRootDir, dockerContainersRoot, nowNS())
 
 	// TCP 已建立连接数
 	m.TCPConn = readTCPConns()
@@ -424,24 +441,26 @@ func readNetDev() (rx, tx uint64, nics []model.NICInfo) {
 	return
 }
 
-// readTempC 返回 hwmon 传感器的最高温度（℃）；找不到任何有效读数时返回 0。
-func readTempC() float64 {
-	return readTempCFrom("/sys/class/hwmon")
-}
-
 // DetectCaps 探测本机支持的可选采集能力（启动时调用一次）。
 //
 // 只回答"机器是否具备采集条件"，不回答"这次采集是否成功"——
 // 两者混在一起，面板就无法区分"没有传感器"与"传感器读不到"。
 //
 // 温度用"是否存在 temp*_input 文件"判断，而不是"这次读数是否 >0"：
-// 虚拟机的传感器可能偶发返回恒 0（readTempCFrom 会把它当无效值丢弃），
+// 虚拟机的传感器可能偶发返回恒 0（readTempsFrom 会把它当无效值丢弃），
 // 但文件存在说明这台机器是有传感器的，不该被报成"无传感器"。
 func DetectCaps() []string {
+	var caps []string
 	if hasHwmonTempIn("/sys/class/hwmon") {
-		return []string{"temp"}
+		caps = append(caps, "temp")
 	}
-	return nil
+	// containers：本机使用 cgroup v2 统一层级，Agent 可以读取容器 cgroup 统计。
+	// 注意它回答的是"能采"而不是"有容器在跑"——容器列表为空也是有效答案，
+	// 面板据此区分"没有容器"与"Agent 不支持"。
+	if isCgroupV2Root(cgroupRootDir) {
+		caps = append(caps, "containers")
+	}
+	return caps
 }
 
 // hasHwmonTempIn 报告指定 hwmon 目录下是否存在任何温度输入文件。
@@ -456,36 +475,6 @@ func hasHwmonTempIn(hwmonDir string) bool {
 		}
 	}
 	return false
-}
-
-// readTempCFrom 是 readTempC 的可测形态：从指定目录读 hwmon。
-//
-// 只认 >0 的读数：部分虚拟化环境会暴露恒为 0 的传感器文件，
-// 那种"0℃"不是数据，混进来会把真实温度永远压成 0。
-// 取最大值而不是平均值：温度告警关心的是"最热的那一点"。
-func readTempCFrom(hwmonDir string) float64 {
-	entries, err := os.ReadDir(hwmonDir)
-	if err != nil {
-		return 0
-	}
-	var maxC float64
-	for _, e := range entries {
-		inputs, _ := filepath.Glob(hwmonDir + "/" + e.Name() + "/temp*_input")
-		for _, p := range inputs {
-			b, err := os.ReadFile(p)
-			if err != nil {
-				continue
-			}
-			milli, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-			if err != nil {
-				continue
-			}
-			if c := float64(milli) / 1000; c > maxC {
-				maxC = c
-			}
-		}
-	}
-	return maxC
 }
 
 // readDiskIO 汇总整盘读写扇区（diskstats 固定以 512 字节为单位）。

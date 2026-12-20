@@ -11,8 +11,8 @@
 | # | 检查 | 命令 | 期望 |
 |---|---|---|---|
 | 0.1 | Go 格式 | `gofmt -s -l .` | **无输出**（有输出先 `gofmt -s -w <文件>`） |
-| 0.2 | 静态检查 | `GOTOOLCHAIN=go1.27.3 go vet ./...` | 无输出 |
-| 0.3 | 单测 | `GOTOOLCHAIN=go1.27.3 go test -count=1 ./...` | 全部 `ok`，0 个 FAIL |
+| 0.2 | 静态检查 | `GOTOOLCHAIN=go1.27.5 go vet ./...` | 无输出 |
+| 0.3 | 单测 | `GOTOOLCHAIN=go1.27.5 go test -count=1 ./...` | 全部 `ok`，0 个 FAIL |
 | 0.4 | 前端语法 | `node --check internal/web/dist/app.js`（及 `status.js`/`ep-shim.js`） | 无输出 |
 | 0.5 | 配色对比度 | `node tools/check-contrast.mjs` | `fail=0`（warn 可为 0） |
 | 0.6 | 中文未损坏 | `python -c "b=open('internal/web/dist/app.js','rb').read();print(b.count(b'\xef\xbf\xbd'))"` | 输出 `0`（U+FFFD 计数） |
@@ -52,7 +52,7 @@
 ```bash
 # 3.1 本地构建（必须钉工具链，否则与 CI 产物不同）
 for arch in amd64 arm64 arm 386; do for bin in server agent; do
-  GOSUMDB=sum.golang.org GOTOOLCHAIN=go1.27.3 GOOS=linux GOARCH=$arch CGO_ENABLED=0 \
+  GOSUMDB=sum.golang.org GOTOOLCHAIN=go1.27.5 GOOS=linux GOARCH=$arch CGO_ENABLED=0 \
   go build -trimpath -buildvcs=false \
     -ldflags "-s -w -X 'github.com/motao123/rollcall/internal/version.Version=vX.Y.Z'" \
     -o build-vX.Y.Z/rollcall-$bin-linux-$arch ./cmd/$bin

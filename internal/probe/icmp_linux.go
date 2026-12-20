@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+// icmpPayload 是 echo 载荷长度。只用来自证"这个回复是我发的"，
+// 16 字节足够且不会让包超过常见 MTU。
+// 仅 Linux 的原始/非特权 ping 实现会构造载荷，非 Linux 平台走 icmp_other.go 不引用它。
+const icmpPayload = 16
+
 // pingOnce 发一个 ICMP echo request 并等回复，返回往返时间。
 //
 // 优先用**非特权**路径（SOCK_DGRAM + IPPROTO_ICMP）：只要

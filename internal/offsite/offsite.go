@@ -277,17 +277,6 @@ func newHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
-// readLimited 读取并截断响应体，用于错误信息（不回显大段内容与凭据）。
-func readLimited(r *http.Response, limit int) string {
-	if r == nil || r.Body == nil {
-		return ""
-	}
-	defer r.Body.Close()
-	buf := make([]byte, limit)
-	n, _ := r.Body.Read(buf)
-	return strings.TrimSpace(string(buf[:n]))
-}
-
 // readObject 读取对象内容并强制 MaxObjectBytes 上限。
 func readObject(r *http.Response) ([]byte, error) {
 	if r.ContentLength > MaxObjectBytes {

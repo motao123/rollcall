@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.5"
 
       # tag 名可以合法包含 $ ( ) ` 与 / 等字符。VERSION 最终会进入链接器参数，
       # 先按白名单校验，避免任何形式的命令替换被带进构建；/ 在引用内无害。
@@ -88,8 +88,26 @@ jobs:
       - name: go vet
         run: go vet ./...
 
-      - name: go test
-        run: go test ./...
+      # 覆盖率只记录不设硬阈值：先把可观测性建起来，阈值待基线稳定后再谈。
+      - name: go test (coverage)
+        run: |
+          go test -coverprofile=coverage.out -covermode=atomic ./...
+          go tool cover -func=coverage.out | tail -n 1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 标准库与依赖漏洞门禁：go.mod 固定在已修复版本（当前 1.27.5），
+      # 有新公告时这里会先红，而不是等用户机器上被扫出来。
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      # 静态分析门禁：存量 41 条告警已清零（webauthn 迁移到
+      # PublicKey.Bytes()/ParseUncompressedPublicKey，删除未使用符号与冗余分支）。
+      # 版本钉死为 v0.8.2，避免上游新增检查让与改动无关的 PR 突然变红；升级另提 PR。
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          "$(go env GOPATH)/bin/staticcheck" ./...
 
       - name: cross build
         run: make linux
@@ -111,7 +129,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.5"
 
       - uses: actions/setup-node@v4
         with:
@@ -147,12 +165,75 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.5"
 
       # store 的并发快照回归测试在 -race 下会显著变慢（约 2 分钟），
       # 单独成 job，避免拖慢常规 test 反馈。
       - name: go test -race
         run: go test -race ./...
+
+  # Windows 目标此前只在 linux 上做 `GOOS=windows go vet`，带 windows 构建标签的
+  # 采集/模型代码从未真正跑过测试。这里在真实 Windows runner 上补跑这两个包，
+  # 覆盖 /proc 之外的 syscall 分支（其余依赖 POSIX 权限位的用例不在本 job 范围）。
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+
+      - name: go test on Windows (collect + model)
+        run: go test ./internal/collect/... ./internal/model/...
+
+  # 官方镜像：main/tag 上由 CI 构建发布到 GHCR（amd64 / arm64 / armv7）。
+  # main 分支只验证 Dockerfile 可构建（push=false）；tag 才推送，保证镜像与
+  # 通过测试的提交一一对应。版本号通过 build-arg 注入，与二进制发布一致。
+  docker:
+    if: github.event_name == 'push'
+    needs: [test, race, ui]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: login ghcr
+        if: github.ref_type == 'tag'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+
+      - name: build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: ${{ github.ref_type == 'tag' }}
+          build-args: |
+            VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   # 打 tag 时发布预编译产物。仓库此前只有源码：宝塔/1Panel 这类面板用户
   # 机器上没有 Go 工具链，照 README 部署第一步就得先装 Go 1.24+，
@@ -167,12 +248,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ★ 版本必须与 test/race 两个 job 完全一致（都钉死在 go.mod 的 1.27.3）。
-      # 曾出现 test/race 用 1.24.x、发布用 1.27.3：测试通过的代码由另一个
+      # ★ 版本必须与 test/race 两个 job 完全一致（都钉死在 go.mod 的 1.27.5）。
+      # 曾出现 test/race 用 1.24.x、发布用 1.27.5：测试通过的代码由另一个
       # 编译器出产物，等于没验证过发布的那一份。三处修改必须同步。
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.5"
 
       - name: build dist
         run: make linux VERSION="$VERSION"

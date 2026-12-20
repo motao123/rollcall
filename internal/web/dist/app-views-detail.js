@@ -1,8 +1,15 @@
 /* Rollcall 管理台模块：节点详情
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
-async function viewNodeDetail(id) {
+
+import { $, $$, ago, api, areaChart, bytes, clock, copyText, dur, esc, nodeState, pct, rate, state, trafficModeLabel } from './app-core.js';
+import { adminApi, field, toast } from './app-admin.js';
+import { loginStateHtml, openTrafficAdjustDialog } from './app-views-overview.js';
+import { showAgentConfig } from './app-settings.js';
+import { showNodeEdit } from './app-statuspage.js';
+import { render } from './app.js';
+
+export async function viewNodeDetail(id) {
   const key = id + '|' + state.range;
   let detail, series;
   // 轮询已经拉到的新数据直接复用，避免"比对一次、渲染再拉一次"。
@@ -146,6 +153,20 @@ async function viewNodeDetail(id) {
   const quotaPctVal = quotaBytes > 0 ? (trafficUsed / quotaBytes) * 100 : 0;
   const mounts = last.mounts || [];
   const nics = last.nics || [];
+  // 温度传感器明细（按温度降序，服务端已截到 12 个）；旧 Agent 不报该字段。
+  // 最高温曲线仍来自历史点上的 tempC，两者互不影响。
+  const temps = Array.isArray(last.temps)
+    ? last.temps.filter((x) => x && typeof x.c === 'number' && isFinite(x.c))
+    : [];
+  // 容器摘要（Docker，cgroup v2 只读采集）：只在最新快照上，按内存倒序。
+  // 空列表时要区分三种情况，与温度口径一致：能采但没容器 / 本机不支持 / 旧 Agent。
+  const containers = last.containers || [];
+  const hasContainersCap = capsKnown && caps.split(',').indexOf('containers') >= 0;
+  const containerEmptyNote = hasContainersCap
+    ? '本机没有运行中的 Docker 容器（或容器未使用 cgroup v2）'
+    : capsKnown
+      ? '本机未启用容器采集（仅 Linux cgroup v2 + Docker）'
+      : 'Agent 未上报容器明细（需新版 Agent）';
   const navList = state.data.nodes || [];
   const navIdx = navList.findIndex((x) => x.id === id);
   const prevNode = navIdx > 0 ? navList[navIdx - 1] : null;
@@ -215,6 +236,7 @@ async function viewNodeDetail(id) {
             <span class="chart-val mono" data-s="color:${lastTemp > 85 ? 'var(--crit)' : 'var(--fg)'}">${lastTemp.toFixed(1)}℃</span></div>
           ${areaChart(tempVals, 'var(--warn)', { times, label: '温度', fmt: (v) => v.toFixed(0) + '℃' })}
           ${winStat(tempVals, (v) => v.toFixed(1) + '℃')}
+          ${temps.length ? `<div class="chart-foot mono" data-s="display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:flex-start">${temps.map((x) => `<span data-s="white-space:nowrap">${esc(x.name || '—')} <span data-s="color:${x.c >= 85 ? 'var(--crit)' : 'var(--fg)'}">${x.c.toFixed(1)}℃</span></span>`).join('')}</div>` : ''}
         </div>` : (tempNote ? `<div class="chart-note" title="能力由 Agent 上报（X-Agent-Caps 请求头），服务端不做推断">${esc(tempNote)}</div>` : '')}
         <div class="chart-card">
           <div class="chart-head"><span class="chart-title">网络吞吐速率</span>
@@ -316,6 +338,18 @@ async function viewNodeDetail(id) {
           <div class="sub-title" data-s="margin:12px 0 6px">网卡</div>
           ${nics.length ? nics.map((x) => `
             <div class="info-row"><span class="info-k mono">${esc(x.name)}</span><span class="info-v mono" data-s="font-size:11.5px">↓ ${bytes(x.rx)} / ↑ ${bytes(x.tx)}</span></div>`).join('') : '<div class="field-hint">Agent 尚未上报网卡明细</div>'}
+          <div class="sub-title" data-s="margin:12px 0 6px">容器${containers.length ? '（' + containers.length + '）' : ''}</div>
+          ${containers.length ? containers.map((ct) => `
+            <div data-s="padding:7px 0;border-bottom:1px solid var(--line)">
+              <div data-s="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+                <span class="mono" data-s="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(ct.image || '')}${ct.image ? ' · ' : ''}ID ${esc(ct.id || '—')}">${esc(ct.name || ct.id || '—')}</span>
+                <span class="mono" data-s="font-size:12px;flex:none">${(ct.cpuPct || 0).toFixed(1)}%</span>
+              </div>
+              <div data-s="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:2px">
+                <span class="mono" data-s="font-size:11px;color:var(--fg-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${bytes(ct.memUsed || 0)}${ct.memLimit ? ' / ' + bytes(ct.memLimit) : ''}</span>
+                ${ct.oomKills ? `<span class="badge crit" data-s="flex:none" title="累计 OOM kill 次数">OOM ×${ct.oomKills}</span>` : ''}
+              </div>
+            </div>`).join('') : `<div class="field-hint">${esc(containerEmptyNote)}</div>`}
         </div>
       </div>
     </div>`;

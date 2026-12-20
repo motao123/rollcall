@@ -89,3 +89,6 @@ _c.js
 /docs/*报告*.txt
 /docs/*报告*.md
 /docs/*评估*.md
+
+# 文档站构建产物（site/build.mjs 输出，由 Pages 工作流生成）
+/site/dist/

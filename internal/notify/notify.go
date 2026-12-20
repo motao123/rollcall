@@ -723,6 +723,12 @@ func dispatch(ch ChannelConfig, subject, body string, m Message) error {
 		return sendPushover(ch.Options, subject, body)
 	case "wecomapp":
 		return sendWecomApp(ch.Options, subject, body)
+	case "matrix":
+		return sendMatrix(ch.Options, subject, body)
+	case "teams":
+		return sendTeams(ch.Options, subject, body)
+	case "pagerduty":
+		return sendPagerDuty(ch.Options, subject, body, m)
 	}
 	if p, ok := pluginOf(ch.Type); ok {
 		return runPlugin(p, ch, subject, body, m)

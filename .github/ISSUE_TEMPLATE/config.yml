@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/motao123/rollcall/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
+  - name: Questions and ideas
+    url: https://github.com/motao123/rollcall/discussions
+    about: Ask questions, share setups, or discuss ideas with the community.
+  - name: Documentation
+    url: https://github.com/motao123/rollcall#readme
+    about: Installation, configuration, operations and API references.

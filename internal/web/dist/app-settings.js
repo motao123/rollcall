@@ -1,13 +1,18 @@
 /* Rollcall 管理台模块：实例健康、设置页与节点接入/导入/升级
- * 零构建链（go:embed 直接分发）。加载顺序见 index.html：app-core → app-tables → app-ui → app-admin → app-views-* → app-settings → app-statuspage → app-audit → app.js
+ * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
-'use strict';
+
+import { $, $$, TRAFFIC_MODES, api, bytes, clock, copyText, dur, esc, pct, sectionActions, setBusy, state } from './app-core.js';
+import { adminApi, checkbox, field, formData, selectField, setServerTheme, showAccountDialog, showPasswordDialog, showRawToken, showTOTPDisableDialog, showTOTPSetupDialog, toast } from './app-admin.js';
+import { openServiceDialog, testServiceNow } from './app-views-services.js';
+import { modalConfirm, openDialog, openNotifyJobsDialog, openUpgradeBatchDialog, showNodeEdit, splitTags } from './app-statuspage.js';
+import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, applyThemeVars, doLogout, render, showLoginGate, showPasskeyRegisterDialog, showPasskeyRevokeDialog } from './app.js';
+
 /* ---------------- 实例健康 ---------------- */
 
 let healthTimer = null;
 
 // SSE 连接（见 tickLive 附近的 __ensureStream）
-let liveStream = null;
 
 // healthBody 渲染卡片主体。所有数值都可缺省：老服务端没有该接口时
 // 前端不应整页报错，只是不显示这块。
@@ -203,7 +208,7 @@ function positionSettingsTabs() {
 }
 window.addEventListener('resize', positionSettingsTabs);
 
-async function viewSettings() {
+export async function viewSettings() {
   if (!state.authenticated) {
     // 与首屏登录共用同一个全屏登录层：验证通过后 render() 会回到当前路由
     // （hash 仍是 #/settings），自然落回设置页。
@@ -1299,7 +1304,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     };
   };
   const previewTheme = () => {
-    serverTheme = readThemeForm();
+    setServerTheme(readThemeForm());
     applyThemeVars(document.documentElement.dataset.theme || 'light');
   };
   $('#themePreview').onclick = () => {
@@ -1320,7 +1325,7 @@ function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repS
     try {
       const body = readThemeForm();
       const r = await adminApi('/api/admin/theme', { method: 'PUT', body: JSON.stringify(body) });
-      serverTheme = r.theme || body;
+      setServerTheme(r.theme || body);
       applyThemeVars(document.documentElement.dataset.theme || 'light');
       toast('外观配置已保存');
     } catch (err) { toast('保存失败：' + err.message, 'err'); }
@@ -1734,7 +1739,7 @@ function agentServerURL() {
 // 只能给出在目标机器上执行的命令（与「接入」同理）。
 // 命令走控制端自己的 install.sh --upgrade：脚本内 uname -m 自动识别架构、
 // 下载后校验 SHA-256、替换二进制并重启，配置文件与令牌保持不变。
-async function showNodeUpgrade(n) {
+export async function showNodeUpgrade(n) {
   const base = agentServerURL();
   const cmd = `curl -fsSL ${base}/agent/install.sh | sh -s -- --upgrade`;
   const cur = n.agentVersion || '未上报';
@@ -1794,7 +1799,7 @@ function timezoneLabel() {
   return `${name} (UTC${sign}${h}${m ? ':' + String(m).padStart(2, '0') : ''})`;
 }
 
-function showImportResult(r) {
+export function showImportResult(r) {
   const created = r.created || [];
   const skipped = r.skipped || [];
   const cmds = created.map((c) => `# ${c.name}
@@ -1826,7 +1831,7 @@ ${c.command}`).join('\n');
   }
 }
 
-function showAgentConfig(node) {
+export function showAgentConfig(node) {
   const server = agentServerURL();
   let host = '';
   try { host = new URL(server).hostname; } catch (e) { host = ''; }

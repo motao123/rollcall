@@ -620,7 +620,7 @@ try {
     const dlg = document.querySelector('.modal-mask .modal');
     const dlgTitle = dlg ? (dlg.querySelector('.modal-title') || {}).textContent : '';
     const kbds = dlg ? dlg.querySelectorAll('.kbd').length : 0;
-    toast('ui-check 错误提示', 'err');
+    window.__rcTestHooks.toast('ui-check 错误提示', 'err');
     await new Promise((r) => setTimeout(r, 240));
     const t = document.querySelector('#toast');
     const tz = t ? Number(getComputedStyle(t).zIndex) : 0;
@@ -641,13 +641,13 @@ try {
   /* ---------- 9.1 Toast 队列 / 命令面板 / 运行诊断 / 忙碌态（v1.59.0） ---------- */
   const toastQ = await sess.eval(`(async () => {
     const stack = document.querySelector('#toast');
-    toast('ui-check 队列一');
-    toast('ui-check 队列二', 'info');
-    toast('ui-check 队列三', 'err');
-    toast('ui-check 队列四');
+    window.__rcTestHooks.toast('ui-check 队列一');
+    window.__rcTestHooks.toast('ui-check 队列二', 'info');
+    window.__rcTestHooks.toast('ui-check 队列三', 'err');
+    window.__rcTestHooks.toast('ui-check 队列四');
     await new Promise((r) => setTimeout(r, 280));
     const items = [...stack.querySelectorAll('.toast:not(.out)')].map((x) => x.textContent);
-    openToastHistory();
+    window.__rcTestHooks.openToastHistory();
     await new Promise((r) => setTimeout(r, 150));
     const hist = document.querySelector('.modal-mask .modal');
     const rows = hist ? hist.querySelectorAll('.toast-log-item').length : 0;
@@ -688,9 +688,9 @@ try {
     const b = document.createElement('button');
     b.className = 'btn'; b.type = 'button'; b.textContent = '临时';
     document.body.appendChild(b);
-    setBusy(b, true);
+    window.__rcTestHooks.setBusy(b, true);
     const on = { busy: b.classList.contains('busy'), disabled: b.disabled, aria: b.getAttribute('aria-busy') };
-    setBusy(b, false);
+    window.__rcTestHooks.setBusy(b, false);
     const off = { busy: b.classList.contains('busy'), disabled: b.disabled, aria: b.getAttribute('aria-busy') };
     b.remove();
     return { on, off };

@@ -1,28 +1,62 @@
 # Rollcall — 轻量机群监控平台
 
+[![Release](https://img.shields.io/github/v/release/motao123/rollcall?color=2f5d8a)](https://github.com/motao123/rollcall/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/motao123/rollcall)](LICENSE)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/motao123/rollcall)](go.mod)
+[![GHCR](https://img.shields.io/badge/ghcr.io-motao123%2Frollcall-2f5d8a?logo=docker&logoColor=white)](https://github.com/motao123/rollcall/pkgs/container/rollcall)
+
+**简体中文** | [English](README_EN.md) · [文档站](https://motao123.github.io/rollcall/) · [API 参考](https://motao123.github.io/rollcall/api.html)
+
+> 零第三方依赖、Agent 只读的自托管服务器监控平台：主机监控 + 服务探测 + 告警通知 + 资产台账 + 公开状态页，单二进制开箱即用。
+
+![Rollcall 管理台概览](docs/screenshots/overview.png)
+
+| 深色主题 | 节点详情 | 控制台监控页 |
+|---|---|---|
+| ![深色主题](docs/screenshots/dark.png) | ![节点详情](docs/screenshots/detail.png) | ![控制台监控页](docs/screenshots/monitor.png) |
+
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.59.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.60.0**（`./rollcall-server -version` 可查）。
 
-> **最短路径（5 步，约 3 分钟）**——细节见下文「五、快速开始」：
->
-> ```bash
-> # ① 控制端：下载并校验（amd64，其他架构把 amd64 换掉即可；版本号自动取最新 tag）
-> V=$(curl -s https://api.github.com/repos/motao123/rollcall/releases/latest | grep -oE '"tag_name": *"v[^"]*"' | cut -d'"' -f4)
-> BASE="https://github.com/motao123/rollcall/releases/download/$V"
-> curl -fsSLO "$BASE/rollcall-server-linux-amd64" && curl -fsSLO "$BASE/rollcall-agent-linux-amd64"
-> curl -fsSLO "$BASE/SHA256SUMS"
-> sha256sum -c --ignore-missing SHA256SUMS
-> # ② 安装并体验演示模式（-agent-dir 启用「一条命令接入」；正式部署的 systemd 单元见「五」）
-> sudo install -d -m 0755 /opt/rollcall/agent
-> sudo install -m 0755 rollcall-server-linux-amd64 /opt/rollcall/rollcall-server
-> sudo install -m 0755 rollcall-agent-linux-amd64 /opt/rollcall/agent/rollcall-agent-linux-amd64
-> /opt/rollcall/rollcall-server -demo -addr 127.0.0.1:19080 -agent-dir /opt/rollcall/agent
-> # ③ 浏览器打开 http://127.0.0.1:19080 登录（密码见启动日志，或用 -admin-password 指定）
-> # ④ 面板「概览 → ＋ 接入节点」拿到一条安装命令，到目标 Linux 机器上执行
-> # ⑤ 回面板确认节点在线、指标在动
-> ```
->
+**最快路径：Docker 一行启动**（官方镜像随 tag 由 CI 构建发布到 GHCR，`linux/amd64` / `linux/arm64` / `linux/arm/v7`）：
+
+```bash
+docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
+  -e ROLLCALL_ADMIN_PASSWORD='换成至少 12 位的强密码' \
+  ghcr.io/motao123/rollcall:latest
+# ① 打开 http://127.0.0.1:19080 ，用 admin / 上面设置的密码登录
+# ② 面板「概览 → ＋ 接入节点」拿到一条安装命令，到目标 Linux 机器上执行
+# ③ 回面板确认节点在线、指标在动
+```
+
+> 安全默认：容器内以 `ROLLCALL_ALLOW_INSECURE=1` 显式确认明文监听 `0.0.0.0:19080`，端口只绑宿主回环 `127.0.0.1`；
+> 对公网提供服务请先配好 HTTPS（见「八、安全设计要点」与 `deploy/docker-compose.yml` 注释）。
+> 端口、时区、反代网段、备份等配置可用 `ROLLCALL_*` 环境变量覆盖（列表见 `deploy/rollcall.env.example` 与 [README_EN.md](README_EN.md#configuration)）。
+> 需要把配置写进文件？`-config /etc/rollcall/rollcall.toml`（或 `ROLLCALL_CONFIG`）支持 TOML 子集配置文件（模板 `deploy/rollcall.toml.example`），优先级 **显式参数 > 环境变量 > 配置文件 > 默认值**。
+
+<details>
+<summary><b>二进制安装（无 Docker，5 步约 3 分钟）</b>——细节见下文「五、快速开始」</summary>
+
+```bash
+# ① 控制端：下载并校验（amd64，其他架构把 amd64 换掉即可；版本号自动取最新 tag）
+V=$(curl -s https://api.github.com/repos/motao123/rollcall/releases/latest | grep -oE '"tag_name": *"v[^"]*"' | cut -d'"' -f4)
+BASE="https://github.com/motao123/rollcall/releases/download/$V"
+curl -fsSLO "$BASE/rollcall-server-linux-amd64" && curl -fsSLO "$BASE/rollcall-agent-linux-amd64"
+curl -fsSLO "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+# ② 安装并体验演示模式（-agent-dir 启用「一条命令接入」；正式部署的 systemd 单元见「五」）
+sudo install -d -m 0755 /opt/rollcall/agent
+sudo install -m 0755 rollcall-server-linux-amd64 /opt/rollcall/rollcall-server
+sudo install -m 0755 rollcall-agent-linux-amd64 /opt/rollcall/agent/rollcall-agent-linux-amd64
+/opt/rollcall/rollcall-server -demo -addr 127.0.0.1:19080 -agent-dir /opt/rollcall/agent
+# ③ 浏览器打开 http://127.0.0.1:19080 登录（密码见启动日志，或用 -admin-password 指定）
+# ④ 面板「概览 → ＋ 接入节点」拿到一条安装命令，到目标 Linux 机器上执行
+# ⑤ 回面板确认节点在线、指标在动
+```
+
+</details>
+
 > 注意：Linux Agent 采集完整指标，Windows Agent 采集核心指标（CPU / 内存 / 系统盘 / 提交内存 / 64 位网卡流量 / 最佳努力磁盘 IO）；其他平台可连接但无数据。对外提供服务请先配好
 > HTTPS（见「八、安全设计要点」的三种方式）。
 
@@ -98,7 +132,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 ### 1. 节点监控（融合）
 - **Nezha 式指标维度**：CPU、内存、Swap、磁盘、负载（1/5/15）、TCP 连接数、进程数、运行时长、网络收发
 - **采集粒度**：除根分区与总网卡外，Agent 还会上报每个挂载点（`mounts`）、每块网卡（`nics`）
-  与累计磁盘 I/O（`diskReadBytes` / `diskWriteBytes`），节点详情页可展开查看
+  与累计磁盘 I/O（`diskReadBytes` / `diskWriteBytes`），节点详情页可展开查看；
+  Linux cgroup v2 主机还会上报运行中的 Docker 容器摘要（`containers`：名称/镜像、CPU%、工作集内存与上限、进程数、累计 OOM kill，最多 12 个）；
+  温度在最高温 `tempC` 之外附带带名称的传感器明细（`temps`：chip + label，最多 12 个，详情页温度卡片内列出）
 - **Komari 式轻量实现**：无数据库、单二进制、启动即用
 - 每个节点一张卡片：三色资源条 + 迷你 CPU 曲线 + 区域/流量/运行时长
 - 节点详情：五张时序图（CPU / 内存 / 磁盘 / 网络速率 / 负载），支持 1h / 6h / 24h / 7d / 30d / 365d 切换；
@@ -113,6 +149,14 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
     探测详情会写明「请确认 sysctl … 覆盖服务用户的组」
 - 指标：可用性、延迟、HTTP 状态码、**TLS 证书剩余天数**（不足一天按 1 计，`0`=已过期，`-1`=非 TLS）、
   **抖动（jitter）与丢包率（loss）**（基于该服务最近探测样本计算）
+- **HTTP(S) 请求选项与响应断言**：可选请求方法（`GET` 默认 / `HEAD` / `POST`）、自定义请求头
+  （最多 20 个、总长 ≤8KB，禁止覆盖 `Host`/`Content-Length` 等由 HTTP 客户端管理的头，值不得含 CR/LF）、
+  请求体（仅 `POST`，≤4KB）；响应断言支持「包含关键字」与「JSON 点路径存在 / 等于期望值」
+  （点分字段 + 数组下标，如 `data.ok` = `true`、`items.0.status` 存在），读取响应体上限 64KB。
+  状态码健康但断言不满足时该次探测判为失败，`detail` 写明具体原因（关键字缺失 / 路径不存在 /
+  值不匹配 / 非合法 JSON 等），告警与「检测」提示可直接看到。`HEAD` 无响应体，不能配合断言
+- **证书详情**：立即「检测」返回的 `ServiceResult` 附带叶证书颁发者 `certIssuer` 与到期时间
+  `certExpiresAt`（Unix 秒），提示条在剩余天数后展示颁发者
 - 24 小时可用率统计 + 最近 2 小时延迟迷你曲线
 - **异常服务自动置顶**，一眼看到哪里坏了
 - **同目标并排对比**：按主机名聚合同一主机的多条探测（如 HTTPS + TCP + DNS），
@@ -146,7 +190,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   留空表示对所有节点生效；规则收紧后，超出范围的旧告警自动关闭
 - **节点令牌轮换**：设置页「节点管理 → 接入」可一键轮换，旧令牌立即失效，页面同步给出新的 agent.json
 
-**通知通道（15 个，参考 certimate / dnsmgr / domain-admin 设计）**
+**通知通道（18 个，参考 certimate / dnsmgr / domain-admin 设计）**
 
 | 通道 | 类型标识 | 说明 |
 |---|---|---|
@@ -164,6 +208,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 | ntfy | `ntfy` | 自建或 ntfy.sh，JSON 发布 + 可选 Bearer token / 优先级 1–5 |
 | Pushover | `pushover` | API Token + User Key，优先级 -2..1 |
 | 企业微信应用消息 | `wecomapp` | corpid + Secret + AgentId；access_token 缓存 7200s |
+| Matrix | `matrix` | Homeserver + 访问令牌 + 内部房间 ID；Client-Server API `PUT`，Bearer 鉴权 |
+| Microsoft Teams | `teams` | Workflows / Webhook 回调，以 Adaptive Card 投递到频道 |
+| PagerDuty | `pagerduty` | Events API v2：告警 `trigger`、恢复自动 `resolve`，按节点与规则计算稳定 `dedup_key` |
 | 通用 Webhook | `webhook` | JSON POST，可带 `X-Rollcall-Secret` |
 
 - **可配置多个同类型通道**（例如两个不同的 Telegram 群），每个通道独立启停
@@ -482,6 +529,25 @@ Agent 上报只认节点令牌。
   匹配按路径段边界进行，`/api/nodes/n1` 不会放行 `/api/nodes/n10`，留空表示全部
 - 令牌通过 `Authorization: Bearer <token>` 使用；`read` 令牌访问管理写接口返回 401
 
+#### 5.2 状态徽章 `/badge.svg`（可嵌入 README / 外站）
+
+公开状态页自带一个 shields 风格的 SVG 徽章，不需要第三方徽章服务：
+
+```markdown
+![status](https://monitor.example.com/badge.svg)
+![uptime](https://monitor.example.com/badge.svg?metric=uptime)
+```
+
+| 参数 | 取值 | 说明 |
+|---|---|---|
+| `metric` | `status`（默认）/ `uptime` | `status`：`operational`（绿）/ `degraded`（琥珀：有节点数据延迟或待接入）/ `outage`（红：有节点离线或服务探测失败）/ `no data`（灰）。`uptime`：可见节点 24h 平均可用率（≥99.9% 绿、≥95% 琥珀、其余红；无采样数据为 `n/a`） |
+| `label` | 任意文本（最长 24 字符，去除控制字符） | 左侧标签，默认 `rollcall` |
+
+- 与公开页**同一道门槛**：状态页关闭时返回 404；设置了访问令牌时徽章 URL 也要带 `?t=<令牌>`（或已持有 Cookie）。
+  非 GET/HEAD 返回 405；响应头 `Content-Type: image/svg+xml; charset=utf-8`、`Cache-Control: public, max-age=60`。
+- 只输出**聚合状态**：不包含节点名、IP 与数量明细；逐台隐藏的节点不计入统计。
+- 标签与文案全部经过 XML 转义；`uptime` 与公开页口径一致，只统计「有数据」的节点（待接入节点不拉低平均值）。
+
 ### 6. 外观主题（受限沙箱）
 
 - 设置页可配置明暗模式、浅色/深色强调色、圆角（0–24px）与紧凑密度
@@ -537,10 +603,25 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 | TCP 连接数 | `/proc/net/tcp{,6}` 中状态为 `01`（ESTABLISHED） |
 | 运行时长 | `/proc/uptime` |
 | 主机信息 | `/etc/os-release`、`/proc/cpuinfo`、`/proc/sys/kernel/osrelease` |
+| 温度 | `/sys/class/hwmon` 各芯片的 `temp*_input`：`tempC` 为最高温；`temps` 为带名称（chip + `tempN_label`）的明细，按温度降序最多 12 个 |
+| Docker 容器 | cgroup v2 的 `cpu.stat` / `memory.current` / `memory.stat` / `memory.max` / `pids.current` / `memory.events`，加上 Docker `config.v2.json`（名称与镜像） |
 
 Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`GlobalMemoryStatusEx`、`GetDiskFreeSpaceExW`、
 `GetPerformanceInfo`（进程数与提交内存 = 物理内存 + 页面文件）、`GetTcpTable`、`GetIfTable2`（64 位网卡计数，旧系统回退 `GetIfTable`）、
 `IOCTL_DISK_PERFORMANCE`（磁盘 IO，需管理员/服务权限）。
+
+**Docker 容器摘要**只在小 Linux cgroup v2 主机上采集：Agent 遍历
+`/sys/fs/cgroup`（systemd 驱动的 `system.slice/docker-<id>.scope` 与 cgroupfs 驱动的 `docker/<id>` 两种布局），
+读 `/var/lib/docker/containers/<id>/config.v2.json` 取名称与镜像（只读一次并缓存；读不到时名称回退为 12 位短 ID）。
+CPU% 由两次采样的 `usage_usec` 差分除以墙钟间隔（100 = 1 核，与 `docker stats` 同口径，可超过 100%，首次采集或计数器回退记 0），
+内存工作集为 `memory.current − inactive_file`（`memory.max = max` 表示不限制，记为 0），累计 OOM kill 取 `memory.events` 的 `oom_kill`；
+全程只读、不执行 `docker` 命令，按内存倒序最多上报 12 个。`X-Agent-Caps` 含 `containers` 表示本机使用 cgroup v2、
+具备采集条件（列表为空即没有运行中的容器）。与 `logins` 相同，新增的上报字段要求**先升级服务端、再升级 Agent**。
+
+**温度明细（`temps`）**：沿用 `tempC`（全部传感器最高温，告警与历史聚合口径不变）之外，Agent 还上报按温度降序的带名称明细
+（如 `coretemp Package id 0`、`nvme Composite`）。名称由 hwmon 的 `name`（芯片）与 `tempN_label` 拼接，缺标签时回退芯片名/输入文件名；
+只认 >0 的读数（虚拟化环境恒 0 的伪传感器、负值与坏读数跳过），最多上报 12 个。`X-Agent-Caps` 含 `temp` 表示存在 `temp*_input`；
+Windows 不采集温度。`temps` 同为上报体新增字段，需**先升级服务端、再升级 Agent**。
 
 **上传协议**：`POST /api/report`，`X-Node-Token` 认证，JSON 体。服务端用**自身时间**校正时间戳，避免 Agent 时钟漂移污染时序。
 
@@ -645,7 +726,7 @@ Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`
 ### 前置条件
 
 - 生产：Linux + systemd
-- 构建机：**Go 1.27+**（`go.mod` 声明 `go 1.27.3`；低版本会触发 `GOTOOLCHAIN` 自动下载工具链，
+- 构建机：**Go 1.27+**（`go.mod` 声明 `go 1.27.5`；低版本会触发 `GOTOOLCHAIN` 自动下载工具链，
   离线构建机会直接失败）、git、curl、make（构建分发产物时需要）
 - 可选：gcc（仅 `go test -race` 需要；普通构建与交叉编译不需要）
 - 生产端口默认只监听回环，对外请用反向代理或内置 TLS
@@ -658,7 +739,7 @@ Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`
 > 请使用官方二进制包或更新的发行版仓库；构建机为 arm64 时把 `linux-amd64` 换成 `linux-arm64`：
 >
 > ```bash
-> GO_VERSION=1.27.3
+> GO_VERSION=1.27.5
 > curl -fsSLO "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
 > sudo rm -rf /usr/local/go
 > sudo tar -C /usr/local -xzf "go${GO_VERSION}.linux-amd64.tar.gz"
@@ -667,13 +748,13 @@ Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`
 > # 下次 ssh 进去（或 systemctl 拉起的构建任务）又会变成 "go: command not found"。
 > echo 'export PATH=$PATH:/usr/local/go/bin' | sudo tee /etc/profile.d/go.sh
 > export PATH=$PATH:/usr/local/go/bin
-> go version   # 确认 >= 1.27.3
+> go version   # 确认 >= 1.27.5
 > ```
 >
-> 不想装 Go 也可以直接用发布包里的预编译二进制，见下一节的「方式 0」。
-> 容器环境可用仓库根目录的 `Dockerfile` 自行构建镜像
-> （`docker build --build-arg VERSION=v1.20.0 -t rollcall .`，
-> distroless 运行时、nonroot、数据卷 `/data`，详见文件内注释）。
+> 不想装 Go 也可以直接用发布包里的预编译二进制，见下一节的「方式 0」；
+> 容器环境直接拉取官方镜像 `ghcr.io/motao123/rollcall:latest`（随 tag 由 CI 构建，
+> amd64 / arm64 / armv7，distroless 运行时、nonroot、数据卷 `/data`），
+> 也可用仓库根目录的 `Dockerfile` 自建（`docker build --build-arg VERSION=v1.60.0 -t rollcall .`）。
 
 ### 1. 获取源码并构建
 
@@ -753,7 +834,7 @@ ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
 > | 形态 | 文件 | 适用 |
 > |---|---|---|
 > | systemd 二进制 | `deploy/rollcall-server.service` + `deploy/rollcall.env.example` | 单机生产，推荐（单元已含 `ProtectSystem` 等加固） |
-> | Docker Compose | `deploy/docker-compose.yml` | 已有容器编排；含命名卷、时区、`-trusted-proxies` 预设 |
+> | Docker 官方镜像 / Compose | `ghcr.io/motao123/rollcall:latest` + `deploy/docker-compose.yml` | 最快试用与已有容器编排；含命名卷、时区、`ROLLCALL_*` 环境变量预设（配置项见 `deploy/rollcall.env.example`） |
 > | 反向代理 | `deploy/nginx.conf` | TLS 终结。★ 必须 `proxy_buffering off`（SSE 否则会卡顿），并给服务端配 `-trusted-proxies` |
 >
 > 三种形态的共同约束：**面板不支持子路径部署**（前端使用绝对路径），只能挂在域名根。
@@ -1478,7 +1559,7 @@ rollcall/
 │       └── dist/            go:embed 前端产物
 │           ├── index.html   管理后台外壳
 │           ├── tokens.css   三端共享设计令牌（颜色 / 字体栈 / 圆角 / 动效，v1.59.0）
-│           ├── app.js       管理后台 SPA（原生 JS）
+│           ├── app.js       管理台入口模块 + 其余 12 个原生 ES 模块（零打包）
 │           ├── style.css    管理后台样式
 │           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
 │           └── monitor.{html,css,js}  控制台式监控页（由 monitor-panel/ 生成）
@@ -1547,6 +1628,8 @@ rollcall/
    的近似值。网卡计数已改用 64 位 `GetIfTable2`（`MIB_IF_ROW2`），不再有 32 位 4GB 回绕；旧系统无 `GetIfTable2` 时回退 `GetIfTable`
 8. 心跳/多视角探测/更新提示的边界：心跳上报地址即凭据，泄露后只能伪造「还活着」；多视角 worker 只读（拉目标 + 报结果）；
    更新检查默认关闭，开启后只提示不自动升级
+9. 容器指标仅覆盖 Linux cgroup v2 上的 Docker 容器（systemd 或 cgroupfs 驱动；不含 Podman / containerd 直接运行与 Kubernetes Pod）；
+   只保留最新快照（不画容器历史曲线），且服务端需先于 Agent 升级后才接受新增的 `containers` 字段
 
 ---
 
@@ -1814,4 +1897,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.59.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.60.0）。

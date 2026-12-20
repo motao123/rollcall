@@ -368,7 +368,9 @@ func TestS3TargetLifecycleAndSignature(t *testing.T) {
 	s := st.(*s3Target)
 	s.now = func() time.Time { return time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC) }
 	u := s.objectURL("x.rcbk", nil)
-	if signOnlyForTest(s, http.MethodPut, u, []byte("abc")) != signOnlyForTest(s, http.MethodPut, u, []byte("abc")) {
+	sig1 := signOnlyForTest(s, http.MethodPut, u, []byte("abc"))
+	sig2 := signOnlyForTest(s, http.MethodPut, u, []byte("abc"))
+	if sig1 != sig2 {
 		t.Fatal("同一时刻同一请求的签名应一致")
 	}
 }

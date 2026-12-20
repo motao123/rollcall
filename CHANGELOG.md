@@ -3,6 +3,189 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.60.0（2026-12-20，对外转化与护栏 + 探测增强 + 文档站 + 容器与温度采集 + 结构拆分 + 前端 ESM 化）
+
+对应 `docs/comparison-2026-12-20.md` 的 P0-1 ~ P0-5、P1-1（第一步：原生 ES 模块化）、P1-2、P1-5、P1-6（文档站 + API 参考页 + Markdown 全量化）、P1-3 第一批（Docker 容器指标）与第二批（多传感器温度明细）、P2-3 第一批（状态徽章）、P2-4 与 P2-8（通知通道补齐到 18 个）；另完成 P0-5 遗留的 staticcheck 存量清零并转为 CI 门禁。
+
+**文档与分发入口**：
+- 新增英文入口 `README_EN.md`（定位、截图、功能、架构、Docker 快速开始、`ROLLCALL_*` 配置表、已知限制与文档索引）；
+  中文 README 顶部重排为「badge + 双语文档切换 + 首屏截图 + Docker 一行启动」，原 5 步二进制安装收进折叠块
+- `Dockerfile` 构建阶段改用 `--platform=$BUILDPLATFORM` + `TARGETOS/TARGETARCH` 原生交叉编译（多架构无需 QEMU）；
+  容器默认配置改由 `ROLLCALL_ADDR / ROLLCALL_DATA / ROLLCALL_ALLOW_INSECURE` 提供，去掉写死的 `CMD`；
+  构建期 `RUN -version` 移除（多架构下需模拟执行目标二进制）
+- `deploy/docker-compose.yml` 默认改用官方镜像 `ghcr.io/motao123/rollcall`（保留注释掉的自构建段），配置全部走环境变量;
+  `deploy/rollcall.env.example` 重写：区分「专用变量」「作为 flag 默认值的 ROLLCALL_*」「仅命令行参数」三类
+
+**服务端环境变量映射（P0-3）**：
+- `cmd/server/envconfig.go` 新增 `envStr/envBool/envInt/envDuration`；17 个高价值参数支持环境变量默认值
+  （`ROLLCALL_ADDR/DATA/PANEL_LINK/TIMEZONE/TRUSTED_PROXIES/TLS_CERT/TLS_KEY/ALLOW_INSECURE/ALLOW_PRIVATE_PROBES/ALLOW_PRIVATE_NOTIFY/ALLOW_PRIVATE_OFFSITE/INSECURE_PROBE_TLS/UPDATE_CHECK/AGENT_DIR/BACKUP_DIR/BACKUP_INTERVAL/BACKUP_KEEP`），
+  显式 flag 永远优先；值非法时启动前 Fatal。新增 `envconfig_test.go` 覆盖默认值回退、空白、多形态布尔与时长
+
+**CI 与安全护栏（P0-2 / P0-5）**：
+- `.github/workflows/ci.yml`：新增 `docker` job（main 验证构建、tag 推送 GHCR：amd64/arm64/armv7，仅 `push` 且 `needs: [test, race, ui]`）、
+  新增 `windows` job（windows-latest 跑 `collect` + `model` 单测）、`go test` 改为带覆盖率并输出总计、
+  新增 `govulncheck` 门禁与 `staticcheck`（advisory，存量 11 条待清）；Go 版本三处统一为 **1.27.5**
+- `go.mod` 升至 `go 1.27.5`：govulncheck 实测 1.27.3 命中 5 个标准库漏洞（GO-2026-7052/7051/7049/7038/6859，修复于 1.27.4/1.27.5），
+  升级后 `No vulnerabilities found.`
+- 新增 `.github/dependabot.yml`（仅跟踪 GitHub Actions）、Issue 表单（bug_report / feature_request / config）、PR 模板
+- 新增 `CONTRIBUTING.md`（英文 + 「中文速览」）、`CODE_OF_CONDUCT.md`（Contributor Covenant 2.1）；仓库开启 Discussions 并补充 topics
+
+**测试补充（P0-5）**：
+- 新增 3 个 fuzz target：`agentwire.FuzzParseCaps`、`agentwire.FuzzParseCertPin`、`sanitize.FuzzString`
+- fuzz 首跑即发现真实缺陷：`ParseCaps` 先按 64 字节截断，随后 `ToLower` 把非法 UTF-8 字节替换为 U+FFFD（1 字节→3 字节），
+  结果可膨胀到约 192 字节，突破 `maxCapsLen` 上限；修复为规整后在 token 边界再截断（单 token 超长归为 `none`），
+  失败用例保留在 `internal/agentwire/testdata/fuzz/FuzzParseCaps/9c91e5c562cd78df`，并加确定性回归测试
+
+**本地验证**：Go 1.27.5 下 `go vet ./...`、`go test -count=1 ./...` 全绿（31 个包）；三个 fuzz target 短时运行通过；
+`tools/check-contrast.mjs`、`tools/frontend-unit.mjs`（30/30）、`monitor-panel/build.mjs --check` 通过。
+（本机无 Docker，镜像构建未经本地实测，交由 CI `docker` job 验证。）
+
+**P1-2 探测能力增强（HTTP 请求选项与响应断言）**：
+- 模型 `Service` 新增 `method`（GET 默认 / HEAD / POST）、`headers`、`body`、`assertKeyword`、
+  `assertJsonPath`、`assertJsonEquals`（均可省略，旧快照与旧客户端完全兼容）；
+  `ServiceResult` 新增 `certIssuer` / `certExpiresAt`（立即检测结果附带叶证书颁发者与到期 Unix 秒）
+- `probe.ValidateHTTPOptions`：请求头最多 20 个、总长 ≤8KB、单值 ≤1KB，名称按 RFC 7230 tchar 校验，
+  禁止覆盖 `Host`/`Content-Length`/`Transfer-Encoding`/`Connection`/`Upgrade`/`TE`/`Trailer`/`Expect` 及代理认证头，
+  值禁止 CR/LF/控制字符；请求体仅 POST 且 ≤4KB；`HEAD` 不能配断言；JSON 路径只接受点分字段与数组下标。
+  入库（`normalizeService`，runner 未启用时也生效）与运行期（`Runner.ValidateService`）分别校验
+- `doHTTP`：按配置发送方法与请求体、逐项 `Header.Set`（可覆盖默认 UA）；状态码健康时评估断言，
+  响应体经 `LimitReader` 读取前 64KB（未配置断言不读取）；JSON 解析启用 `UseNumber` 并拒绝「合法 JSON + 尾随垃圾」；
+  断言失败置 `OK=false` 且 `detail` 写明原因
+- 管理接口：POST 接收新增字段；PUT 用指针字段接收，省略/null 保持旧值、显式空串与 `{}` 才清除；
+  非 HTTP 类型在规整阶段清空这些选项；OpenAPI `Service` schema 同步
+- 管理台服务弹窗新增请求方法、请求头文本域（每行 `Name: value`，忽略空行与 `#` 注释）、请求体文本域、
+  三个断言输入框；「检测」提示条在证书天数后追加颁发者
+- 新增测试：`internal/probe/http_options_test.go`（校验矩阵、请求选项生效、关键字/JSON 断言 11 种情形、
+  非 JSON/尾随垃圾/500 短路、64KB 截断边界、证书颁发者）与 `internal/web/service_options_test.go`
+  （创建/默认 GET/PUT 省略保留/显式清空/非 HTTP 忽略/6 类非法选项 400）
+
+**P1-6 文档站第一批（GitHub Pages 静态站点 + API 参考页）**：
+- 新增 `site/`：零依赖静态文档站 —— 中文首页 `index.html`、英文首页 `en/index.html`、API 参考 `api.html`、
+  共享样式 `assets/site.css`（浅色/深色跟随系统、无外部资源、移动端响应式）与渲染脚本 `assets/api.js`
+- `site/build.mjs`（仅用 Node 内置模块）：输出到 `site/dist/`（已加入 `.gitignore`），复制页面/资源与
+  `docs/screenshots/*.png`；`--spec <openapi.json>` 把运行时规范写成 `assets/openapi.js` 中的
+  `window.__ROLLCALL_OPENAPI__`（不依赖 HTTP 服务或 CORS，Pages 子路径与本地 `file://` 都能渲染）
+- API 参考页按规范渲染：概览/鉴权方式/curl 示例、8 个 v1 操作（方法徽章、参数表、响应码与响应体）、
+  6 个数据模型（属性表、必填标记、枚举、嵌套字段折叠展开、`$ref` 跳转到模型锚点）；全部用 DOM API 构建节点，不拼接 innerHTML
+- `.github/workflows/pages.yml`：push main（`site/**`、截图、`openapi.go`、工作流自身）或手动触发 → 构建服务端并起临时
+  demo 实例抓取 `/api/v1/openapi.json` → `node site/build.mjs --spec` → 上传并部署 Pages（`configure-pages` / `upload-pages-artifact` / `deploy-pages`）
+- 仓库 Pages 已通过 API 启用（`build_type=workflow`，站点 `https://motao123.github.io/rollcall/`）；
+  中文/英文 README 顶部加入文档站与 API 参考链接
+- 本地验证：以 demo 实例抓取的规范构建站点，用无头 Chromium 截图核对中文首页、英文首页、API 参考页与窄屏布局
+  （482px 下无横向溢出；DOM 断言 8 个操作 / 6 个模型 / 侧栏占位清理 / 3 处 `$ref` 链接）；`node --check` 通过
+- 未含：在线 Demo 托管（需要可用域名或低配实例，待提供）、文档正文从 Markdown 自动生成（当前深链回 GitHub 原文）
+
+**P2-4 配置文件体系（`-config` / `ROLLCALL_CONFIG`）**：
+- 新增 `cmd/server/configfile.go`：最小 TOML 子集解析（平铺 `key = value`；双引号字符串支持 `\\ \" \n \t \r` 转义、单引号字面量、`true/false`、整数/小数；引号外的 `#` 为注释；不支持 `[section]`/数组/内联表；重复键、非法键名、未知项、取值类型不符均带行号报错）
+- 优先级固定为 **显式命令行参数 > `ROLLCALL_*` 环境变量 > 配置文件 > 内置默认值**：配置文件在 `flag.Parse()` 之后应用，`flag.Visit` 跳过显式设置项，`flagEnvKeys` 跳过已有非空环境变量的项；`-config` 本身也可由 `ROLLCALL_CONFIG` 指定
+- 拒绝把一次性控制开关写进配置：`config` / `demo` / `version` / `reset-admin-password`
+- 新增 `deploy/rollcall.toml.example`（全部常用参数的分组注释模板）；`deploy/rollcall.env.example`、README、README_EN 同步说明
+- 测试 `cmd/server/configfile_test.go`：取值解析与 15 类语法错误、三级优先级（文件 / 环境变量 / 命令行）、6 类应用错误、环境映射表一致性；进程级冒烟：配置文件写 `addr=127.0.0.1:19117`、命令行传 `-addr 127.0.0.1:19118`，实际只监听 19118（`/healthz` 200，19117 不可达）
+
+**P2-3 第一批：公开状态 SVG 徽章 `/badge.svg`**：
+- 新增 `internal/web/statusbadge.go`：shields 风格双段 SVG（`role="img"` + `<title>`，圆角裁剪，11px 字体，CJK 按 11px/其余 6.6px 估算宽度）
+- 路由以 `authPublic + publicGate + rejectNonGET` 登记：状态页关闭时 404；设置访问令牌时同样校验 `?t=`；非 GET/HEAD 返回 405
+- 参数：`metric=status`（默认，`operational` 绿 / `degraded` 琥珀 / `outage` 红 / `no data` 灰；与公开页同口径，先判故障再判无数据）与 `metric=uptime`（可见节点 24h 平均可用率，≥99.9% 绿、≥95% 琥珀、其余红，无采样为 `n/a`）；`label=` 自定义左侧标签（去控制字符、限 24 字符，默认 `rollcall`）
+- 仅输出聚合状态（逐台隐藏的节点不计入、不含任何节点明细）；标签与文案经 `html.EscapeString` 转义；响应头 `image/svg+xml; charset=utf-8`、`Cache-Control: public, max-age=60`、`X-Content-Type-Options: nosniff`
+- 新增 `internal/web/statusbadge_test.go`：uptime 分档、文本转义与宽度、无数据/隐藏全部/服务异常（outage 优先于 no data）、在线与 operational、自定义标签、公开页开关与令牌门禁、非法 metric 400、POST 405
+- 冒烟：演示实例 `/badge.svg`、`?metric=uptime`、`?label=` 均返回预期 SVG，非法 metric 400 / POST 405；无头 Chromium 渲染两枚徽章核对视觉效果
+
+**staticcheck 存量清零并转为 CI 门禁（P0-5 后续）**：
+- `webauthn` 迁移到 Go 1.26 新 crypto API（消除 30 条 SA1019）：新增 `parseP256PublicKey`（`ecdsa.ParseUncompressedPublicKey` 校验曲线上点）与 `pubKeyXY`（`PublicKey.Bytes()` 取定宽坐标），
+  移除 `PublicKey.X/Y`、`Curve.IsOnCurve` 与 `bytesToBigInt`；注册/验签路径行为与错误文案不变；测试用 `pubCoords`/`coseKeyOf` 辅助函数替换弃用字段，
+  「31 字节剥前导零坐标」兼容用例仍刻意构造 trimmed 坐标验证
+- 清理死代码与提示：删除未使用的 `describeTrend`、`readLimited`、`passkeyChallengeStore`、`statusGateEnabled`、`procGetLogicalDriveStr`；
+  `icmpPayload` 常量移入 `icmp_linux.go`（仅 Linux 实现引用，修复 Windows 目标 U1000）；`plaintext_redirect` 合并冗余 `HasSuffix`+`TrimSuffix`；
+  3 处错误文案按 ST1005 调整（不再以大写或标点结尾）；`offsite_test.go` 相同表达式比较拆成两次赋值；顺带移除随之闲置的导入
+- CI `staticcheck` 去掉 `continue-on-error` 并将版本钉死为 `v0.8.2`；本地以 Windows 与 `GOOS=linux` 双目标复核均 0 告警，`GOOS=linux go vet ./...` 通过
+
+**P2-8 通知通道补齐（15 → 18：Matrix / Microsoft Teams / PagerDuty）**：
+- `channels.go` 新增 3 个表驱动通道定义（前端表单、必填校验、敏感字段脱敏自动生效），`notify.go` dispatch 注册对应发送函数
+- 新增 `channels_more.go`：
+  - **Matrix**：`PUT {homeserver}/_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}`，`Authorization: Bearer` 鉴权；校验房间 ID 以 `!` 开头且不含空白/斜杠/`?#`；正文 32000 字符截断；失败只回状态码与标准 `errcode`
+  - **Microsoft Teams**：向 Workflows / Webhook 回调 POST `message + AdaptiveCard 1.4`（标题加粗 + 正文，正文 8000 字符截断），接受 202 等 2xx
+  - **PagerDuty Events API v2**：告警 `trigger`（`summary/source/severity/timestamp/custom_details`，severity 映射 info→info、critical/error→critical、其余 warning），恢复 `resolve` 复用同一 `dedup_key`（由 node/rule 维度 SHA-256 前 8 字节稳定计算）；自定义 `apiUrl` 默认 `https://events.pagerduty.com/v2/enqueue`
+- 三个通道共用 `httpClient`（netguard + 不跟随 3xx）并只回状态码/平台错误码，不回显响应体与 URL
+- 新增 `channels_more_test.go`：通道定义与脱敏字段、空配置必填校验、Matrix 方法/路径/鉴权/消息体/错误码/非法参数本地拒绝、Teams Adaptive Card 结构与 500、PagerDuty trigger/resolve 同 dedup_key、severity 映射、缺 routingKey 与 400
+- 文档同步：README 通道表（15→18 个并补 3 行）、README_EN、文档站中/英文首页卡片、落地记录
+
+**P1-6 第二批：Markdown 文档站点化（`site/md.mjs` + 6 篇文档页）**：
+- 新增 `site/md.mjs` 零依赖 Markdown 渲染器（仅用 JS 内置能力）：ATX 标题（跳过一级标题）、围栏代码块（``` / ~~~，含列表内缩进代码块）、引用块（递归）、有序/无序列表（嵌套、续行、惰性续行）、GFM 表格（对齐、单元格行内代码、`\|` 转义、外层 `.table-wrap`）、水平线、段落中文软换行智能拼接；行内支持 `code`、粗体/斜体/删除线、图片、链接、自动链接
+- 安全：一律先转义再拼接受控标签，原始 HTML 不 passthrough；链接协议白名单仅 http/https/mailto/tel/#；标题生成 GitHub 风格锚点并自动去重
+- 链接重写：文档内相对 Markdown 链接映射到站内页面（如 CONTRIBUTING → `security.html`、`architecture.html`），未映射的相对路径回退到 GitHub `blob/main` 源文件；图片映射到站点截图目录或 GitHub raw
+- `site/build.mjs` 渲染 6 篇文档到 `site/dist/docs/*.html`（架构说明 / 运维手册 / 发版验收清单 / 同类项目对比 / 贡献指南 / 安全策略），统一模板含顶栏、侧栏文档导航、本页目录（h2/h3，桌面限高滚动、移动端静态展开）与源文件链接；新增 `.doc-body` 文档正文样式
+- 文档首页中英文卡片改为站内链接并补充「安全策略与设计边界」卡片；`pages.yml` 触发路径补充 `docs/**/*.md`、`CONTRIBUTING.md`、`SECURITY.md`
+- 校验：6 篇全部生成（目录项 12 / 37 / 9 / 21 / 7 / 3）；表格数量与源文件分隔行逐一相等（9 / 6 / 9 / 7 / 1 / 0）；标签配对平衡（div/table/ul/ol/li/pre/code/blockquote/p）；无残留 Markdown 标记（唯一 `**` 位于行内代码内）；无头 Chromium 截图核对架构、运维、对比与贡献指南移动端布局
+
+**P1-3 第一批：Docker 容器指标（cgroup v2 只读采集）**：
+- 采集（`internal/collect/containers.go`，平台无关解析逻辑接收可注入的根目录与时间戳，便于任意平台单测）：
+  `Collector` 内嵌 `containerTracker`，Linux `Collect` 每次采样遍历 `/sys/fs/cgroup` 的两种 Docker 布局
+  （systemd 驱动 `system.slice/docker-<id>.scope`、cgroupfs 驱动 `docker/<id>`），读取
+  `cpu.stat`（`usage_usec`）、`memory.current`、`memory.stat`（`inactive_file`）、`memory.max`、`pids.current`、
+  `memory.events`（`oom_kill`），并从 `/var/lib/docker/containers/<id>/config.v2.json` 取名称与镜像（只读一次并缓存，读不到时名称回退 12 位短 ID）；
+  只认 12–64 位小写十六进制 ID 且目录带统计文件；全程只读、不调用 `docker` 命令、不新增 `os/exec` 依赖
+- 指标口径：CPU% 由两次采样 `usage_usec` 差分除以墙钟间隔（100 = 1 核，与 `docker stats` 同口径，可超过 100%；
+  首次采集与计数器回退记 0，上限 `100 × 核数`）；内存工作集 = `memory.current − inactive_file`（缓存抖动导致反向时不下溢）；
+  `memory.max` 为 `max` 时按 0（不限制）；按内存倒序最多上报 12 个；容器全部退出时清空基线与元数据缓存
+- 模型与服务端：`model.Metrics` 新增 `containers`（`model.ContainerInfo`：`id/name/image/cpuPct/memUsed/memLimit/pids/oomKills`，可省略），
+  新增上报字段要求**先升级服务端、再升级 Agent**（服务端 `DisallowUnknownFields`）；`sanitizeMetrics` 入口清洗条数（12）、
+  ID/名称/镜像文本（控制字符与长度）与数值（CPU% 0–102400、`memUsed ≤ memLimit`、负进程数归零）
+- 能力与界面：`DetectCaps` 新增 `containers`（本机使用 cgroup v2 即具备采集条件，空列表代表无运行中容器）；节点详情「采集明细」新增容器区块
+  （名称 + CPU% 一行、工作集/上限 + OOM 徽标一行，悬停显示镜像与短 ID；独立两行布局避免在 268px 侧栏里被省略号裁切徽标），
+  空态区分「没有运行中的容器 / 本机不支持 / 旧 Agent 未上报」；演示数据 n15 节点提供 3 个示例容器（含 OOM 徽标）与 `containers` 能力
+- 测试：`internal/collect/containers_test.go`（ID 校验、两种 cgroup 布局与干扰目录、内存/上限/pids/OOM 解析、`max` 语义、
+  `inactive_file` 不下溢、元数据回退与清洗、CPU 差分/计数器回退/上限夹取、元数据缓存与退出清理、14→12 截断）、
+  `internal/web/containers_test.go`（入口清洗矩阵 + 上报到节点详情接口的端到端流动）；`TestDetectCapsShape` 改为校验已知能力集合且不重复
+- 校验：Windows 本机 `go test ./internal/collect/ ./internal/web/ ./cmd/server/` 全绿；`GOOS=linux go build ./...` 与 `GOOS=linux go vet ./...` 通过；
+  演示实例无头浏览器实测：n15 容器区块 3 行完整、OOM 徽标位于面板内不被裁切、1366px 与 390px 均无横向溢出、n01 空态说明正确；
+  `tools/ui-check.mjs` 62/62、`frontend-unit` 30/30、`check-contrast` fail=0
+- 文档同步：README（核心功能、采集方式表与 Docker 摘要口径、已知限制第 9 条）、README_EN、文档站中/英文首页卡片、落地记录
+
+**P1-3 第二批：多传感器温度明细（`temps`）**：
+- 采集（`internal/collect/temps.go`，平台无关解析接收 hwmon 目录，便于任意平台单测）：`readTempsFrom` 遍历各 hwmon 芯片的
+  `temp*_input`，名称由芯片 `name` 与 `tempN_label` 拼接（缺标签回退 `chip tempN` / `<hwmon 目录名> tempN`），
+  经 `sanitize.Text` 清洗控制字符并限长 64 字节；只认 >0 读数（恒 0 伪传感器、负值、坏读数跳过）；按温度降序、最多 12 个；
+  删除旧 `readTempC` / `readTempCFrom`，`Collect` 取明细 `[0].C` 作为历史字段 `TempC`（告警与聚合口径不变）
+- 模型与服务端：`model.Metrics` 新增 `temps`（`model.TempInfo{name,c}`）；`sanitizeMetrics` 新增温度入口清洗——
+  `TempC` 与每条 `temps.c` 夹到 0–200℃（**同时修复原有隐患**：`TempC` 为 NaN/Inf 时会让 JSON 编码失败、整份 `history.json` 写不出去），
+  明细条数截到 12、名称控制字符剔除并限 64 字节；`temps` 为新增上报字段，需先升服务端再升 Agent
+- 界面：节点详情温度卡片底部新增传感器明细（名称 + 温度，≥85℃ 用告警色；复用 `chart-foot` 自动换行，旧 Agent 无该字段时保持原样）；
+  演示数据 n06 增加随负载起伏的 `tempC`（形成温度曲线）与最新帧 3 个带名称传感器，caps 设为 `temp`
+- 测试：`internal/collect/temps_test.go`（多芯片命名拼接与降序、无效读数过滤、命名回退与清洗、超长截断、超上限截断、
+  空/不存在目录返回 nil）；`internal/web/temps_test.go`（入口清洗矩阵：NaN/Inf/负值/高温夹取、条数、名称清洗、`tempC` 夹取；
+  上报到节点详情的端到端流动）；原 `temp_linux_test.go` 的 `readTempCFrom` 用例迁移为跨平台 `temps_test`
+- 校验：Windows 本机 `go test ./internal/collect/ ./internal/web/ ./cmd/server/` 全绿；`GOOS=linux go build ./...` 通过；
+  演示实例无头浏览器实测 n06 温度卡片列出 3 个传感器明细、1366px 与 390px 均不越界、n15 无温度数据时说明仍正确；
+  `tools/ui-check.mjs` 62/62、`frontend-unit` 30/30、`check-contrast` fail=0
+- 文档同步：README（核心功能、采集方式表与温度明细口径）、README_EN、文档站中/英文首页卡片、落地记录
+
+**P1-5：消费侧存储窄接口 + `internal/web` 同包域拆分（不做行为变更）**：
+- `internal/web/web.go`（3,057 行）按 § 分段注释拆为同包 8 个文件，原 `web.go` 仅保留 Server/Config 与构造、鉴权级别、`routes()` 路由表、
+  `validateRoutes`、`Handler`、鉴权/压缩/公共头中间件与响应工具（788 行）；其余为 `report.go`（上报与 `sanitizeMetrics`/`sanitizeHost`）、
+  `views.go`（节点/概览/服务/告警/资产视图与公开状态摘要）、`util.go`（状态栏/可用率/成本等纯函数）、`admin_nodes.go`、
+  `admin_services.go`、`admin_settings.go`、`admin_rules.go`；导出面不变、保持单包
+- 消费侧存储接口：新增 `internal/web/storeapi.go`（`storeAPI`，84 个被 web 实际调用的方法，签名由 store 导出方法生成）与
+  `internal/alert/storeapi.go`（`storeAPI`，16 个方法），`backupjob.Config.Store` 改为 `ConfigStore`（仅 `ExportConfig`）；
+  `web.Server.st`、`web.New`、`alert.Engine.st`、`alert.New` 改收接口类型，各包以 `var _ … = (*store.Store)(nil)` 编译期断言守住契约；
+  `backupjob` 生产代码不再 import `store`（适配断言放在 `store_compat_test.go`）。测试全部以真实 `*store.Store` 注入，行为无变化
+- 校验：Go 1.27.5 下 `gofmt` 无输出、`go vet ./...` 与 `GOOS=linux go vet ./...` 通过、`staticcheck`（Windows 与 `GOOS=linux` 双目标）0 告警、
+  `go test -count=1 ./...` 31 个包全绿。纯重构不改前端与 HTTP 契约，未重跑 UI 断言
+- 文档同步：`docs/architecture.md` 补充「存储消费侧接口」与「`internal/web` 同包域拆分」说明
+
+**P1-1 第一步：管理台原生 ES 模块化（零打包链不变）**：
+- `index.html` 由 13 个经典 `<script src="/app-*.js">` 改为仅一个 `<script type="module" src="/app.js">` 入口；
+  13 个脚本全部改为原生 ES 模块（去掉 `'use strict'`，模块默认严格模式），按跨文件引用生成显式 `import`/`export`：
+  217 个顶层声明中 107 个被其他模块引用并导出、共 289 条 import 绑定（按原模块顺序分文件；导出与引用一一对应、无未使用导出）
+- 可变全局收敛：`liveStream` 从 `app-settings.js` 归位到入口 `app.js`；`serverTheme` 跨模块赋值的 3 处改为调用 `setServerTheme()`，
+  读取仍走 live binding；`app.js` 暴露只读巡检桥 `window.__rcTestHooks`（`setBusy` / `toast` / `openToastHistory`）供 `tools/ui-check.mjs` 断言调用
+- 护栏与测试：`tools/frontend-unit.mjs` 脚本清单断言改为校验「仅一个 type=module 入口 + 无经典脚本标签 + 无孤儿模块 + 导入目标存在」
+  （33 通过：新增 import/export 契约与顶层重名校验）；`tools/ui-check.mjs` 3 处页面内断言改走巡检桥（仍 62/62）；新增 Go 测试 `TestAdminBundleIsNativeESM`
+  （入口标签、无 `'use strict'` 残留、每个模块有 import/export）；`docs/architecture.md`、`CONTRIBUTING.md`、`README.md` 同步
+- 校验：演示实例无头浏览器实测 13 个模块按 import 图全部加载、`toast`/`state`/`render` 不再泄漏到 `window`；
+  10 个路由（概览/节点/详情/对比/服务/告警/台账/状态页/审计/设置）+ 设置页 6 个标签 + 主题切换/命令面板全部渲染且 `window.__rcClientErrors()` 为空；
+  未登录登录层渲染正常；`tools/ui-check.mjs` 62/62、`frontend-unit` 33/33、`check-contrast` fail=0
+- 未含（P1-1 后续）：拆 `app-settings.js`（约 125KB 单模块）为更小子模块；JSDoc/`tsc --checkJs` 或 ESLint 静态检查护栏
+
 ### v1.59.0（2026-12-19，前端交互收尾 + ICMPv6 + Windows 采集增强）
 
 **三端共享设计令牌（tokens.css）**：

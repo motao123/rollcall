@@ -1,0 +1,217 @@
+package main
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseConfigValues(t *testing.T) {
+	src := "\ufeff# 顶层注释\r\n" +
+		"addr = \"127.0.0.1:19080\"   # 行尾注释\r\n" +
+		"data = '/opt/rollcall/data#not-comment'\r\n" +
+		"backup-interval = \"24h\"\n" +
+		"backup-keep = 14\n" +
+		"cny-rate = 7.25\n" +
+		"window = -1.5\n" +
+		"allow-private-probes = true\n" +
+		"update-check = false\n" +
+		"escaped = \"line1\\nline2\\t\\\"q\\\"\\\\end\"\n" +
+		"has-hash = \"a#b\"\n" +
+		"\n" +
+		"   \n"
+	entries, err := parseConfig([]byte(src))
+	if err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+	want := map[string]string{
+		"addr":                 "127.0.0.1:19080",
+		"data":                 "/opt/rollcall/data#not-comment",
+		"backup-interval":      "24h",
+		"backup-keep":          "14",
+		"cny-rate":             "7.25",
+		"window":               "-1.5",
+		"allow-private-probes": "true",
+		"update-check":         "false",
+		"escaped":              "line1\nline2\t\"q\"\\end",
+		"has-hash":             "a#b",
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("应解析 %d 项，实际 %d: %+v", len(want), len(entries), entries)
+	}
+	for _, e := range entries {
+		if w, ok := want[e.key]; !ok || w != e.raw {
+			t.Errorf("%s = %q，期望 %q", e.key, e.raw, w)
+		}
+	}
+}
+
+func TestParseConfigErrors(t *testing.T) {
+	cases := []struct {
+		name, src, wantErr string
+	}{
+		{"段落不支持", "[server]\naddr = \"x\"\n", "[section]"},
+		{"缺少等号", "addr \"x\"\n", "缺少 '='"},
+		{"非法键名", "Addr = \"x\"\n", "配置项名称无效"},
+		{"下划线键名", "backup_keep = 1\n", "配置项名称无效"},
+		{"重复键", "addr = \"a\"\naddr = \"b\"\n", "重复"},
+		{"缺少取值", "addr = \n", "缺少取值"},
+		{"裸字符串", "addr = 127.0.0.1:19080\n", "无效"},
+		{"数组不支持", "addr = [\"a\"]\n", "无效"},
+		{"未闭合双引号", "addr = \"abc\n", "缺少结尾双引号"},
+		{"引号后多余内容", "addr = \"abc\" def\n", "引号后存在多余内容"},
+		{"不支持的转义", "addr = \"a\\q\"\n", "不支持的转义"},
+		{"单引号未闭合", "addr = 'abc\n", "缺少结尾单引号"},
+		{"单引号多余", "addr = 'a'b'\n", "多余的单引号"},
+		{"小数点不完整", "cny-rate = 7.\n", "无效"},
+		{"单独小数点", "cny-rate = .5\n", "无效"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := parseConfig([]byte(c.src))
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("期望错误含 %q，实际 %v", c.wantErr, err)
+			}
+		})
+	}
+}
+
+func newTestFlagSet() *flag.FlagSet {
+	fs := flag.NewFlagSet("rollcall-server", flag.ContinueOnError)
+	fs.String("addr", envStr("ROLLCALL_ADDR", "127.0.0.1:19080"), "")
+	fs.Int("backup-keep", envInt("ROLLCALL_BACKUP_KEEP", 14), "")
+	fs.Duration("backup-interval", envDuration("ROLLCALL_BACKUP_INTERVAL", 24*time.Hour), "")
+	fs.Bool("allow-private-probes", envBool("ROLLCALL_ALLOW_PRIVATE_PROBES", false), "")
+	fs.Float64("cny-rate", 7.2, "")
+	fs.Bool("demo", false, "")
+	return fs
+}
+
+func flagString(fs *flag.FlagSet, name string) string {
+	return fs.Lookup(name).Value.String()
+}
+
+func clearTestEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{
+		"ROLLCALL_ADDR", "ROLLCALL_BACKUP_KEEP", "ROLLCALL_BACKUP_INTERVAL",
+		"ROLLCALL_ALLOW_PRIVATE_PROBES", "ROLLCALL_CONFIG",
+	} {
+		t.Setenv(k, "")
+	}
+}
+
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "rollcall.toml")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestApplyConfigFilePrecedence(t *testing.T) {
+	clearTestEnv(t)
+	path := writeConfig(t, `
+# 配置文件样例
+addr = "0.0.0.0:8080"
+backup-keep = 7
+backup-interval = "6h"
+allow-private-probes = true
+cny-rate = 7.5
+`)
+
+	// 1) 无命令行 / 无环境变量：配置文件全部生效
+	fs := newTestFlagSet()
+	if err := fs.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	n, err := applyConfigFile(path, fs)
+	if err != nil || n != 5 {
+		t.Fatalf("应应用 5 项，实际 %d, err=%v", n, err)
+	}
+	if flagString(fs, "addr") != "0.0.0.0:8080" || flagString(fs, "backup-keep") != "7" ||
+		flagString(fs, "backup-interval") != "6h0m0s" || flagString(fs, "allow-private-probes") != "true" ||
+		flagString(fs, "cny-rate") != "7.5" {
+		t.Fatalf("配置值未生效: addr=%s keep=%s interval=%s probes=%s cny=%s",
+			flagString(fs, "addr"), flagString(fs, "backup-keep"), flagString(fs, "backup-interval"),
+			flagString(fs, "allow-private-probes"), flagString(fs, "cny-rate"))
+	}
+
+	// 2) 环境变量优先于配置文件（默认值在注册 flag 时已由 envStr 读取）
+	t.Setenv("ROLLCALL_ADDR", "10.0.0.1:9999")
+	fsEnv := newTestFlagSet()
+	if err := fsEnv.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	n, err = applyConfigFile(path, fsEnv)
+	if err != nil || n != 4 {
+		t.Fatalf("环境变量覆盖时应只应用其余 4 项，实际 %d, err=%v", n, err)
+	}
+	if flagString(fsEnv, "addr") != "10.0.0.1:9999" {
+		t.Fatalf("环境变量应优先于配置文件，addr=%s", flagString(fsEnv, "addr"))
+	}
+	if flagString(fsEnv, "backup-keep") != "7" {
+		t.Fatalf("未设环境变量的项仍应来自配置文件，backup-keep=%s", flagString(fsEnv, "backup-keep"))
+	}
+
+	// 3) 显式命令行参数优先于配置文件与环境变量
+	fsCLI := newTestFlagSet()
+	if err := fsCLI.Parse([]string{"-backup-keep", "99", "-addr", "127.0.0.1:2"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err = applyConfigFile(path, fsCLI)
+	if err != nil || n != 3 {
+		t.Fatalf("命令行显式设置时应只应用其余 3 项，实际 %d, err=%v", n, err)
+	}
+	if flagString(fsCLI, "backup-keep") != "99" || flagString(fsCLI, "addr") != "127.0.0.1:2" {
+		t.Fatalf("命令行参数应优先: keep=%s addr=%s", flagString(fsCLI, "backup-keep"), flagString(fsCLI, "addr"))
+	}
+	if flagString(fsCLI, "backup-interval") != "6h0m0s" {
+		t.Fatalf("其余项应来自配置文件: interval=%s", flagString(fsCLI, "backup-interval"))
+	}
+}
+
+func TestApplyConfigFileErrors(t *testing.T) {
+	clearTestEnv(t)
+	cases := []struct {
+		name, content, wantErr string
+	}{
+		{"未知配置项", "no-such-flag = 1\n", "未知配置项"},
+		{"禁止 demo", "demo = true\n", "不能在配置文件中设置 demo"},
+		{"禁止 config", "config = \"/etc/rollcall.toml\"\n", "不能在配置文件中设置 config"},
+		{"取值类型不符", "backup-keep = \"seven\"\n", "取值无效"},
+		{"时长格式不符", "backup-interval = \"soon\"\n", "取值无效"},
+		{"语法错误带行号", "addr = \"a\"\n[section]\n", "第 2 行"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path := writeConfig(t, c.content)
+			fs := newTestFlagSet()
+			if err := fs.Parse(nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := applyConfigFile(path, fs); err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("期望错误含 %q，实际 %v", c.wantErr, err)
+			}
+		})
+	}
+	if _, err := applyConfigFile(filepath.Join(t.TempDir(), "missing.toml"), newTestFlagSet()); err == nil {
+		t.Fatal("文件不存在应报错")
+	}
+}
+
+// TestFlagEnvKeysSanity 防止 env 映射表被写成大写键名或漏掉常见项。
+func TestFlagEnvKeysSanity(t *testing.T) {
+	if len(flagEnvKeys) != 17 {
+		t.Fatalf("flagEnvKeys 应有 17 项（与 main.go 的环境变量映射同步），实际 %d", len(flagEnvKeys))
+	}
+	for k, env := range flagEnvKeys {
+		if !validConfigKey(k) || !strings.HasPrefix(env, "ROLLCALL_") {
+			t.Fatalf("映射不合法: %s -> %s", k, env)
+		}
+	}
+}

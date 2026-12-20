@@ -1,0 +1,121 @@
+# Rollcall 服务端配置文件模板（TOML 子集）
+#
+# 用法：rollcall-server -config /etc/rollcall/rollcall.toml
+#   文件权限建议 0600（可能包含 admin-token、通知插件目录等敏感信息）：
+#   install -m 0600 deploy/rollcall.toml.example /etc/rollcall/rollcall.toml
+#   也可用环境变量指定路径：ROLLCALL_CONFIG=/etc/rollcall/rollcall.toml
+#
+# 优先级（从高到低）：
+#   显式命令行参数  >  ROLLCALL_* 环境变量  >  配置文件  >  内置默认值
+#   环境变量在注册参数默认值时读取，因此同名的环境变量永远覆盖本文件。
+#
+# 语法（刻意只支持最小子集，不引入第三方解析器）：
+#   - 每行一个 key = value；key 为对应启动参数去掉前导 "-"，只允许小写字母、数字、连字符
+#   - 字符串用双引号 "…"（支持 \\ \" \n \t \r 转义）或单引号 '…'（字面量，不转义）
+#   - 布尔写 true / false；数字直接书写（整数或小数）
+#   - 时长等带单位的参数写成字符串，如 "24h"、"60s"、"1m"
+#   - # 到行尾为注释（引号内的 # 不是注释）
+#   - 不支持 [section] 分段、数组、内联表、多行字符串
+#   - 未知配置项、重复配置项、取值类型不符都会在启动时报错并指出行号
+#
+# 不能出现在本文件中的一次性控制开关（只能用命令行）：
+#   -config、-demo、-version、-reset-admin-password
+
+# ---------------------------------------------------------------------------
+# 网络与访问（以下 9 项同时有 ROLLCALL_* 环境变量，环境变量优先）
+# ---------------------------------------------------------------------------
+
+# 监听地址；默认只监听回环。对公网提供服务请经反向代理或配置下方 TLS。
+# addr = "127.0.0.1:19080"
+
+# 数据目录（快照、历史分片、备份、主题包、令牌）
+# data = "./data"
+
+# 面板对外地址：用于告警通知里的链接与「一条命令接入」里的主机名；面板设置里也能改，此参数优先
+# panel-link = "https://monitor.example.com"
+
+# 显示与统计时区（IANA 名）。留空跟随系统 TZ；容器里建议显式设置。
+# timezone = "Asia/Shanghai"
+
+# 可信反向代理网段（逗号分隔 CIDR）。反代部署必须配置，否则 Cookie 无 Secure、审计来源 IP 全是网关。
+# trusted-proxies = "127.0.0.1/32"
+
+# 内置 TLS（两项必须同时提供才启用 HTTPS；能走反代时不需要）
+# tls-cert = "/etc/rollcall/tls/fullchain.pem"
+# tls-key = "/etc/rollcall/tls/privkey.pem"
+
+# 允许明文监听非回环地址（仅容器内配合回环端口映射时使用，对公网开放前请改用 TLS）
+# allow-insecure = false
+
+# 允许探测回环 / 私网 / 链路本地目标（默认拒绝，防 SSRF）
+# allow-private-probes = false
+
+# ---------------------------------------------------------------------------
+# 安全边界与出站（同时有环境变量映射）
+# ---------------------------------------------------------------------------
+
+# 允许通知通道访问回环 / 私网目标（自建 Gotify / Bark / Webhook）
+# allow-private-notify = false
+
+# 允许异地备份目标访问回环 / 私网地址（自建 MinIO / Nextcloud / WebDAV）
+# allow-private-offsite = false
+
+# 探测 HTTPS 时跳过证书校验（仅用于自签名目标，不建议）
+# insecure-probe-tls = false
+
+# 设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼）
+# update-check = false
+
+# ---------------------------------------------------------------------------
+# 备份与接入
+# ---------------------------------------------------------------------------
+
+# 自动加密备份目录（默认 <data>/backups；需同时配置口令才启用）
+# backup-dir = "/opt/rollcall/backups"
+
+# 备份间隔（1m–30d）
+# backup-interval = "24h"
+
+# 保留份数（1–365）
+# backup-keep = 14
+
+# 自动备份口令文件（0600，内容至少 8 字符）。更推荐用 ROLLCALL_BACKUP_PASSWORD 环境变量，避免口令落盘。
+# backup-password-file = "/etc/rollcall/backup.pass"
+
+# Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用面板里的「一条命令接入」）
+# agent-dir = "/opt/rollcall/agent"
+
+# 通知插件目录（显式启用本地插件，目录内为 *.json 清单；插件以独立进程运行，需自行审查）
+# notify-plugins = "/opt/rollcall/plugins"
+
+# ---------------------------------------------------------------------------
+# 运行参数（无环境变量映射，仅命令行或本文件可设）
+# ---------------------------------------------------------------------------
+
+# 快照落盘间隔（10s–1h）
+# save-interval = "60s"
+
+# 探测调度粒度（每个服务仍按自身 interval 执行，必须大于 0 且不超过 24h）
+# probe-interval = "10s"
+
+# 历史聚合层保留时长
+# history-1m-retention = "168h"
+# history-5m-retention = "720h"
+# history-1h-retention = "8760h"
+
+# 非 CNY 成本折算 USD 的汇率（0–1000）
+# cny-rate = 7.2
+
+# ---------------------------------------------------------------------------
+# 管理员与 API（敏感项，务必确保文件权限 0600）
+# ---------------------------------------------------------------------------
+
+# 管理 API 令牌（留空则读取/生成 data/admin.token）
+# admin-token = ""
+
+# 面板管理员用户名 / 邮箱（仅首次创建或重置时生效；初始密码建议用 ROLLCALL_ADMIN_PASSWORD 环境变量）
+# admin-user = "admin"
+# admin-email = "you@example.com"
+
+# 兼容用 Basic Auth，格式 "user:password"（面板 UI 不使用，留空不启用）
+# auth = ""

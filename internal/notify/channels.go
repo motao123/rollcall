@@ -186,6 +186,36 @@ var channelDefs = []ChannelDef{
 		},
 	},
 	{
+		Type: "matrix", Label: "Matrix",
+		Desc: "使用 Matrix 客户端登录后，在房间设置 → 高级中复制「内部房间 ID」；建议为通知创建专用 Bot 账号",
+		Fields: []Field{
+			{Key: "homeserverUrl", Label: "Homeserver 地址", Type: "url", Required: true,
+				Placeholder: "https://matrix.example.com", Hint: "例如 https://matrix.org；自动拼接 /_matrix/client/v3"},
+			{Key: "accessToken", Label: "访问令牌", Type: "password", Required: true, Secret: true,
+				Hint: "以 Authorization: Bearer 发送"},
+			{Key: "roomId", Label: "房间 ID", Type: "text", Required: true,
+				Placeholder: "!abc123:example.com", Hint: "以 ! 开头的内部房间 ID，不是 # 别名"},
+		},
+	},
+	{
+		Type: "teams", Label: "Microsoft Teams",
+		Desc: "在 Teams 频道 → 工作流（Workflows）中创建「当收到 Webhook 请求时」流程，复制回调 URL",
+		Fields: []Field{
+			{Key: "webhookUrl", Label: "Webhook URL", Type: "password", Required: true, Secret: true,
+				Placeholder: "https://…logic.azure.com/workflows/…", Hint: "以 Adaptive Card 形式投递到频道"},
+		},
+	},
+	{
+		Type: "pagerduty", Label: "PagerDuty（Events API v2）",
+		Desc: "在 PagerDuty 服务中创建 Events API v2 Integration 并复制 Routing Key；告警恢复时自动发送 resolve",
+		Fields: []Field{
+			{Key: "routingKey", Label: "Routing Key", Type: "password", Required: true, Secret: true,
+				Hint: "32 位 Integration Key"},
+			{Key: "apiUrl", Label: "API 地址（可选）", Type: "url",
+				Default: "https://events.pagerduty.com/v2/enqueue", Hint: "仅自建反向代理时修改"},
+		},
+	},
+	{
 		Type: "webhook", Label: "通用 Webhook",
 		Desc: "以 JSON POST 投递，可对接自建服务或自动化平台",
 		Fields: []Field{

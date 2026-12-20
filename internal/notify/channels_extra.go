@@ -109,7 +109,7 @@ func sendNtfy(o map[string]string, subject, body string) error {
 	for _, c := range topic {
 		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
 		if !ok {
-			return fmt.Errorf("ntfy: topic 只允许字母、数字、-、_、.")
+			return fmt.Errorf("ntfy: topic 只允许字母、数字、-、_ 和点号")
 		}
 	}
 	prio := 3

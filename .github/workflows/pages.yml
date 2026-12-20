@@ -1,0 +1,73 @@
+name: Pages
+
+# 文档站：把 site/ 生成物发布到 GitHub Pages。
+# 需要仓库 Settings → Pages → Source 选择 "GitHub Actions"（或由管理员用 API 设为 workflow）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/**/*.md"
+      - "docs/screenshots/**"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "internal/web/openapi.go"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # 起一个临时 demo 实例，从 /api/v1/openapi.json 拿到运行时规范：
+      # API 参考页因此始终与当前代码的路由表一致，不需要手工维护第二份 spec。
+      - name: build server and capture OpenAPI spec
+        run: |
+          go build -trimpath -buildvcs=false -o /tmp/rollcall-server ./cmd/server
+          ROLLCALL_ADMIN_PASSWORD=ci-pages-spec-1234 /tmp/rollcall-server -demo -addr 127.0.0.1:19080 > /tmp/rollcall-demo.log 2>&1 &
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:19080/healthz >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:19080/api/v1/openapi.json -o /tmp/openapi.json
+          node -e "const s=JSON.parse(require('fs').readFileSync('/tmp/openapi.json','utf8')); if(!s.openapi||!s.paths) process.exit(1); console.log('spec ok:', s.info.title, s.info.version, Object.keys(s.paths).length, 'paths')"
+          kill %1 || true
+
+      - name: build docs site
+        run: node site/build.mjs --spec /tmp/openapi.json
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
