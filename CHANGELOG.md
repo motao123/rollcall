@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-20，事件订阅 Webhook：事件总线 + 签名投递 + 管理台面板）
+### v1.64.0（2026-12-20，事件订阅 Webhook 与管理台「事件订阅」页签）
 
 - **新增 `internal/eventsub`（事件订阅 / Webhook 调度器）**：把节点上下线（`node.status`）、探测可用性翻转（`service.status`）、TLS 证书临期（`cert.expiring`，剩余天数跌破 14 / 7 / 3 / 1 / 0 天档位各触发一次，续期自动重置）与自动备份失败（`backup.failed`）推送给管理员配置的外部地址，另有仅由管理台「测试」按钮触发的 `webhook.test`。订阅存于 settings 键 `webhooks`（最多 32 条）；密钥留空自动生成 48 位十六进制随机值，也可自定义（8–128 字符）。
 - **签名与重试**：请求体为 `{"id":"evt_…","type":"…","ts":…,"data":{…}}` 的 JSON POST；请求头 `X-Rollcall-Event`、`X-Rollcall-Delivery`（同一事件跨重试不变，便于接收方幂等去重）、`X-Rollcall-Timestamp`、`X-Rollcall-Attempt` 与 `X-Rollcall-Signature: sha256=hex(HMAC-SHA256(secret, timestamp + "." + body))`。仅 2xx 视为送达（不跟随 3xx 重定向，单次 10 秒超时），失败按 10s / 1m / 5m / 15m 退避重试至多 5 次（共 5 次尝试）；投递队列上限 1024 条、最近 60 条尝试记录仅存内存，重启后未完成的重试不保留。
