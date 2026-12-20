@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-20，P1-1 收尾：设置模块拆分 + 模块卫生护栏）
+### v1.61.0（2026-12-20，设置模块拆分与前端模块卫生护栏）
 
 - **管理台 `app-settings.js`（2244 行）拆分为 5 个同目录 ES 子模块**：`app-settings-health.js`（实例健康卡片、能力矩阵、标签激活/定位，206 行）、`app-settings-view.js`（`viewSettings` 与 `settingsTemplate`，846 行）、`app-settings-bind.js`（`bindSettingsEvents`，685 行）、`app-settings-agent.js`（节点接入/导入结果/升级/远程恢复辅助，284 行）、`app-settings-panels.js`（心跳、多视角探测、版本更新提示，259 行）；原单文件删除，5 个消费模块的导入路径同步更新。
 - **跨模块可变定时器改为函数接口**：`healthTimer` 由 `app-settings-health.js` 持有，视图模块改为调用 `startHealthTimer()` 重置 5 秒轮询（ES 模块导入绑定只读，原写法在运行期会抛 TypeError）。
