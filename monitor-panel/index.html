@@ -849,7 +849,7 @@ td.n { text-align: right; }
   <div class="wrap topbar-inner">
     <div class="brand">
       <span class="brand-dot" id="brandDot"></span>
-      Rollcall 监控面板
+      <span id="brandName">Rollcall 监控面板</span>
       <span class="brand-sub hide-sm" id="brandSub"></span>
     </div>
     <div class="heartbeat" id="heartbeat" aria-live="polite">
@@ -869,6 +869,7 @@ td.n { text-align: right; }
         </svg>
         <span class="hide-sm">刷新</span>
       </button>
+      <button class="btn" id="langBtn" type="button" title="切换语言" aria-label="切换语言">EN</button>
       <button class="btn icon-btn" id="themeBtn" title="切换主题" aria-label="切换主题">
         <svg class="ico" id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>
@@ -886,8 +887,20 @@ td.n { text-align: right; }
 
 <div class="toast-host" id="toastHost"></div>
 
+<script src="i18n.js"></script>
 <script>
 'use strict';
+
+/* 多语言（v1.63.0）：中文原文即词典 key，默认中文（tr 为恒等函数）；
+ * ?lang=en 或顶栏语言按钮切换英文，与公开状态页共用 i18n.js 词典与 localStorage 键。 */
+const I18N = window.RCI18N || {
+  lang: 'zh',
+  t: (s) => s,
+  tf: (s, n) => String(s).replace('{n}', String(n)),
+  trf: (s, p) => String(s),
+  toggle: () => {},
+};
+const tr = I18N.t;
 
 /* CSP style-src 'self'：模板里的样式改用 data-s 输出，插入 DOM 后经 CSSOM 赋值 */
 function applyDataStyles(root) {
@@ -944,9 +957,9 @@ const state = {
  * 24 小时的数据，图看起来"没变"，是比少一个档位严重得多的缺陷。
  */
 const RANGES = {
-  '24h': { label: '24 小时', points: 96, stepSec: 900 },
-  '7d':  { label: '7 天',    points: 84, stepSec: 7200 },
-  '30d': { label: '30 天',   points: 90, stepSec: 28800 },
+  '24h': { label: tr("24 小时"), points: 96, stepSec: 900 },
+  '7d':  { label: tr("7 天"),    points: 84, stepSec: 7200 },
+  '30d': { label: tr("30 天"),   points: 90, stepSec: 28800 },
 };
 
 /* ------------------------------------------------------------
@@ -955,55 +968,55 @@ const RANGES = {
    缺失的（如内核、CPU 型号）显示为"未上报"而不是编造。
    ------------------------------------------------------------ */
 const NODES = [
-  { id: 'n_control', name: 'demo-control', group: '生产', provider: '棉花云', region: 'IN', flag: '🇮🇳',
+  { id: 'n_control', name: 'demo-control', group: tr("生产"), provider: tr("棉花云"), region: 'IN', flag: '🇮🇳',
     os: 'Debian 12', arch: 'x86_64', kernel: '6.1.0-18-amd64', cpuModel: 'AMD EPYC 7K62', cores: 4,
     memTotal: 8 * 2 ** 30, diskTotal: 80 * 2 ** 30,
     base: { cpu: 11, mem: 38, disk: 31, load: 0.55, rx: 1.9e6, tx: 1.2e6 }, latency: 57 },
-  { id: 'n_de', name: 'demo-de', group: '生产', provider: '腾讯云', region: 'DE', flag: '🇩🇪',
+  { id: 'n_de', name: 'demo-de', group: tr("生产"), provider: tr("腾讯云"), region: 'DE', flag: '🇩🇪',
     os: 'Ubuntu 24.04', arch: 'x86_64', kernel: '6.8.0-45-generic', cpuModel: 'Intel Xeon Gold 6230', cores: 6,
     memTotal: 4 * 2 ** 30, diskTotal: 100 * 2 ** 30,
     base: { cpu: 24, mem: 63, disk: 66, load: 1.2, rx: 4.4e6, tx: 3.1e6 }, latency: 78 },
-  { id: 'n_lax', name: 'demo-lax', group: '生产', provider: '棉花云', region: 'US', flag: '🇺🇸',
+  { id: 'n_lax', name: 'demo-lax', group: tr("生产"), provider: tr("棉花云"), region: 'US', flag: '🇺🇸',
     os: 'Debian 11', arch: 'x86_64', kernel: '5.10.0-32-amd64', cpuModel: 'AMD EPYC 7402P', cores: 8,
     memTotal: 8 * 2 ** 30, diskTotal: 200 * 2 ** 30,
     base: { cpu: 31, mem: 49, disk: 22, load: 0.9, rx: 6.2e6, tx: 5.8e6 }, latency: 152 },
-  { id: 'n_hk', name: 'demo-hk', group: '生产', provider: '腾讯云', region: 'HK', flag: '🇭🇰',
+  { id: 'n_hk', name: 'demo-hk', group: tr("生产"), provider: tr("腾讯云"), region: 'HK', flag: '🇭🇰',
     os: 'Ubuntu 22.04', arch: 'x86_64', kernel: '5.15.0-118-generic', cpuModel: 'Intel Xeon E5-2680 v4', cores: 4,
     memTotal: 4 * 2 ** 30, diskTotal: 60 * 2 ** 30,
     base: { cpu: 44, mem: 71, disk: 58, load: 1.8, rx: 8.1e6, tx: 7.3e6 }, latency: 34 },
-  { id: 'n_txy_sh', name: 'demo-sh', group: '边缘', provider: '腾讯云', region: 'CN', flag: '🇨🇳',
+  { id: 'n_txy_sh', name: 'demo-sh', group: tr("边缘"), provider: tr("腾讯云"), region: 'CN', flag: '🇨🇳',
     os: 'Ubuntu 22.04', arch: 'x86_64', kernel: '5.15.0-113-generic', cpuModel: 'Intel Xeon Platinum 8255C', cores: 4,
     memTotal: 4 * 2 ** 30, diskTotal: 60 * 2 ** 30,
     base: { cpu: 18, mem: 52, disk: 47, load: 0.7, rx: 2.6e6, tx: 2.2e6 }, latency: 12 },
-  { id: 'n_cd', name: 'demo-cd', group: '边缘', provider: '棉花云', region: 'CN', flag: '🇨🇳',
+  { id: 'n_cd', name: 'demo-cd', group: tr("边缘"), provider: tr("棉花云"), region: 'CN', flag: '🇨🇳',
     os: 'Alibaba Cloud Linux 3', arch: 'x86_64', kernel: '5.10.134-16.al8', cpuModel: 'Intel Xeon Platinum 8369B', cores: 2,
     memTotal: 4 * 2 ** 30, diskTotal: 40 * 2 ** 30,
     base: { cpu: 27, mem: 44, disk: 39, load: 0.5, rx: 1.4e6, tx: 1.1e6 }, latency: 21 },
-  { id: 'n_jp', name: 'demo-jp', group: '边缘', provider: '腾讯云', region: 'JP', flag: '🇯🇵',
+  { id: 'n_jp', name: 'demo-jp', group: tr("边缘"), provider: tr("腾讯云"), region: 'JP', flag: '🇯🇵',
     os: 'Debian 12', arch: 'x86_64', kernel: '6.1.0-26-amd64', cpuModel: 'Intel Xeon E5-2696 v4', cores: 2,
     memTotal: 2 * 2 ** 30, diskTotal: 40 * 2 ** 30,
     base: { cpu: 62, mem: 88, disk: 73, load: 2.4, rx: 3.3e6, tx: 2.9e6 }, latency: 96 },
-  { id: 'n_lv', name: 'demo-lv', group: '边缘', provider: '棉花云', region: 'US', flag: '🇺🇸',
+  { id: 'n_lv', name: 'demo-lv', group: tr("边缘"), provider: tr("棉花云"), region: 'US', flag: '🇺🇸',
     os: 'Debian 12', arch: 'x86_64', kernel: '6.1.0-21-amd64', cpuModel: 'AMD EPYC 7B13', cores: 2,
     memTotal: 2 * 2 ** 30, diskTotal: 40 * 2 ** 30,
     base: { cpu: 9, mem: 33, disk: 18, load: 0.3, rx: 1.1e6, tx: 0.9e6 }, latency: 168 },
-  { id: 'n_sea', name: 'demo-sea', group: '边缘', provider: '腾讯云', region: 'US', flag: '🇺🇸',
+  { id: 'n_sea', name: 'demo-sea', group: tr("边缘"), provider: tr("腾讯云"), region: 'US', flag: '🇺🇸',
     os: 'CentOS 7', arch: 'x86_64', kernel: '3.10.0-1160.el7', cpuModel: 'Intel Xeon E5-2690 v4', cores: 2,
     memTotal: 2 * 2 ** 30, diskTotal: 30 * 2 ** 30,
     base: { cpu: 7, mem: 61, disk: 88, load: 0.2, rx: 0.7e6, tx: 0.5e6 }, latency: 189 },
-  { id: 'n_fr', name: 'demo-fr', group: '边缘', provider: '棉花云', region: 'DE', flag: '🇩🇪',
+  { id: 'n_fr', name: 'demo-fr', group: tr("边缘"), provider: tr("棉花云"), region: 'DE', flag: '🇩🇪',
     os: 'Ubuntu 24.04', arch: 'x86_64', kernel: '6.8.0-41-generic', cpuModel: 'AMD EPYC 7R13', cores: 2,
     memTotal: 4 * 2 ** 30, diskTotal: 80 * 2 ** 30,
     base: { cpu: 15, mem: 29, disk: 26, load: 0.4, rx: 1.6e6, tx: 1.3e6 }, latency: 142 },
-  { id: 'n_osaka', name: 'demo-osaka', group: '实验', provider: '腾讯云', region: 'JP', flag: '🇯🇵',
+  { id: 'n_osaka', name: 'demo-osaka', group: tr("实验"), provider: tr("腾讯云"), region: 'JP', flag: '🇯🇵',
     os: 'Ubuntu 22.04', arch: 'aarch64', kernel: '5.15.0-119-generic', cpuModel: 'Ampere Altra Q80-30', cores: 4,
     memTotal: 24 * 2 ** 30, diskTotal: 200 * 2 ** 30,
     base: { cpu: 5, mem: 17, disk: 9, load: 0.12, rx: 0.4e6, tx: 0.3e6 }, latency: 88 },
-  { id: 'n_home', name: '家宽-华东', group: '实验', provider: '自建', region: 'CN', flag: '🇨🇳',
+  { id: 'n_home', name: tr("家宽-华东"), group: tr("实验"), provider: tr("自建"), region: 'CN', flag: '🇨🇳',
     os: 'Debian 12', arch: 'x86_64', kernel: '6.1.0-25-amd64', cpuModel: 'Intel N100', cores: 4,
     memTotal: 16 * 2 ** 30, diskTotal: 500 * 2 ** 30,
     base: { cpu: 21, mem: 34, disk: 41, load: 0.8, rx: 5.1e6, tx: 4.2e6 }, latency: 8 },
-  { id: 'n_test', name: 'test-01', group: '实验', provider: '棉花云', region: 'CN', flag: '🇨🇳',
+  { id: 'n_test', name: 'test-01', group: tr("实验"), provider: tr("棉花云"), region: 'CN', flag: '🇨🇳',
     os: 'Debian 12', arch: 'x86_64', kernel: '6.1.0-18-cloud-amd64', cpuModel: 'Intel Xeon Platinum 8269CY', cores: 2,
     memTotal: 2 * 2 ** 30, diskTotal: 40 * 2 ** 30,
     base: { cpu: 3, mem: 22, disk: 15, load: 0.08, rx: 0.2e6, tx: 0.15e6 }, latency: 19 },
@@ -1080,18 +1093,18 @@ function fmtDuration(sec) {
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return `${d} 天 ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  if (h > 0) return `${h} 小时 ${String(m).padStart(2, '0')} 分`;
-  return `${m} 分 ${String(s % 60).padStart(2, '0')} 秒`;
+  if (d > 0) return `${d}${tr(" 天 ")}${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  if (h > 0) return `${h}${tr(" 小时 ")}${String(m).padStart(2, '0')}${tr(" 分")}`;
+  return `${m}${tr(" 分 ")}${String(s % 60).padStart(2, '0')}${tr(" 秒")}`;
 }
 
 /** 时间戳 → "8 秒前"。超过一天直接显示日期，避免"37 天前"这类难换算的表述。 */
 function fmtAgo(ts, now = Date.now()) {
   const diff = Math.max(0, Math.floor((now - ts) / 1000));
-  if (diff < 5) return '刚刚';
-  if (diff < 60) return diff + ' 秒前';
-  if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
-  if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+  if (diff < 5) return tr("刚刚");
+  if (diff < 60) return diff + tr(" 秒前");
+  if (diff < 3600) return Math.floor(diff / 60) + tr(" 分钟前");
+  if (diff < 86400) return Math.floor(diff / 3600) + tr(" 小时前");
   const d = new Date(ts);
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
@@ -1231,15 +1244,15 @@ function mockSnapshot() {
   const off = nodes.find((n) => n.state === 'offline');
   const activity = [
     busiest && { kind: 'alert_opened', level: 'warn', ts: Math.floor((now - 4 * 60000) / 1000),
-      text: `${busiest.name} CPU 使用率 ${busiest.cpu.toFixed(1)}%，超过阈值 80%` },
+      text: `${busiest.name}${tr(" CPU 使用率 ")}${busiest.cpu.toFixed(1)}${tr("%，超过阈值 80%")}` },
     { kind: 'alert_resolved', level: 'info', ts: Math.floor((now - 26 * 60000) / 1000),
-      text: `${busiest.name} 的「CPU 使用率过高」已恢复` },
+      text: `${busiest.name}${tr(" 的「CPU 使用率过高」已恢复")}` },
     worstDisk && { kind: 'alert_opened', level: 'warn', ts: Math.floor((now - 92 * 60000) / 1000),
-      text: `${worstDisk.name} 磁盘使用率 ${worstDisk.disk.toFixed(1)}%` },
+      text: `${worstDisk.name}${tr(" 磁盘使用率 ")}${worstDisk.disk.toFixed(1)}%` },
     off && { kind: 'node_offline', level: 'error', ts: Math.floor((now - 3.4 * 3600000) / 1000),
-      text: `${off.name} 已离线（最后一次上报 3 小时前）` },
+      text: `${off.name}${tr(" 已离线（最后一次上报 3 小时前）")}` },
     { kind: 'node_online', level: 'info', ts: Math.floor((now - 7.2 * 3600000) / 1000),
-      text: '所有节点已完成 Agent v1.40.0 升级' },
+      text: tr("所有节点已完成 Agent v1.40.0 升级") },
   ].filter(Boolean);
 
   return { at: now, source: 'mock', partial: false, nodes, activity };
@@ -1262,16 +1275,16 @@ async function httpSnapshot(base) {
   } finally {
     clearTimeout(timer);
   }
-  if (!res.ok) throw new Error(`接口返回 HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`${tr("接口返回 HTTP ")}${res.status}`);
   let d;
   try {
     d = await res.json();
   } catch {
-    throw new Error('接口返回的不是 JSON（公开页可能未开启）');
+    throw new Error(tr("接口返回的不是 JSON（公开页可能未开启）"));
   }
 
   const raw = Array.isArray(d.nodes) ? d.nodes : [];
-  if (!raw.length) throw new Error('接口未返回任何节点');
+  if (!raw.length) throw new Error(tr("接口未返回任何节点"));
 
   const now = Date.now();
   let partial = false;
@@ -1543,7 +1556,7 @@ function lineChart(cfg) {
 
   return `<div class="chart-wrap" data-chart="${cid}">
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-s="height:${H}px" role="img"
-         aria-label="${esc(cfg.aria || '趋势图')}">
+         aria-label="${esc(cfg.aria || tr("趋势图"))}">
       ${grid}
       <line class="grid-line" x1="${padL}" y1="${padT + ih}" x2="${padL + iw}" y2="${padT + ih}"/>
       ${body}
@@ -1651,29 +1664,29 @@ function renderStats(snap) {
 
   document.getElementById('stats').innerHTML = `
     <div class="stat">
-      <div class="stat-k">服务器</div>
+      <div class="stat-k">${tr("服务器")}</div>
       <div class="stat-v"><span data-s="color:var(--ok)">${online}</span><span data-s="color:var(--fg-3);font-weight:400"> / ${nodes.length}</span>
-        <span class="unit">在线率 ${upPct.toFixed(0)}%</span></div>
+        <span class="unit">${tr("在线率 ")}${upPct.toFixed(0)}%</span></div>
       <div class="stat-sub">
-        ${stale ? `<span data-s="color:var(--warn)">陈旧 ${stale}</span><span class="stat-sep">·</span>` : ''}
-        <span data-s="color:${offline ? 'var(--crit)' : 'var(--fg-3)'}">离线 ${offline}</span>
+        ${stale ? `<span data-s="color:var(--warn)">${tr("陈旧 ")}${stale}</span><span class="stat-sep">·</span>` : ''}
+        <span data-s="color:${offline ? 'var(--crit)' : 'var(--fg-3)'}${tr("\">离线 ")}${offline}</span>
       </div>
     </div>
     <div class="stat">
-      <div class="stat-k">累计流量</div>
+      <div class="stat-k">${tr("累计流量")}</div>
       <div class="stat-v">${esc(fmtBytes(totalRx + totalTx))}</div>
       <div class="stat-sub"><span class="down">${esc(fmtBytes(totalRx))}</span><span class="up">${esc(fmtBytes(totalTx))}</span></div>
     </div>
     <div class="stat">
-      <div class="stat-k">实时速率</div>
+      <div class="stat-k">${tr("实时速率")}</div>
       <div class="stat-v">${esc(fmtRate(rateRx + rateTx))}</div>
       <div class="stat-sub"><span class="down">${esc(fmtRate(rateRx))}</span><span class="up">${esc(fmtRate(rateTx))}</span></div>
     </div>
     <div class="stat">
-      <div class="stat-k">平均水位</div>
+      <div class="stat-k">${tr("平均水位")}</div>
       <div class="stat-v">${pct1(avgCpu)}<span class="unit">CPU</span></div>
       <div class="stat-sub">
-        <span>内存 ${pct1(avgMem)}</span>
+        <span>${tr("内存 ")}${pct1(avgMem)}</span>
         <span class="stat-sep">·</span>
         <span>${esc(fmtBytes(memUsed))} / ${esc(fmtBytes(memTotal))}</span>
       </div>
@@ -1687,7 +1700,7 @@ function applyFilter(nodes) {
   return nodes.filter((n) => {
     if (status === 'online' && n.state !== 'online') return false;
     if (status === 'abnormal' && n.state === 'online') return false;
-    if (group !== 'all' && (n.group || '未分组') !== group) return false;
+    if (group !== 'all' && (n.group || tr("未分组")) !== group) return false;
     if (kw) {
       const hay = `${n.name} ${n.region} ${n.os} ${n.provider} ${n.group}`.toLowerCase();
       if (!hay.includes(kw)) return false;
@@ -1698,24 +1711,23 @@ function applyFilter(nodes) {
 
 /** 筛选条：搜索 + 状态 + 分组；右侧明确"看见几台 / 共几台"。 */
 function renderFilterBar(snap) {
-  const groups = [...new Set(snap.nodes.map((n) => n.group || '未分组'))];
+  const groups = [...new Set(snap.nodes.map((n) => n.group || tr("未分组")))];
   const f = state.filter;
   const shown = applyFilter(snap.nodes).length;
   const active = shown !== snap.nodes.length;
   return `<div class="filters">
-    <input class="input" id="qInput" type="search" placeholder="搜索主机名 / 地区 / 系统"
-           value="${esc(f.q)}" aria-label="搜索节点" autocomplete="off">
-    <select class="select" id="statusSel" aria-label="按状态筛选">
-      <option value="all"${f.status === 'all' ? ' selected' : ''}>全部状态</option>
-      <option value="online"${f.status === 'online' ? ' selected' : ''}>仅在线</option>
-      <option value="abnormal"${f.status === 'abnormal' ? ' selected' : ''}>仅异常</option>
+    <input class="input" id="qInput" type="search" placeholder="${tr('搜索主机名 / 地区 / 系统')}"
+           value="${esc(f.q)}${tr("\" aria-label=\"搜索节点\" autocomplete=\"off\">\n    ")}<select class="select" id="statusSel" aria-label="${tr('按状态筛选')}">
+      <option value="all"${f.status === 'all' ? ' selected' : ''}${tr(">全部状态")}</option>
+      <option value="online"${f.status === 'online' ? ' selected' : ''}${tr(">仅在线")}</option>
+      <option value="abnormal"${f.status === 'abnormal' ? ' selected' : ''}${tr(">仅异常")}</option>
     </select>
-    <select class="select" id="groupSel" aria-label="按分组筛选">
-      <option value="all">全部分组</option>
+    <select class="select" id="groupSel" aria-label="${tr('按分组筛选')}">
+      <option value="all">${tr("全部分组")}</option>
       ${groups.map((g) => `<option value="${esc(g)}"${f.group === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}
     </select>
-    ${active ? '<button class="btn" id="clearFilter">清空筛选</button>' : ''}
-    <span class="filter-count">${active ? `显示 <b>${shown}</b> / ${snap.nodes.length} 台` : `共 <b>${snap.nodes.length}</b> 台`}</span>
+    ${active ? tr("<button class=\"btn\" id=\"clearFilter\">清空筛选</button>") : ''}
+    <span class="filter-count">${active ? `${tr("显示 ")}<b>${shown}</b> / ${snap.nodes.length}${tr(" 台")}` : `${tr("共 ")}<b>${snap.nodes.length}</b>${tr(" 台")}`}</span>
   </div>`;
 }
 
@@ -1730,8 +1742,8 @@ function renderActivity(snap) {
       <span class="activity-ts">${esc(fmtAgo(Number(a.ts || 0) * 1000))}</span>
     </div>`).join('');
   return `<div class="group-head" data-s="margin-top:22px">
-      <h2><span class="hash">#</span> 最近事件</h2>
-      <span class="meta">显示最近 ${Math.min(acts.length, 6)} 条 / 共 ${acts.length} 条</span>
+      <h2><span class="hash">#</span>${tr(" 最近事件")}</h2>
+      <span class="meta">${tr("显示最近 ")}${Math.min(acts.length, 6)}${tr(" 条 / 共 ")}${acts.length}${tr(" 条 ")}</span>
     </div>
     <div class="activity">${rows}</div>`;
 }
@@ -1752,9 +1764,9 @@ function applyTheme(mode, persist) {
   if (icon) icon.innerHTML = dark ? ICON_SUN : ICON_MOON;
   const btn = document.getElementById('themeBtn');
   if (btn) {
-    const label = t === 'auto' ? '跟随系统' : t === 'dark' ? '深色' : '浅色';
-    btn.title = `主题：${label}（点击切换）`;
-    btn.setAttribute('aria-label', `主题：${label}，点击切换`);
+    const label = t === 'auto' ? tr("跟随系统") : t === 'dark' ? tr("深色") : tr("浅色");
+    btn.title = `${tr("主题：")}${label}${tr("（点击切换）")}`;
+    btn.setAttribute('aria-label', `${tr("主题：")}${label}${tr("，点击切换")}`);
   }
   if (persist) savePrefs();
 }
@@ -1822,7 +1834,7 @@ function groupNodes(nodes) {
   const order = [];
   const map = new Map();
   for (const n of nodes) {
-    const g = n.group || '未分组';
+    const g = n.group || tr("未分组");
     if (!map.has(g)) { map.set(g, []); order.push(g); }
     map.get(g).push(n);
   }
@@ -1831,9 +1843,9 @@ function groupNodes(nodes) {
 
 /** 状态徽章：三种状态用不同颜色，且文案本身就是结论（在线/陈旧/离线）。 */
 function stateBadge(n) {
-  if (n.state === 'offline') return '<span class="card-badge badge-offline">离线</span>';
-  if (n.state === 'stale') return '<span class="card-badge badge-stale">数据陈旧</span>';
-  return '<span class="card-badge badge-online">在线</span>';
+  if (n.state === 'offline') return tr("<span class=\"card-badge badge-offline\">离线</span>");
+  if (n.state === 'stale') return tr("<span class=\"card-badge badge-stale\">数据陈旧</span>");
+  return tr("<span class=\"card-badge badge-online\">在线</span>");
 }
 
 /** 与上一次快照对比，给变化的数值加一次脉冲高亮。metric 为空表示不参与比较。 */
@@ -1851,24 +1863,23 @@ function renderBars(nodes) {
   return `<div class="grid">${nodes.map((n) => {
     const rows = [
       { k: 'CPU', metric: 'cpu', v: n.cpu },
-      { k: '内存', metric: 'mem', v: n.mem },
-      { k: '磁盘', metric: 'disk', v: n.disk },
+      { k: tr("内存"), metric: 'mem', v: n.mem },
+      { k: tr("磁盘"), metric: 'disk', v: n.disk },
     ];
     // 负载：条宽是 load1 ÷ 核数 归一化后的百分比，右侧数字给原始 load1。
     // 两者单位不同，所以标题里写明换算关系，避免"条很短但数字不为 0"的困惑。
     const loadPct = n.cores ? clamp((n.load1 / n.cores) * 100, 0, 100) : null;
     if (loadPct != null) {
       rows.push({
-        k: '负载', metric: '', v: loadPct,
+        k: tr("负载"), metric: '', v: loadPct,
         raw: n.load1.toFixed(2),
-        hint: `负载 ${n.load1.toFixed(2)} ÷ ${n.cores} 核 = ${loadPct.toFixed(0)}%`,
+        hint: `${tr("负载 ")}${n.load1.toFixed(2)} ÷ ${n.cores}${tr(" 核 = ")}${loadPct.toFixed(0)}%`,
       });
     }
 
     return `<article class="card ${n.state === 'offline' ? 'is-offline' : ''}" data-node="${esc(n.id)}" tabindex="0" role="button"
-              aria-label="${esc(n.name)} 详情">
-      <div class="card-head">
-        ${n.region ? `<span class="card-flag" title="${esc(n.region)} 地区">${esc(n.region)}</span>` : ''}
+              aria-label="${esc(n.name)}${tr(" 详情\">\n      ")}<div class="card-head">
+        ${n.region ? `<span class="card-flag" title="${esc(n.region)}${tr(" 地区\">")}${esc(n.region)}</span>` : ''}
         <span class="card-title">${esc(n.name)}</span>
         ${stateBadge(n)}
       </div>
@@ -1880,12 +1891,12 @@ function renderBars(nodes) {
         </div>`).join('')}
       </div>
       <div class="card-foot">
-        <span class="kv" title="入站速率">↓ ${esc(fmtRate(n.rxRate))}</span>
-        <span class="kv" title="出站速率">↑ ${esc(fmtRate(n.txRate))}</span>
+        <span class="kv" title="${tr('入站速率')}">↓ ${esc(fmtRate(n.rxRate))}</span>
+        <span class="kv" title="${tr('出站速率')}">↑ ${esc(fmtRate(n.txRate))}</span>
         <span class="dot-sep">·</span>
-        <span class="kv" title="运行时长">${esc(fmtDuration(n.uptimeSec))}</span>
+        <span class="kv" title="${tr('运行时长')}">${esc(fmtDuration(n.uptimeSec))}</span>
         <span class="dot-sep">·</span>
-        <span title="最后上报">${esc(fmtAgo(n.lastSeen))}</span>
+        <span title="${tr('最后上报')}">${esc(fmtAgo(n.lastSeen))}</span>
       </div>
     </article>`;
   }).join('')}</div>`;
@@ -1895,14 +1906,13 @@ function renderBars(nodes) {
 function renderRings(nodes) {
   return `<div class="grid">${nodes.map((n) => {
     const rings = [
-      { k: 'CPU', v: n.cpu, spec: n.cores ? n.cores + ' 核' : '' },
-      { k: '内存', v: n.mem, spec: fmtPair(n.memUsed, n.memTotal) },
-      { k: '磁盘', v: n.disk, spec: fmtPair(n.diskUsed, n.diskTotal) },
+      { k: 'CPU', v: n.cpu, spec: n.cores ? n.cores + tr(" 核") : '' },
+      { k: tr("内存"), v: n.mem, spec: fmtPair(n.memUsed, n.memTotal) },
+      { k: tr("磁盘"), v: n.disk, spec: fmtPair(n.diskUsed, n.diskTotal) },
     ];
     return `<article class="card ${n.state === 'offline' ? 'is-offline' : ''}" data-node="${esc(n.id)}" tabindex="0" role="button"
-              aria-label="${esc(n.name)} 详情">
-      <div class="card-head">
-        ${n.region ? `<span class="card-flag" title="${esc(n.region)} 地区">${esc(n.region)}</span>` : ''}
+              aria-label="${esc(n.name)}${tr(" 详情\">\n      ")}<div class="card-head">
+        ${n.region ? `<span class="card-flag" title="${esc(n.region)}${tr(" 地区\">")}${esc(n.region)}</span>` : ''}
         <span class="card-title">${esc(n.name)}</span>
         ${stateBadge(n)}
       </div>
@@ -1914,10 +1924,10 @@ function renderRings(nodes) {
         </div>`).join('')}
       </div>
       <div class="card-foot">
-        <span class="kv">负载 <b class="num">${n.load1 == null ? '—' : n.load1.toFixed(2)}</b></span>
-        <span class="kv" title="入站速率">↓ ${esc(fmtRate(n.rxRate))}</span>
-        <span class="kv" title="出站速率">↑ ${esc(fmtRate(n.txRate))}</span>
-        <span data-s="margin-left:auto" title="最后上报">${esc(fmtAgo(n.lastSeen))}</span>
+        <span class="kv">${tr("负载 ")}<b class="num">${n.load1 == null ? '—' : n.load1.toFixed(2)}</b></span>
+        <span class="kv" title="${tr('入站速率')}">↓ ${esc(fmtRate(n.rxRate))}</span>
+        <span class="kv" title="${tr('出站速率')}">↑ ${esc(fmtRate(n.txRate))}</span>
+        <span data-s="margin-left:auto" title="${tr('最后上报')}">${esc(fmtAgo(n.lastSeen))}</span>
       </div>
     </article>`;
   }).join('')}</div>`;
@@ -1931,41 +1941,41 @@ function renderRings(nodes) {
  */
 const LIST_COLS = [
   {
-    key: 'name', label: '主机名', cls: 'cell-host', sortable: true,
+    key: 'name', label: tr("主机名"), cls: 'cell-host', sortable: true,
     cell: (n) => `<span class="status-dot ${n.state === 'offline' ? 'off' : n.state === 'stale' ? 'stale' : ''}"></span>
       <span class="host-name">${esc(n.name)}</span>
       ${n.group ? `<span class="host-group">${esc(n.group)}</span>` : ''}`,
   },
   {
-    key: 'region', label: '地区', sortable: true, hideSm: true,
+    key: 'region', label: tr("地区"), sortable: true, hideSm: true,
     optional: true, has: (n) => !!n.region,
     cell: (n) => `<span class="card-flag" data-s="display:inline-block">${esc(n.region)}</span>`,
   },
   {
-    key: 'os', label: '系统 / 架构', sortable: true, hideSm: true,
+    key: 'os', label: tr("系统 / 架构"), sortable: true, hideSm: true,
     optional: true, has: (n) => !!(n.os || n.arch),
     cell: (n) => `${esc(n.os || '')}${n.arch ? `<span data-s="color:var(--fg-3)"> / ${esc(n.arch)}</span>` : ''}`,
   },
   { key: 'cpu', label: 'CPU', n: true, sortable: true,
     cell: (n) => (n.cpu == null ? '<span data-s="color:var(--fg-3)">—</span>'
       : `${miniBar(n.cpu)}<span class="num">${pct1(n.cpu)}</span>`) },
-  { key: 'mem', label: '内存', n: true, sortable: true,
+  { key: 'mem', label: tr("内存"), n: true, sortable: true,
     cell: (n) => (n.mem == null ? '<span data-s="color:var(--fg-3)">—</span>'
       : `${miniBar(n.mem)}<span class="num">${pct1(n.mem)}</span>`) },
-  { key: 'disk', label: '磁盘', n: true, sortable: true,
+  { key: 'disk', label: tr("磁盘"), n: true, sortable: true,
     cell: (n) => (n.disk == null ? '<span data-s="color:var(--fg-3)">—</span>'
       : `${miniBar(n.disk)}<span class="num">${pct1(n.disk)}</span>`) },
-  { key: 'load1', label: '负载 1/5/15', n: true, sortable: true,
+  { key: 'load1', label: tr("负载 1/5/15"), n: true, sortable: true,
     cell: (n) => `<span class="num" data-s="font-size:11.5px;color:var(--fg-2)">${
       n.load1 == null ? '—'
         : [n.load1, n.load5, n.load15].filter((v) => v != null).map((v) => v.toFixed(2)).join(' ')}</span>` },
-  { key: 'rxRate', label: '入站', n: true, sortable: true,
+  { key: 'rxRate', label: tr("入站"), n: true, sortable: true,
     cell: (n) => `<span class="num">${esc(fmtRate(n.rxRate))}</span>` },
-  { key: 'txRate', label: '出站', n: true, sortable: true,
+  { key: 'txRate', label: tr("出站"), n: true, sortable: true,
     cell: (n) => `<span class="num">${esc(fmtRate(n.txRate))}</span>` },
-  { key: 'uptimeSec', label: '运行时长', n: true, sortable: true, hideSm: true,
+  { key: 'uptimeSec', label: tr("运行时长"), n: true, sortable: true, hideSm: true,
     cell: (n) => `<span class="num">${esc(fmtDuration(n.uptimeSec))}</span>` },
-  { key: 'lastSeen', label: '最后上报', n: true, sortable: true,
+  { key: 'lastSeen', label: tr("最后上报"), n: true, sortable: true,
     cell: (n) => `<span data-s="color:var(--fg-3)">${esc(fmtAgo(n.lastSeen))}</span>` },
 ];
 
@@ -2013,8 +2023,7 @@ function renderList(nodes) {
         }).join('')}
       </tr></thead>
       <tbody>
-        ${rows.map((n) => `<tr data-node="${esc(n.id)}" aria-label="${esc(n.name)} 详情">
-          ${cols.map((c) => {
+        ${rows.map((n) => `<tr data-node="${esc(n.id)}" aria-label="${esc(n.name)}${tr(" 详情\">\n          ")}${cols.map((c) => {
             const cls = [c.cls || '', c.n ? 'n' : '', c.hideSm ? 'hide-sm' : ''].filter(Boolean).join(' ');
             return `<td class="${cls}">${c.cell(n)}</td>`;
           }).join('')}
@@ -2048,9 +2057,7 @@ function renderDetail(node, rangeKey) {
       <button class="btn" data-back>
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        返回
-      </button>
+        </svg>${tr("\n        返回\n      ")}</button>
       <div class="detail-title">
         ${n.region ? `<span class="card-flag">${esc(n.region)}</span>` : ''}${esc(n.name)}
         ${stateBadge(n)}
@@ -2062,29 +2069,29 @@ function renderDetail(node, rangeKey) {
 
     <div class="info-grid">
       ${[
-        infoCell('运行时长', n.uptimeSec == null ? '—' : fmtDuration(n.uptimeSec)),
-        (n.os || n.arch) ? infoCell('操作系统 / 架构', [n.os, n.arch].filter(Boolean).join(' / ')) : '',
-        n.kernel ? infoCell('内核版本', n.kernel) : '',
-        n.cpuModel ? infoCell('CPU 型号', n.cpuModel, n.cores ? `× ${n.cores}` : '') : '',
-        infoCell('内存', `${fmtBytes(n.memUsed)} / ${fmtBytes(n.memTotal)}`, n.mem == null ? '' : pct1(n.mem)),
-        infoCell('磁盘', `${fmtBytes(n.diskUsed)} / ${fmtBytes(n.diskTotal)}`, n.disk == null ? '' : pct1(n.disk)),
-        infoCell('负载 1 / 5 / 15', n.load1 == null ? '—'
+        infoCell(tr("运行时长"), n.uptimeSec == null ? '—' : fmtDuration(n.uptimeSec)),
+        (n.os || n.arch) ? infoCell(tr("操作系统 / 架构"), [n.os, n.arch].filter(Boolean).join(' / ')) : '',
+        n.kernel ? infoCell(tr("内核版本"), n.kernel) : '',
+        n.cpuModel ? infoCell(tr("CPU 型号"), n.cpuModel, n.cores ? `× ${n.cores}` : '') : '',
+        infoCell(tr("内存"), `${fmtBytes(n.memUsed)} / ${fmtBytes(n.memTotal)}`, n.mem == null ? '' : pct1(n.mem)),
+        infoCell(tr("磁盘"), `${fmtBytes(n.diskUsed)} / ${fmtBytes(n.diskTotal)}`, n.disk == null ? '' : pct1(n.disk)),
+        infoCell(tr("负载 1 / 5 / 15"), n.load1 == null ? '—'
           : `${n.load1.toFixed(2)} / ${(n.load5 ?? 0).toFixed(2)} / ${(n.load15 ?? 0).toFixed(2)}`),
-        infoCell('累计流量', `↓ ${fmtBytes(n.totalRx)} / ↑ ${fmtBytes(n.totalTx)}`),
-        infoCell('实时速率', `↓ ${fmtRate(n.rxRate)} / ↑ ${fmtRate(n.txRate)}`),
-        n.region ? infoCell('地区', n.region) : '',
-        infoCell('最后上报', fmtAgo(n.lastSeen), online ? '' : '（非在线）'),
-        infoCell('状态', online ? '在线' : n.state === 'stale' ? '数据陈旧' : '离线'),
+        infoCell(tr("累计流量"), `↓ ${fmtBytes(n.totalRx)} / ↑ ${fmtBytes(n.totalTx)}`),
+        infoCell(tr("实时速率"), `↓ ${fmtRate(n.rxRate)} / ↑ ${fmtRate(n.txRate)}`),
+        n.region ? infoCell(tr("地区"), n.region) : '',
+        infoCell(tr("最后上报"), fmtAgo(n.lastSeen), online ? '' : tr("（非在线）")),
+        infoCell(tr("状态"), online ? tr("在线") : n.state === 'stale' ? tr("数据陈旧") : tr("离线")),
       ].filter(Boolean).join('')}
     </div>
 
     <div class="range-row">
-      <span class="range-label">时间范围</span>
+      <span class="range-label">${tr("时间范围")}</span>
       <div class="range-tabs" role="group" aria-label="时间范围">
         ${Object.entries(RANGES).map(([k, r]) =>
           `<button data-range="${k}" aria-pressed="${k === rangeKey}">${r.label}</button>`).join('')}
       </div>
-      <span class="range-label nowrap" id="rangeMeta">${range.points} 个采样点 · 间隔 ${fmtStep(range.stepSec)}</span>
+      <span class="range-label nowrap" id="rangeMeta">${range.points}${tr(" 个采样点 · 间隔 ")}${fmtStep(range.stepSec)}</span>
     </div>
 
     <div class="charts" id="charts">
@@ -2099,9 +2106,9 @@ function fmtStep(sec) {
   const v = Number(sec);
   if (!isFinite(v) || v <= 0) return '—';
   const trim = (x) => x.toFixed(1).replace(/\.0$/, '');
-  if (v >= 3600) return trim(v / 3600) + ' 小时';
-  if (v >= 60) return trim(v / 60) + ' 分钟';
-  return Math.round(v) + ' 秒';
+  if (v >= 3600) return trim(v / 3600) + tr(" 小时");
+  if (v >= 60) return trim(v / 60) + tr(" 分钟");
+  return Math.round(v) + tr(" 秒");
 }
 
 async function mountDetailCharts(node, rangeKey) {
@@ -2116,9 +2123,7 @@ async function mountDetailCharts(node, rangeKey) {
   const filled = (c) => Array.isArray(c) && c.length > 1;
   if (!cols || ![cols.cpu, cols.mem, cols.disk, cols.rx, cols.tx].some(filled)) {
     box.innerHTML = `<div class="empty" data-s="grid-column:1/-1">
-      <strong>暂无历史数据</strong>
-      该节点还没有采集到趋势记录，采满几个点后图表会自动出现。
-    </div>`;
+      <strong>${tr("暂无历史数据")}</strong>${tr("\n      该节点还没有采集到趋势记录，采满几个点后图表会自动出现。\n    ")}</div>`;
     return;
   }
 
@@ -2136,7 +2141,7 @@ async function mountDetailCharts(node, rangeKey) {
   if (metaEl) {
     const cnt = (cols.cpu || cols.mem || cols.disk || []).length;
     const step = cnt > 1 ? Math.round(spanSec / (cnt - 1)) : 0;
-    metaEl.textContent = `每 ${fmtStep(step)}一个采样点 · 共 ${cnt} 个`;
+    metaEl.textContent = `${tr("每 ")}${fmtStep(step)}${tr("一个采样点 · 共 ")}${cnt}${tr(" 个")}`;
   }
 
   const vals = (c) => (filled(c) ? c.map((p) => p.v).filter((v) => v != null && isFinite(v)) : []);
@@ -2159,87 +2164,77 @@ async function mountDetailCharts(node, rangeKey) {
   box.innerHTML = `
     ${filled(cols.cpu) ? `<div class="chart-card">
       <div class="chart-head">
-        <span class="chart-title">CPU 使用率</span>
+        <span class="chart-title">${tr("CPU 使用率")}</span>
         <span class="chart-now mono">${node.cpu == null ? '—' : pct1(node.cpu)}</span>
       </div>
       <div class="chart-legend"><span><i data-s="background:var(--accent)"></i>CPU</span></div>
       ${lineChart({ series: [{ key: 'cpu', label: 'CPU', color: 'var(--accent)', points: cols.cpu }],
-        yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: 'CPU 使用率趋势' })}
-      <div class="chart-foot">
-        均值 <b>${avg(cpuVals) == null ? '—' : pct1(avg(cpuVals))}</b>
-        峰值 <b>${maxOf(cpuVals) == null ? '—' : pct1(maxOf(cpuVals))}</b>
+        yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: tr("CPU 使用率趋势") })}
+      <div class="chart-foot">${tr("\n        均值 ")}<b>${avg(cpuVals) == null ? '—' : pct1(avg(cpuVals))}</b>${tr("\n        峰值 ")}<b>${maxOf(cpuVals) == null ? '—' : pct1(maxOf(cpuVals))}</b>
         p95 <b>${percentile(cpuVals, 0.95) == null ? '—' : pct1(percentile(cpuVals, 0.95))}</b>
       </div>
-    </div>` : missing('CPU 使用率', '暂无 CPU 历史数据')}
+    </div>` : missing(tr("CPU 使用率"), tr("暂无 CPU 历史数据"))}
 
     ${filled(cols.mem) ? `<div class="chart-card">
       <div class="chart-head">
-        <span class="chart-title">内存使用率</span>
+        <span class="chart-title">${tr("内存使用率")}</span>
         <span class="chart-now mono">${node.mem == null ? '—' : pct1(node.mem)}</span>
       </div>
-      <div class="chart-legend"><span><i data-s="background:#7c3aed"></i>内存 <span class="mono">${esc(fmtBytes(node.memUsed))} / ${esc(fmtBytes(node.memTotal))}</span></span></div>
-      ${lineChart({ series: [{ key: 'mem', label: '内存', color: '#7c3aed', points: cols.mem }],
-        yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: '内存使用率趋势' })}
-      <div class="chart-foot">
-        均值 <b>${avg(memVals) == null ? '—' : pct1(avg(memVals))}</b>
-        峰值 <b>${maxOf(memVals) == null ? '—' : pct1(maxOf(memVals))}</b>
+      <div class="chart-legend"><span><i data-s="background:#7c3aed"></i>${tr("内存 ")}<span class="mono">${esc(fmtBytes(node.memUsed))} / ${esc(fmtBytes(node.memTotal))}</span></span></div>
+      ${lineChart({ series: [{ key: 'mem', label: tr("内存"), color: '#7c3aed', points: cols.mem }],
+        yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: tr("内存使用率趋势") })}
+      <div class="chart-foot">${tr("\n        均值 ")}<b>${avg(memVals) == null ? '—' : pct1(avg(memVals))}</b>${tr("\n        峰值 ")}<b>${maxOf(memVals) == null ? '—' : pct1(maxOf(memVals))}</b>
       </div>
-    </div>` : missing('内存使用率', '暂无内存历史数据')}
+    </div>` : missing(tr("内存使用率"), tr("暂无内存历史数据"))}
 
     ${filled(cols.disk) ? `<div class="chart-card">
       <div class="chart-head">
-        <span class="chart-title">磁盘使用率</span>
+        <span class="chart-title">${tr("磁盘使用率")}</span>
         <span class="chart-now mono">${node.disk == null ? '—' : pct1(node.disk)}</span>
       </div>
-      <div class="chart-legend"><span><i data-s="background:#0891b2"></i>磁盘 <span class="mono">${esc(fmtBytes(node.diskUsed))} / ${esc(fmtBytes(node.diskTotal))}</span></span></div>
-      ${lineChart({ series: [{ key: 'disk', label: '磁盘', color: '#0891b2', points: cols.disk }],
-        yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: '磁盘使用率趋势' })}
-      <div class="chart-foot">磁盘变化缓慢，短区间内近乎平线属正常</div>
-    </div>` : missing('磁盘使用率', '暂无磁盘历史数据')}
+      <div class="chart-legend"><span><i data-s="background:#0891b2"></i>${tr("磁盘 ")}<span class="mono">${esc(fmtBytes(node.diskUsed))} / ${esc(fmtBytes(node.diskTotal))}</span></span></div>
+      ${lineChart({ series: [{ key: 'disk', label: tr("磁盘"), color: '#0891b2', points: cols.disk }],
+        yMax: 100, yFmt: (v) => v.toFixed(0) + '%', spanSec, aria: tr("磁盘使用率趋势") })}
+      <div class="chart-foot">${tr("磁盘变化缓慢，短区间内近乎平线属正常")}</div>
+    </div>` : missing(tr("磁盘使用率"), tr("暂无磁盘历史数据"))}
 
     ${(filled(cols.rx) || filled(cols.tx)) ? `<div class="chart-card">
       <div class="chart-head">
-        <span class="chart-title">网络吞吐</span>
+        <span class="chart-title">${tr("网络吞吐")}</span>
         <span class="chart-now mono" data-s="font-size:13px">${esc(fmtRate(node.rxRate))} / ${esc(fmtRate(node.txRate))}</span>
       </div>
       <div class="chart-legend">
-        <span><i data-s="background:#0891b2"></i>入站 ↓</span>
-        <span><i data-s="background:#c026d3"></i>出站 ↑</span>
+        <span><i data-s="background:#0891b2"></i>${tr("入站 ↓")}</span>
+        <span><i data-s="background:#c026d3"></i>${tr("出站 ↑")}</span>
       </div>
       ${lineChart({ series: [
-          { key: 'rx', label: '入站 ↓', color: '#0891b2', area: false, points: cols.rx || [] },
-          { key: 'tx', label: '出站 ↑', color: '#c026d3', area: false, points: cols.tx || [] },
-        ], yMax: niceMax(netMax * 1.12), yFmt: (v) => fmtRate(v), spanSec, aria: '网络吞吐趋势' })}
-      <div class="chart-foot">
-        入站峰值 <b>${esc(fmtRate(maxOf(rxVals) || 0))}</b>
-        出站峰值 <b>${esc(fmtRate(maxOf(txVals) || 0))}</b>
+          { key: 'rx', label: tr("入站 ↓"), color: '#0891b2', area: false, points: cols.rx || [] },
+          { key: 'tx', label: tr("出站 ↑"), color: '#c026d3', area: false, points: cols.tx || [] },
+        ], yMax: niceMax(netMax * 1.12), yFmt: (v) => fmtRate(v), spanSec, aria: tr("网络吞吐趋势") })}
+      <div class="chart-foot">${tr("\n        入站峰值 ")}<b>${esc(fmtRate(maxOf(rxVals) || 0))}</b>${tr("\n        出站峰值 ")}<b>${esc(fmtRate(maxOf(txVals) || 0))}</b>
       </div>
-    </div>` : missing('网络吞吐', '暂无网络历史数据')}
+    </div>` : missing(tr("网络吞吐"), tr("暂无网络历史数据"))}
 
     ${filled(cols.load1) ? `<div class="chart-card" data-s="grid-column:1/-1">
       <div class="chart-head">
-        <span class="chart-title">负载（1 分钟）</span>
+        <span class="chart-title">${tr("负载（1 分钟）")}</span>
         <span class="chart-now mono" data-s="font-size:13px">
           ${node.load1 == null ? '—' : `${node.load1.toFixed(2)} / ${(node.load5 ?? 0).toFixed(2)} / ${(node.load15 ?? 0).toFixed(2)}`}
-          <span data-s="font-size:11px;color:var(--fg-3);font-weight:400">1/5/15 分钟</span>
+          <span data-s="font-size:11px;color:var(--fg-3);font-weight:400">${tr("1/5/15 分钟")}</span>
         </span>
       </div>
-      ${lineChart({ series: [{ key: 'load', label: '负载 1 分钟', color: '#b45309', points: cols.load1 }],
-        yFmt: (v) => v.toFixed(1), spanSec, height: 150, aria: '系统负载趋势' })}
-      <div class="chart-foot">
-        核数 <b>${node.cores || '—'}</b>
-        峰值 <b>${maxOf(vals(cols.load1)) == null ? '—' : maxOf(vals(cols.load1)).toFixed(2)}</b>
+      ${lineChart({ series: [{ key: 'load', label: tr("负载 1 分钟"), color: '#b45309', points: cols.load1 }],
+        yFmt: (v) => v.toFixed(1), spanSec, height: 150, aria: tr("系统负载趋势") })}
+      <div class="chart-foot">${tr("\n        核数 ")}<b>${node.cores || '—'}</b>${tr("\n        峰值 ")}<b>${maxOf(vals(cols.load1)) == null ? '—' : maxOf(vals(cols.load1)).toFixed(2)}</b>
       </div>
     </div>` : `<div class="chart-card" data-s="grid-column:1/-1">
-      <div class="chart-head"><span class="chart-title">负载</span>
+      <div class="chart-head"><span class="chart-title">${tr("负载")}</span>
         <span class="chart-now mono" data-s="font-size:13px">
           ${node.load1 == null ? '—' : `${node.load1.toFixed(2)} / ${(node.load5 ?? 0).toFixed(2)} / ${(node.load15 ?? 0).toFixed(2)}`}
-          <span data-s="font-size:11px;color:var(--fg-3);font-weight:400">当前 1/5/15 分钟</span>
+          <span data-s="font-size:11px;color:var(--fg-3);font-weight:400">${tr("当前 1/5/15 分钟")}</span>
         </span>
       </div>
-      <div class="empty" data-s="padding:20px 14px;font-size:12.5px;border:0;background:transparent">
-        暂无负载趋势记录，当前值见上方
-      </div>
+      <div class="empty" data-s="padding:20px 14px;font-size:12.5px;border:0;background:transparent">${tr("\n        暂无负载趋势记录，当前值见上方\n      ")}</div>
     </div>`}`;
 
   bindChartHover(box);
@@ -2257,14 +2252,14 @@ function renderHome() {
 
   renderStats(snap);
   const sub = document.getElementById('brandSub');
-  if (sub) sub.textContent = `${snap.nodes.length} 台服务器`;
+  if (sub) sub.textContent = `${snap.nodes.length}${tr(" 台服务器")}`;
 
   // 筛选在渲染前生效：三种视图共用同一份过滤结果，
   // 避免"卡片过滤了但列表没过滤"这类不一致。
   const nodes = applyFilter(snap.nodes);
   const groups = groupNodes(nodes);
   const body = !nodes.length
-    ? `<div class="empty"><strong>没有匹配的节点</strong>当前筛选条件下没有节点，调整条件或点「清空筛选」。</div>`
+    ? `<div class="empty"><strong>${tr("没有匹配的节点")}</strong>${tr("当前筛选条件下没有节点，调整条件或点「清空筛选」。")}</div>`
     : state.view === 'list'
       ? renderList(nodes)
       : groups.map((g) => `
@@ -2272,29 +2267,19 @@ function renderHome() {
           <h2><span class="hash">#</span> ${esc(g.name)}</h2>
           <span class="meta">[${g.nodes.length}]</span>
           ${g.nodes.some((n) => n.state !== 'online')
-            ? `<span class="meta offline-note">${g.nodes.filter((n) => n.state !== 'online').length} 台非在线</span>` : ''}
+            ? `<span class="meta offline-note">${g.nodes.filter((n) => n.state !== 'online').length}${tr(" 台非在线")}</span>` : ''}
         </div>
         ${state.view === 'rings' ? renderRings(g.nodes) : renderBars(g.nodes)}`).join('');
 
   view.innerHTML = `
     <div class="toolbar">
-      <div class="toolbar-title">
-        节点总览 <span class="count">${groups.length} 个分组</span>
+      <div class="toolbar-title">${tr("\n        节点总览 ")}<span class="count">${groups.length}${tr(" 个分组")}</span>
       </div>
       <div class="toolbar-right">
-        <div class="seg" role="group" aria-label="视图切换">
-          <button data-view="bars" aria-pressed="${state.view === 'bars'}" title="条形图：每台一张卡片，CPU/内存/磁盘 用进度条表示">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h7" stroke-linecap="round"/></svg>
-            条形图
-          </button>
-          <button data-view="rings" aria-pressed="${state.view === 'rings'}" title="环形图：CPU/内存/磁盘 各一个 3/4 环">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 12V4" stroke-linecap="round"/></svg>
-            环形图
-          </button>
-          <button data-view="list" aria-pressed="${state.view === 'list'}" title="列表：表格形式，可按列排序">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16" stroke-linecap="round"/></svg>
-            列表
-          </button>
+        <div class="seg" role="group" aria-label="${tr('视图切换')}">
+          <button data-view="bars" aria-pressed="${state.view === 'bars'}${tr("\" title=\"条形图：每台一张卡片，CPU/内存/磁盘 用进度条表示\">\n            ")}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h7" stroke-linecap="round"/></svg>${tr("\n            条形图\n          ")}</button>
+          <button data-view="rings" aria-pressed="${state.view === 'rings'}${tr("\" title=\"环形图：CPU/内存/磁盘 各一个 3/4 环\">\n            ")}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 12V4" stroke-linecap="round"/></svg>${tr("\n            环形图\n          ")}</button>
+          <button data-view="list" aria-pressed="${state.view === 'list'}${tr("\" title=\"列表：表格形式，可按列排序\">\n            ")}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16" stroke-linecap="round"/></svg>${tr("\n            列表\n          ")}</button>
         </div>
       </div>
     </div>
@@ -2302,9 +2287,7 @@ function renderHome() {
     ${body}
     ${renderActivity(snap)}
     ${snap.partial ? `<div class="empty" data-s="margin-top:12px;text-align:left;padding:12px 14px">
-      <strong data-s="display:inline;font-size:12.5px">部分数据暂未采集</strong>
-      个别指标暂时没有数值，显示为「—」而不是 0 —— 刚接入的节点通常需要一两分钟补齐。
-    </div>` : ''}`;
+      <strong data-s="display:inline;font-size:12.5px">${tr("部分数据暂未采集")}</strong>${tr("\n      个别指标暂时没有数值，显示为「—」而不是 0 —— 刚接入的节点通常需要一两分钟补齐。\n    ")}</div>` : ''}`;
 }
 
 function parseRoute() {
@@ -2336,7 +2319,7 @@ function render(forceDetail) {
     if (!node) {
       document.getElementById('stats').style.display = '';
       document.getElementById('view').innerHTML =
-        `<div class="empty" data-s="margin-top:18px"><strong>节点不存在</strong>该节点可能已被移除。</div>`;
+        `<div class="empty" data-s="margin-top:18px"><strong>${tr("节点不存在")}</strong>${tr("该节点可能已被移除。")}</div>`;
       detailSig = '';
       return;
     }
@@ -2391,18 +2374,18 @@ function updateHeartbeat() {
   if (state.lastError) {
     els.hb.classList.add('error');
     const wait = state.interval ? Math.max(0, Math.round((nextAt - Date.now()) / 1000)) : null;
-    els.hbText.innerHTML = `<strong>数据获取失败</strong>`
-      + (wait != null ? ` · ${wait}s 后重试` : ' · 请手动刷新');
+    els.hbText.innerHTML = `<strong>${tr("数据获取失败")}</strong>`
+      + (wait != null ? ` · ${wait}${tr("s 后重试")}` : tr(" · 请手动刷新"));
     return;
   }
-  if (!snap) { els.hbText.textContent = '正在连接…'; return; }
+  if (!snap) { els.hbText.textContent = tr("正在连接…"); return; }
   const age = Math.round((Date.now() - snap.at) / 1000);
   // 超过 2 倍刷新间隔就提示"陈旧"，让"没在动"这件事可见
   if (state.interval && age * 1000 > state.interval * 2.2) els.hb.classList.add('stale');
   const next = state.interval ? Math.max(0, Math.round((nextAt - Date.now()) / 1000)) : null;
   // 只说"多久之前更新、几秒后更新" —— 数据走哪条通道是内部实现，对看板的人没有意义
-  els.hbText.innerHTML = `<strong>更新于 ${esc(fmtAgo(snap.at))}</strong>`
-    + (next != null ? ` · ${next}s 后刷新` : ' · 自动刷新已关闭');
+  els.hbText.innerHTML = `<strong>${tr("更新于 ")}${esc(fmtAgo(snap.at))}</strong>`
+    + (next != null ? ` · ${next}${tr("s 后刷新")}` : tr(" · 自动刷新已关闭"));
 }
 
 function setBusy(on) {
@@ -2440,7 +2423,7 @@ async function runRefresh(manual) {
     state.loading = false;
     // 手动刷新强制重建详情页；自动刷新只更新首页（详情页保持当前图表）
     render(!!manual);
-    if (manual) toast(`已更新 · ${snap.nodes.length} 台服务器`);
+    if (manual) toast(`${tr("已更新 · ")}${snap.nodes.length}${tr(" 台服务器")}`);
   } catch (err) {
     state.failures += 1;
     state.lastError = err.message || String(err);
@@ -2448,14 +2431,12 @@ async function runRefresh(manual) {
     if (!state.snap) {
       // 首次就失败：给一个可操作的错误页，而不是空白
       document.getElementById('view').innerHTML = `<div class="empty" data-s="margin-top:18px">
-        <strong>暂时无法获取数据</strong>
-        ${esc(state.lastError)}<br><br>
-        请稍后重试；若持续失败，请联系面板管理员检查服务状态。
-      </div>`;
+        <strong>${tr("暂时无法获取数据")}</strong>
+        ${esc(state.lastError)}<br><br>${tr("\n        请稍后重试；若持续失败，请联系面板管理员检查服务状态。\n      ")}</div>`;
     }
     if (manual || state.failures === 1) {
-      const wait = state.interval ? Math.round(backoffDelay() / 1000) + ' 秒后自动重试' : '自动刷新已关闭';
-      toast(`更新失败：${state.lastError}（${wait}）`, 'err');
+      const wait = state.interval ? Math.round(backoffDelay() / 1000) + tr(" 秒后自动重试") : tr("自动刷新已关闭");
+      toast(`${tr("更新失败：")}${state.lastError}（${wait}）`, 'err');
     }
   } finally {
     state.inFlight = false;
@@ -2607,7 +2588,7 @@ function bindEvents() {
     state.failures = 0;
     state.lastError = '';
     scheduleNext();
-    if (!state.interval) toast('已关闭自动刷新');
+    if (!state.interval) toast(tr("已关闭自动刷新"));
   });
 
   window.addEventListener('hashchange', () => {
@@ -2635,7 +2616,43 @@ function bindEvents() {
   });
 }
 
+
+/* initLang 本地化监控页 HTML 外壳里的静态文案并绑定顶栏语言按钮（动态文案由模板里的 tr() 输出）。
+ * 源模板/默认语言为中文；英文模式下在渲染前替换，避免中英混排与首屏闪现中文按钮。 */
+function initLang() {
+  document.title = tr('Rollcall 监控面板');
+  const brand = document.getElementById('brandName');
+  if (brand) brand.textContent = tr('Rollcall 监控面板');
+  const desc = document.querySelector('meta[name="description"]');
+  if (desc) desc.setAttribute('content', tr('服务器监控面板：条形图 / 环形图 / 列表三种视图，含节点详情与历史曲线。'));
+  const sel = document.getElementById('intervalSel');
+  if (sel) {
+    sel.title = tr('自动刷新间隔');
+    const keys = ['不自动刷新', '每 10 秒', '每 30 秒', '每 60 秒'];
+    sel.querySelectorAll('option').forEach((o, i) => { if (keys[i]) o.textContent = tr(keys[i]); });
+  }
+  const rb = document.getElementById('refreshBtn');
+  if (rb) {
+    rb.title = tr('立即刷新（R）');
+    const sp = rb.querySelector('span');
+    if (sp) sp.textContent = tr('刷新');
+  }
+  const tb = document.getElementById('themeBtn');
+  if (tb) { tb.title = tr('切换主题'); tb.setAttribute('aria-label', tr('切换主题')); }
+  const stats = document.getElementById('stats');
+  if (stats) stats.setAttribute('aria-label', tr('总体统计'));
+  const lb = document.getElementById('langBtn');
+  if (lb) {
+    lb.textContent = I18N.lang === 'en' ? '中文' : 'EN';
+    lb.title = tr('切换语言');
+    lb.setAttribute('aria-label', tr('切换语言'));
+    lb.addEventListener('click', () => I18N.toggle());
+  }
+}
+
 function init() {
+  initLang();
+
   loadPrefs();
   applyTheme(state.theme, false);
 

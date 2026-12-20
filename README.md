@@ -359,7 +359,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 > 一律 **404**，不是 403——403 等于告诉扫描器这里确实有页面），
 > 或配访问令牌把链接变成"知道链接才进得来"的私享页。
 >
-> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效），管理台与 `/monitor` 目前仍为中文。
+> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台目前仍为中文。
 
 #### 5.1 控制台式视图 `/monitor`（v1.41.0）
 
@@ -1194,7 +1194,7 @@ server {
 | GET | `/api/status/stream` | 公开 SSE：数据变化时只推版本号（不含节点数据），供状态页实时刷新 |
 | GET | `/api/theme` | 公开外观主题（仅固定样式字段） |
 | GET | `/status.js` | 公开状态页脚本 |
-| GET | `/i18n.js` | 公开状态页多语言运行时（中/英词典与切换；与 `/status` 同门槛） |
+| GET | `/i18n.js` | 公开页（`/status` 与 `/monitor`）多语言运行时（中/英词典与切换；与公开页同门槛） |
 | GET | `/monitor.css`、`/monitor.js` | 控制台式视图的样式与脚本（CSP `script-src 'self'` 要求外链） |
 | GET | `/healthz` | 存活检查（进程能响应即返回 `ok`） |
 | GET | `/readyz` | 就绪检查：存储已载入、数据目录可写、快照未持续保存失败；升级脚本据此决定是否回滚 |
@@ -1565,7 +1565,7 @@ rollcall/
 │           ├── app.js       管理台入口模块 + 其余 12 个原生 ES 模块（零打包）
 │           ├── style.css    管理后台样式
 │           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
-│           ├── i18n.js      公开状态页中/英多语言运行时（中文原文作词典 key）
+│           ├── i18n.js      公开页（/status 与 /monitor）中/英多语言运行时（中文原文作词典 key，~388 条）
 │           └── monitor.{html,css,js}  控制台式监控页（由 monitor-panel/ 生成）
 ├── monitor-panel/           /monitor 页唯一源（node build.mjs 拆分生成 dist 产物）
 ├── deploy/                  systemd 单元、Docker Compose 与配置样例

@@ -3,6 +3,15 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-20，P1-4 i18n 第二批：/monitor 控制台式视图中英双语）
+
+- **`/monitor` 控制台式监控页接入共享 `i18n.js`**：`monitor-panel/index.html` 在 `monitor.js` 之前加载 `/i18n.js`，默认中文；`?lang=en` 或顶栏「EN / 中文」按钮切换英文，选择与 `/status` 共用 `localStorage('rollcall-status-lang')`，切换后整页刷新。监控页脚本内的中文文案（含模板字符串 HTML 片段、表格/卡片/图表提示/筛选器/详情页与错误态）经 AST 转换后统一用 `tr()` 输出；静态 HTML 外壳（标题、品牌、下拉选项、按钮、aria-label、meta description）由 `initLang()` 在渲染前本地化。
+- **共享词典扩充**：`internal/web/dist/i18n.js` 的 `EN` 词典从 248 条扩到 **388 条**，覆盖 `/status` 与 `/monitor` 两页；处理了跨页同名 key 的语义冲突（监控页尾部计数改用 ` 条 ` 独立键）以及属性类文案（搜索框 placeholder、筛选器 aria-label、卡片 title 等）的单独翻译。
+- **服务端**：监控页 `dist/monitor.html` 新增 i18n 脚本标签；`/i18n.js` 仍由现有 `authPublic + publicGate` 路由提供（无新增路由）；新增 Go 测试 `TestMonitorPageLoadsI18nBeforeMonitorJS`（`monitor.html` 脚本顺序、`/monitor` 响应含 `i18n.js`）。
+- **测试与验证**：`tools/frontend-unit.mjs` 词典护栏扩展到监控页（37 项不增项，key 覆盖与占位符校验含两页）；演示实例无头浏览器验证监控页中/英切换、语言记忆、详情视图英文与 0 残留界面中文、无横向溢出，`/status` 双语回归与 `ui-check` 62/62 通过；英文模式残留审计显示两页界面中文仅剩语言切换按钮「中文」本身，其余均为服务端数据（节点/服务名、告警文本）。
+- **文档同步**：`README.md` / `README_EN.md`（公开页双语范围、`/i18n.js` 说明）、`docs/architecture.md`（监控页资源、多语言机制、词典规模）、`docs/comparison-2026-12-20.md` 落地记录。
+- 未含（后续批次）：管理台（`/`）仍为中文；后端 API 错误文案与通知模板英文未做。
+
 ### v1.62.0（2026-12-20，公开状态页中英双语与 i18n 基础设施）
 
 - **新增公开页多语言运行时 `internal/web/dist/i18n.js`（零依赖）**：中文原文即词典 key，英文词典 `EN` 按原文查表；对外 API `window.RCI18N = { lang, t, tf, trf, setLang, toggle }`。默认语言中文（中文下 `tr` 为恒等函数，既有行为不变）；`?lang=en|zh` 查询参数或页面顶栏语言按钮切换，选择写入 `localStorage('rollcall-status-lang')`，切换后整页刷新并同步 `<html lang>`；英文模式同时替换骨架超时/脚本加载失败两条静态兜底文案。

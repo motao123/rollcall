@@ -317,13 +317,14 @@ function testDocsGuard() {
   ok('管理台没有被引用不到的死 export', deadExports.length === 0, deadExports.slice(0, 6).join(', '));
 }
 
-/* ---------------- 公开状态页多语言词典护栏 ---------------- */
+/* ---------------- 公开页多语言词典护栏 ---------------- */
 
-// 公开状态页的英文翻译靠 i18n.js 的 EN 词典按中文原文查表：
+// 公开状态页（status.js）与监控页（monitor.js）的英文翻译都靠 i18n.js 的 EN 词典按中文原文查表：
 // 漏一条只会静默回退成中文（不会报错），所以必须静态核对
-// 「status.js 里出现的每个 tr()/trf() key 都有非空英文译文」与模板占位符一致。
+// 「页面里出现的每个 tr()/trf() key 都有非空英文译文」与模板占位符一致。
 function testStatusI18n() {
   const statusSrc = fs.readFileSync(path.join(dist, 'status.js'), 'utf8');
+  const monitorSrc = fs.readFileSync(path.join(dist, 'monitor.js'), 'utf8');
   const i18nSrc = fs.readFileSync(path.join(dist, 'i18n.js'), 'utf8');
   const dict = {};
   for (const line of i18nSrc.split('\n')) {
@@ -333,9 +334,14 @@ function testStatusI18n() {
   const keys = new Set();
   for (const m of statusSrc.matchAll(/(?<![A-Za-z0-9_$])tr\('((?:\\.|[^'\\])*)'\)/g)) keys.add(m[1]);
   for (const m of statusSrc.matchAll(/(?<![A-Za-z0-9_$])trf\('((?:\\.|[^'\\])*)'/g)) keys.add(m[1]);
+  const monKeys = new Set();
+  for (const m of monitorSrc.matchAll(/(?<![A-Za-z0-9_$])tr\("((?:\\.|[^"\\])*)"\)/g)) monKeys.add(JSON.parse('"' + m[1] + '"'));
+  for (const m of monitorSrc.matchAll(/(?<![A-Za-z0-9_$])tr\('((?:\\.|[^'\\])*)'\)/g)) monKeys.add(m[1]);
+  for (const k of monKeys) keys.add(k);
   const missing = [...keys].filter((k) => typeof dict[k] !== 'string' || dict[k] === '');
-  ok('状态页全部 tr()/trf() 文案都在英文词典中且译文非空', keys.size >= 200 && missing.length === 0,
-    `keys=${keys.size} missing=${missing.slice(0, 5).join(' | ')}`);
+  ok('公开页（/status 与 /monitor）全部 tr()/trf() 文案都在英文词典中且译文非空',
+    keys.size >= 350 && monKeys.size >= 140 && missing.length === 0,
+    `keys=${keys.size} monitor=${monKeys.size} missing=${missing.slice(0, 5).join(' | ')}`);
   const badTpl = [];
   const cjkEn = [];
   for (const [k, v] of Object.entries(dict)) {
@@ -343,8 +349,8 @@ function testStatusI18n() {
     const sig = (t) => [...new Set([...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',');
     if (sig(k) !== sig(v)) badTpl.push(`${k}→${v}`);
   }
-  ok('英文词典无中文残留且模板占位符与原文一致', Object.keys(dict).length >= 200 && cjkEn.length === 0 && badTpl.length === 0,
-    `cjk=${cjkEn.slice(0, 3).join(' | ')} tpl=${badTpl.slice(0, 3).join(' | ')}`);
+  ok('英文词典无中文残留且模板占位符与原文一致', Object.keys(dict).length >= 350 && cjkEn.length === 0 && badTpl.length === 0,
+    `entries=${Object.keys(dict).length} cjk=${cjkEn.slice(0, 3).join(' | ')} tpl=${badTpl.slice(0, 3).join(' | ')}`);
 }
 
 /* ---------------- 主流程 ---------------- */

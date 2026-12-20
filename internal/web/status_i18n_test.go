@@ -65,3 +65,27 @@ func TestStatusI18nClosedWithPublicPage(t *testing.T) {
 		t.Fatalf("公开页关闭时 /i18n.js = %d，期望 404", rec.Code)
 	}
 }
+
+// TestMonitorPageLoadsI18nBeforeMonitorJS 锁定监控页也接入共享多语言运行时：
+// dist/monitor.html 必须在 monitor.js 之前加载 i18n.js，且 /monitor 响应带该标签。
+func TestMonitorPageLoadsI18nBeforeMonitorJS(t *testing.T) {
+	raw, err := assets.ReadFile("dist/monitor.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	i := strings.Index(html, `<script src="i18n.js"></script>`)
+	j := strings.Index(html, `<script src="monitor.js" defer></script>`)
+	if i < 0 {
+		t.Fatal("monitor.html 缺少 i18n.js 脚本标签")
+	}
+	if j < 0 || i > j {
+		t.Fatalf("monitor.html 中 i18n.js 必须在 monitor.js 之前加载（i=%d j=%d）", i, j)
+	}
+	srv := New(publicStore(t), nil, nil, Config{})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/monitor", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<script src="i18n.js"></script>`) {
+		t.Fatalf("/monitor 响应未包含 i18n.js 脚本标签（code=%d）", rec.Code)
+	}
+}
