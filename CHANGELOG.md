@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-20，P1-4 i18n 第二批：/monitor 控制台式视图中英双语）
+### v1.63.0（2026-12-20，监控页中英双语与公开页共享 i18n 词典）
 
 - **`/monitor` 控制台式监控页接入共享 `i18n.js`**：`monitor-panel/index.html` 在 `monitor.js` 之前加载 `/i18n.js`，默认中文；`?lang=en` 或顶栏「EN / 中文」按钮切换英文，选择与 `/status` 共用 `localStorage('rollcall-status-lang')`，切换后整页刷新。监控页脚本内的中文文案（含模板字符串 HTML 片段、表格/卡片/图表提示/筛选器/详情页与错误态）经 AST 转换后统一用 `tr()` 输出；静态 HTML 外壳（标题、品牌、下拉选项、按钮、aria-label、meta description）由 `initLang()` 在渲染前本地化。
 - **共享词典扩充**：`internal/web/dist/i18n.js` 的 `EN` 词典从 248 条扩到 **388 条**，覆盖 `/status` 与 `/monitor` 两页；处理了跨页同名 key 的语义冲突（监控页尾部计数改用 ` 条 ` 独立键）以及属性类文案（搜索框 placeholder、筛选器 aria-label、卡片 title 等）的单独翻译。
