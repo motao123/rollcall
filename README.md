@@ -17,7 +17,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.60.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.59.0**（`./rollcall-server -version` 可查）。
 
 **最快路径：Docker 一行启动**（官方镜像随 tag 由 CI 构建发布到 GHCR，`linux/amd64` / `linux/arm64` / `linux/arm/v7`）：
 
@@ -754,7 +754,7 @@ Windows 不采集温度。`temps` 同为上报体新增字段，需**先升级�
 > 不想装 Go 也可以直接用发布包里的预编译二进制，见下一节的「方式 0」；
 > 容器环境直接拉取官方镜像 `ghcr.io/motao123/rollcall:latest`（随 tag 由 CI 构建，
 > amd64 / arm64 / armv7，distroless 运行时、nonroot、数据卷 `/data`），
-> 也可用仓库根目录的 `Dockerfile` 自建（`docker build --build-arg VERSION=v1.60.0 -t rollcall .`）。
+> 也可用仓库根目录的 `Dockerfile` 自建（`docker build --build-arg VERSION=v1.59.0 -t rollcall .`）。
 
 ### 1. 获取源码并构建
 
@@ -1897,4 +1897,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.60.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.59.0）。
