@@ -11,11 +11,13 @@ import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, applyThemeVars, doLogo
 import { viewSettings } from './app-settings-view.js';
 import { openRemoteRestoreDialog, showAgentConfig, showImportResult } from './app-settings-agent.js';
 import { bindHeartbeatUI, bindVantageUI, loadUpdateHint } from './app-settings-panels.js';
+import { bindWebhookUI } from './app-webhooks.js';
 
 export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd }) {
   // 心跳 / 多视角探测 / 版本更新提示（各自从接口加载并填充占位容器）。
   bindHeartbeatUI();
   bindVantageUI();
+  bindWebhookUI();
   loadUpdateHint();
   // 事件绑定
   $('#logoutBtn').onclick = doLogout;

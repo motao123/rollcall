@@ -373,6 +373,7 @@
 | P1-1 前端 ESM 化（第二步：设置模块拆分） | 已完成 | `app-settings.js`（2244 行）拆为 5 个同目录子模块（health 206 / view 846 / bind 685 / agent 284 / panels 259 行），`healthTimer` 改为 `startHealthTimer()` 函数接口；`frontend-unit` 33 → 35 项（新增无未使用 import、无死 export 校验）；`frontend_src_test.go` 清单同步为 17 模块；演示实例 17 模块加载 + 10 路由 + 设置 6 标签 0 错误、`ui-check` 62/62；tsc/ESLint 仍未引入（以模块卫生契约护栏替代） |
 | P1-4 UI i18n（第一批：公开状态页） | 部分完成 | 新增公开页多语言运行时 `i18n.js`（中文原文作 key + 248 条英文词典，`?lang=` 或顶栏语言按钮切换并持久化，默认中文不变）；`status.js` 248 个文案 key 全部 `tr()/trf()`；`route` 登记 `/i18n.js`（与 `/status` 同门禁）；Go 测试 + 前端护栏 35 → 37 项（词典覆盖/占位符）；演示实例中英切换无错误、`ui-check` 62/62；管理台、`/monitor` 与后端错误/通知文案英文未做 |
 | P1-4 UI i18n（第二批：监控页） | 部分完成 | `/monitor` 接入共享 `i18n.js`（AST 包裹模板字符串文案 + `initLang()` 本地化静态外壳），与 `/status` 共用语言选择与 388 条英文词典；Go 测试 `TestMonitorPageLoadsI18nBeforeMonitorJS`；演示实例双语切换/详情页/残留审计通过、`ui-check` 62/62；管理台与后端 API 错误/通知文案英文未做 |
+| P2-6 事件 Webhook（第一批） | 部分完成（第十四批次） | 新增 `internal/eventsub`：4 类事件（`node.status` / `service.status` / `cert.expiring` / `backup.failed`）与 `webhook.test` 测试事件，JSON POST + `X-Rollcall-Signature`（HMAC-SHA256(secret, timestamp + "." + body)）、跨重试不变的事件 ID、仅 2xx 算送达、不跟随重定向、10s/1m/5m/15m 退避重试至多 5 次；出站走 `netguard` 并与通知通道共用 `-allow-private-notify`；管理接口 `/api/admin/webhooks*`（列表脱敏、`/secret` 显式读取、`/test` 同步测试）；管理台设置页新增第 7 个页签「事件订阅」（`app-webhooks.js`，列表/表单/密钥/测试/启停/删除/最近投递）；单测覆盖 `eventsub`、Web 管理接口与告警引擎节点回调，`frontend-unit` 37 项、演示实例端到端 22 项与 `ui-check` 62/62；未含 v1 API 全覆盖与 OpenAPI 双向比对 |
 
 **执行中的额外发现**：
 
@@ -380,4 +381,4 @@
 - `FuzzParseCaps` 发现 `ParseCaps` 的超长上限可被非法 UTF-8 绕过（64 字节输入规整后膨胀到约 192 字节）→ 已修复为在 token 边界截断，并保留回归种子。
 - `staticcheck` 当前有 11 条存量告警（SA1019 crypto 弃用、未使用符号/变量、3 条错误文案大小写等），暂以 advisory 运行；清零后应去掉 `continue-on-error` 转为门禁。
 
-**未开始 / 待资源**：P1 其余（P1-1 的 tsc/ESLint 静态检查护栏未引入、采集深度第三批——磁盘健康、i18n 后续批次——管理台与后端 API/通知文案）；P1-6 的在线 Demo 托管；P2 其余条目（持久化演进、多用户/SSO、多状态页与自定义域名、Agent 平台、事件 Webhook、主题生态）。
+**未开始 / 待资源**：P1 其余（P1-1 的 tsc/ESLint 静态检查护栏未引入、采集深度第三批——磁盘健康、i18n 后续批次——管理台与后端 API/通知文案）；P1-6 的在线 Demo 托管；P2 其余条目（持久化演进、多用户/SSO、多状态页与自定义域名、Agent 平台、事件 Webhook 第二批——v1 API 全覆盖与 OpenAPI 双向比对、主题生态）。

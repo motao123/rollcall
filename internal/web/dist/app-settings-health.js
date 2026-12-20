@@ -189,7 +189,7 @@ export function capMatrixHTML() {
 // 切换设置页分类页签：只切换可见性，不重新拉数据（DOM 全量在册，绑定不受影响）。
 // 用 replaceState 写回 ?tab= 便于刷新/分享定位——它不触发 hashchange，不会整页重渲染。
 export function activateSettingsTab(id) {
-  const VALID = ['health', 'nodes', 'monitor', 'account', 'appearance', 'storage'];
+  const VALID = ['health', 'nodes', 'monitor', 'webhooks', 'account', 'appearance', 'storage'];
   if (!VALID.includes(id)) id = 'health';
   $$('#settingsTabs .settings-tab').forEach((b) => {
     const on = b.dataset.tab === id;

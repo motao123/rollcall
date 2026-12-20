@@ -60,6 +60,17 @@ type Engine struct {
 
 	// 心跳项来源：评估 heartbeat_missed 规则时逐个检查。nil=未接入（不评估）。
 	heartbeats func() []heartbeat.Item
+
+	// nodeStatus 是节点上下线事件回调（nil 表示不通知），由事件订阅在启动时注入。
+	// 只在活动流真正记下上线/失联事件时调用，参数为节点 ID、名称、新状态与旧状态。
+	nodeStatus func(nodeID, name, status, prev string)
+}
+
+// SetNodeStatusHook 注入节点上下线回调。回调在引擎锁外执行。
+func (e *Engine) SetNodeStatusHook(fn func(nodeID, name, status, prev string)) {
+	e.mu.Lock()
+	e.nodeStatus = fn
+	e.mu.Unlock()
 }
 
 // batchItem 是一条待合并的离线/恢复通知。
@@ -410,8 +421,9 @@ func (e *Engine) FlapDeferred(rule *model.AlertRule, nodeID string, first, now i
 
 // trackNodeStates 记录节点上下线事件，供公开活动流展示。
 func (e *Engine) trackNodeStates(nodes []*model.Node, now int64) {
+	type transition struct{ id, name, status, prev string }
+	var hooks []transition
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	seen := make(map[string]struct{}, len(nodes))
 	for _, n := range nodes {
 		seen[n.ID] = struct{}{}
@@ -429,17 +441,26 @@ func (e *Engine) trackNodeStates(nodes []*model.Node, now int64) {
 				NodeID: n.ID, NodeName: n.Name,
 				Text: n.Name + " 已失联",
 			})
+			hooks = append(hooks, transition{n.ID, n.Name, model.NodeStateOffline, prev})
 		case st == model.NodeStateOnline && prev == model.NodeStateOffline:
 			e.st.AddEvent(model.Event{
 				TS: now, Kind: "node_online", Level: model.LevelInfo,
 				NodeID: n.ID, NodeName: n.Name,
 				Text: n.Name + " 已恢复在线",
 			})
+			hooks = append(hooks, transition{n.ID, n.Name, model.NodeStateOnline, prev})
 		}
 	}
 	for id := range e.states {
 		if _, ok := seen[id]; !ok {
 			delete(e.states, id)
+		}
+	}
+	fn := e.nodeStatus
+	e.mu.Unlock()
+	if fn != nil {
+		for _, h := range hooks {
+			fn(h.id, h.name, h.status, h.prev)
 		}
 	}
 }

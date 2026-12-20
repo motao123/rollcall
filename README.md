@@ -263,6 +263,10 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - **多视角探测**：独立 worker `cmd/vantage`（release 附带 `rollcall-vantage-linux-<arch>`），独立令牌 `X-Vantage-Token`：
   `GET /api/vantage/targets` 拉取启用服务、探测后 `POST /api/vantage/report` 上报；不复用 Agent 上报通道、不接收管理指令。
   服务探测页「外部视角」列显示各 worker 的汇总可达情况，鼠标悬停列出每个 worker 的结果
+- **事件订阅（Webhook）**：设置 → 事件订阅可新增多条订阅，把 `node.status`（节点上下线）、`service.status`（探测可用性翻转）、
+  `cert.expiring`（证书剩余天数跌破 14 / 7 / 3 / 1 / 0 天）、`backup.failed`（自动备份失败）以 JSON POST 推送到外部自动化服务；
+  请求带 `X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + "." + 请求体))` 与跨重试不变的 `X-Rollcall-Delivery` 事件 ID（可幂等去重），
+  仅 2xx 视为送达，失败按 10 秒 / 1 分钟 / 5 分钟 / 15 分钟退避重试最多 5 次；管理台展示最近 60 条投递尝试，出站复用通知通道的私网策略（`-allow-private-notify`）
 - **Windows Agent（核心指标）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、系统提交内存（Swap 近似）、
   负载近似、运行时长、进程数、TCP 连接数、64 位网卡累计收发字节（`GetIfTable2` / `MIB_IF_ROW2`，不再有 4GB 回绕）与
   最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）。不执行外部命令、不监听端口；温度与自更新仍仅 Linux
@@ -349,6 +353,20 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   需要已设配额且周期已过 ≥6 小时；两者在数据不足时视为无数据（不触发并自动恢复既有告警）
 - **更新提示**：`GET /api/admin/update-check`（需 `-update-check`；未开启返回 `{"enabled":false}`）。出站复用 `netguard`
   默认策略、不跟随 3xx；只接受正式 `vX.Y.Z` 标签且发布链接限定为 `https://github.com/...`
+
+### 4.5 事件订阅（Webhook，v1.64.0）
+
+- **事件与载荷**：`internal/eventsub` 定义 4 类可订阅事件，请求体统一为 `{"id":"evt_…","type":"…","ts":Unix秒,"data":{…}}`：
+  `node.status`（告警引擎在活动流记下失联/恢复时回调，`data` 含 `nodeId/name/status/prev`）、`service.status`（探测结果在成功/失败间翻转，首次探测只记录状态）、
+  `cert.expiring`（剩余天数跌破 14 / 7 / 3 / 1 / 0 天档位各触发一次，续期自动重置）、`backup.failed`（自动备份失败）
+- **签名与重试**：请求头 `X-Rollcall-Event`、`X-Rollcall-Delivery`（同一事件跨重试不变）、`X-Rollcall-Timestamp`、`X-Rollcall-Attempt` 与
+  `X-Rollcall-Signature: sha256=hex(HMAC-SHA256(secret, timestamp + "." + body))`；仅 2xx 视为送达（不跟随重定向，单次 10 秒超时），
+  失败按 10s / 1m / 5m / 15m 退避重试，最多 5 次；投递队列与最近 60 条尝试记录仅在内存，重启后未完成的重试不保留
+- **配置与接口**：订阅存于 settings 键 `webhooks`（最多 32 条，密钥留空自动生成 48 位十六进制；列表口脱敏，可按需显式读取或重置）；
+  管理接口 `GET/POST /api/admin/webhooks`、`PUT/DELETE /api/admin/webhooks/{id}`、`POST /api/admin/webhooks/{id}/secret`、
+  `POST /api/admin/webhooks/test`（同步发一条 `webhook.test` 并返回本次尝试结果）；管理台设置页新增「事件订阅」页签（列表、新增/编辑弹窗、测试、启停、删除与最近投递）
+- **出站安全**：拨号经 `netguard`，默认拒绝回环/私网/CGNAT（与通知通道共用 `-allow-private-notify` / `ROLLCALL_ALLOW_PRIVATE_NOTIFY` 放行），
+  云元数据与链路本地地址始终禁止；`webhook.test` 只由管理台测试按钮触发，不进入订阅筛选
 
 ### 5. 公开状态页（默认开启，可选令牌与逐台隐藏）
 
@@ -1164,6 +1182,10 @@ server {
 | POST | `/api/admin/test-notify` | 发送测试通知，可带 `{"channelId":"..."}` 只测单个 |
 | GET/POST | `/api/admin/heartbeats` | 列出 / 新建心跳项（返回上报地址所需 token） |
 | PUT/DELETE | `/api/admin/heartbeats/{id}` | 修改（名称/备注/间隔/宽限/启停）/ 删除（关闭名下活跃告警） |
+| GET/POST | `/api/admin/webhooks` | 列出事件订阅（脱敏，不含密钥）+ 事件目录 + 最近投递 / 新建订阅（留空密钥自动生成 48 位；响应含密钥） |
+| PUT/DELETE | `/api/admin/webhooks/{id}` | 修改（未提供字段保持不变；`rotateSecret:true` 或传入 `secret` 改密钥）/ 删除 |
+| POST | `/api/admin/webhooks/{id}/secret` | 显式读取签名密钥（管理台「复制现有密钥」用，`Cache-Control: no-store`） |
+| POST | `/api/admin/webhooks/test` | 向指定订阅同步发送测试事件 `{"id":"..."}`，返回本次尝试结果（成功/状态码/耗时/错误） |
 | GET/POST | `/api/admin/vantages` | 列出探测 worker 与按服务汇总 / 新建 worker（返回独立令牌） |
 | PUT/DELETE | `/api/admin/vantages/{id}` | 修改名称/区域/启停 / 删除（结果一并清除、令牌立即失效） |
 | GET | `/api/admin/update-check` | 版本更新提示（未开启 `-update-check` 时 `{"enabled":false}`） |

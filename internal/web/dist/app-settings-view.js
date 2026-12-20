@@ -191,7 +191,7 @@ export async function viewSettings() {
     </tr>`).join('') || `<tr><td colspan="4"><div class="empty">暂无历史数据</div></td></tr>`;
 
   // 页签状态：URL ?tab= 优先（可分享/刷新定位），其次记住上次所在页签，默认「实例状态」。
-  const SETTINGS_TABS = ['health', 'nodes', 'monitor', 'account', 'appearance', 'storage'];
+  const SETTINGS_TABS = ['health', 'nodes', 'monitor', 'webhooks', 'account', 'appearance', 'storage'];
   let tabId = new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || '';
   if (!SETTINGS_TABS.includes(tabId)) {
     try { tabId = localStorage.getItem('rollcall.settings.tab') || ''; } catch (_) { /* 隐私模式忽略 */ }
@@ -250,6 +250,7 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
       <button type="button" role="tab" id="stab-health" aria-controls="tp-health" aria-selected="${tabId === 'health'}" tabindex="${tabId === 'health' ? 0 : -1}" class="settings-tab${tabId === 'health' ? ' active' : ''}" data-tab="health">实例状态</button>
       <button type="button" role="tab" id="stab-nodes" aria-controls="tp-nodes" aria-selected="${tabId === 'nodes'}" tabindex="${tabId === 'nodes' ? 0 : -1}" class="settings-tab${tabId === 'nodes' ? ' active' : ''}" data-tab="nodes">节点管理</button>
       <button type="button" role="tab" id="stab-monitor" aria-controls="tp-monitor" aria-selected="${tabId === 'monitor'}" tabindex="${tabId === 'monitor' ? 0 : -1}" class="settings-tab${tabId === 'monitor' ? ' active' : ''}" data-tab="monitor">监控告警</button>
+      <button type="button" role="tab" id="stab-webhooks" aria-controls="tp-webhooks" aria-selected="${tabId === 'webhooks'}" tabindex="${tabId === 'webhooks' ? 0 : -1}" class="settings-tab${tabId === 'webhooks' ? ' active' : ''}" data-tab="webhooks">事件订阅</button>
       <button type="button" role="tab" id="stab-account" aria-controls="tp-account" aria-selected="${tabId === 'account'}" tabindex="${tabId === 'account' ? 0 : -1}" class="settings-tab${tabId === 'account' ? ' active' : ''}" data-tab="account">账号安全</button>
       <button type="button" role="tab" id="stab-appearance" aria-controls="tp-appearance" aria-selected="${tabId === 'appearance'}" tabindex="${tabId === 'appearance' ? 0 : -1}" class="settings-tab${tabId === 'appearance' ? ' active' : ''}" data-tab="appearance">外观主题</button>
       <button type="button" role="tab" id="stab-storage" aria-controls="tp-storage" aria-selected="${tabId === 'storage'}" tabindex="${tabId === 'storage' ? 0 : -1}" class="settings-tab${tabId === 'storage' ? ' active' : ''}" data-tab="storage">存储备份</button>
@@ -516,6 +517,17 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
         ${sectionActions('独立 worker 从其他网络位置探测同一批服务；只拉取目标并上报结果，不复用 Agent 通道', '<button class="btn sm primary" id="vgAddBtn" type="button">＋ 新增探测节点</button>')}
       </div>
       <div id="vgPanel"></div>
+    </section>
+    </div>
+
+    <div class="tab-page${tabId === 'webhooks' ? ' active' : ''}" data-tp="webhooks" id="tp-webhooks" role="tabpanel" aria-labelledby="stab-webhooks">
+    <section class="section" id="webhookSection">
+      <div class="section-head">
+        <h2 class="section-title">事件订阅（Webhook）</h2>
+        ${sectionActions('事件发生时向订阅地址发送带 HMAC 签名的 JSON POST；失败自动退避重试', '<button class="btn sm" id="whRefreshBtn" type="button">刷新</button><button class="btn sm primary" id="whAddBtn" type="button">＋ 新增订阅</button>')}
+      </div>
+      <div id="whPanel"><div class="panel panel-pad"><div class="empty">正在读取事件订阅…</div></div></div>
+      <div id="whDeliveries" data-s="margin-top:14px"></div>
     </section>
     </div>
 

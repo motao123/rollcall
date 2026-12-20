@@ -20,6 +20,7 @@ import (
 	"github.com/motao123/rollcall/internal/alert"
 	"github.com/motao123/rollcall/internal/auth"
 	"github.com/motao123/rollcall/internal/backupjob"
+	"github.com/motao123/rollcall/internal/eventsub"
 	"github.com/motao123/rollcall/internal/heartbeat"
 	"github.com/motao123/rollcall/internal/notify"
 	"github.com/motao123/rollcall/internal/outbox"
@@ -131,6 +132,8 @@ type Server struct {
 
 	// heartbeats 是心跳/被动监测项管理器；nil 表示未启用。
 	heartbeats *heartbeat.Manager
+	// webhooks 是事件订阅（Webhook）调度器；nil 表示未启用。
+	webhooks *eventsub.Dispatcher
 	// vantages 是多视角探测 worker / 结果管理器；nil 表示未启用。
 	vantages *vantage.Manager
 	// updateCheck 是版本更新提示检查器；nil 表示未开启（-update-check 未设置）。
@@ -165,6 +168,8 @@ type Config struct {
 	AutoBackup *backupjob.Manager
 	// Heartbeats 为心跳项管理器；nil 表示未启用。
 	Heartbeats *heartbeat.Manager
+	// Webhooks 为事件订阅（Webhook）调度器；nil 时订阅管理接口返回 503。
+	Webhooks *eventsub.Dispatcher
 	// Vantages 为多视角探测管理器；nil 表示未启用。
 	Vantages *vantage.Manager
 	// UpdateCheck 为版本更新提示检查器；nil 表示未开启。
@@ -194,6 +199,7 @@ func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
 		saveInterval:   cfg.SaveInterval,
 		autoBackup:     cfg.AutoBackup,
 		heartbeats:     cfg.Heartbeats,
+		webhooks:       cfg.Webhooks,
 		vantages:       cfg.Vantages,
 		updateCheck:    cfg.UpdateCheck,
 		events:         newEventHub(),
@@ -453,6 +459,10 @@ func (s *Server) routes(static http.Handler) []route {
 		// 心跳 / 被动监测项（管理端）与公开 ping 端点（authPublic，见下方）。
 		{"/api/admin/heartbeats", authAdmin, http.HandlerFunc(s.handleAdminHeartbeats)},
 		{"/api/admin/heartbeats/", authAdmin, http.HandlerFunc(s.handleAdminHeartbeatByID)},
+		// 事件订阅（Webhook）：列表脱敏、创建/修改返回密钥，测试同步发一条事件。
+		{"/api/admin/webhooks", authAdmin, http.HandlerFunc(s.handleAdminWebhooks)},
+		{"/api/admin/webhooks/test", authAdmin, http.HandlerFunc(s.handleAdminWebhookTest)},
+		{"/api/admin/webhooks/", authAdmin, http.HandlerFunc(s.handleAdminWebhookByID)},
 		// 多视角探测：管理端 CRUD；worker 端接口用 X-Vantage-Token（路由表记为
 		// authPublic，handler 内部做独立令牌鉴权，不接受管理会话/管理令牌）。
 		{"/api/admin/vantages", authAdmin, http.HandlerFunc(s.handleAdminVantages)},

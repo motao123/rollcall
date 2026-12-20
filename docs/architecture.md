@@ -81,7 +81,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 | 文件 | 作用 | 加载方 |
 |---|---|---|
-| `index.html` + `app-*.js`（17 个） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 16 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
+| `index.html` + `app-*.js`（18 个） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 17 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
 | `status.js` + `status-ui.js` + `ep-shim.js` + `i18n.js` | 公开状态页 | `/status`（自研轻量运行时 13KB：响应式 + vnode/就地 patch；`ep-shim.js` 为纯函数组件，无 Vue；`i18n.js` 为公开页多语言运行时） |
 | `monitor-panel/index.html` → `dist/monitor.{html,css,js}` | 控制台式监控页 | `/monitor`；唯一源在 `monitor-panel/`，改动后必须重跑 `node monitor-panel/build.mjs`；与 `/status` 共用 `i18n.js` 词典与语言切换 |
 | `tokens.css` | 三端共享设计令牌：色板 / 字体栈 / 圆角 / 动效曲线（v1.59.0 唯一来源） | 管理台、`/status`、`/monitor` 均先加载 |
@@ -89,8 +89,8 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | `theme-boot.js` | 样式生效前确定深浅色 | 公开页 head |
 
 - 管理台为**原生 ES 模块**（零构建链，无打包器）：`index.html` 只加载入口 `app.js`（`type="module"`），依赖关系由各模块顶部的
-  `import { … } from './app-*.js'` 显式声明，不再共享全局词法环境。模块按职责划分为 17 个文件：
-  `app-core`（状态/工具/请求/图表）→ `app-tables`（表格增强）→ `app-ui`（组件模板）→ `app-admin`（后台助手/账号/TOTP）→ `app-views-overview`（概览/节点/批量操作）→ `app-views-detail`（节点详情）→ `app-views-services`（探测/对比）→ `app-views-alerts`（告警/静默/规则）→ `app-views-assets`（台账/节点对比）→ `app-settings-health`（实例健康/能力矩阵/标签激活与定位）→ `app-settings-view`（设置页视图与模板）→ `app-settings-bind`（设置页事件绑定）→ `app-settings-agent`（节点接入/导入结果/升级/远程恢复辅助）→ `app-settings-panels`（心跳/多视角/版本更新提示面板）→ `app-statuspage`（状态页管理/维护/故障/节点编辑弹窗）→ `app-audit`（审计）→ `app.js`（路由/主题/启动）。
+  `import { … } from './app-*.js'` 显式声明，不再共享全局词法环境。模块按职责划分为 18 个文件：
+  `app-core`（状态/工具/请求/图表）→ `app-tables`（表格增强）→ `app-ui`（组件模板）→ `app-admin`（后台助手/账号/TOTP）→ `app-views-overview`（概览/节点/批量操作）→ `app-views-detail`（节点详情）→ `app-views-services`（探测/对比）→ `app-views-alerts`（告警/静默/规则）→ `app-views-assets`（台账/节点对比）→ `app-settings-health`（实例健康/能力矩阵/标签激活与定位）→ `app-settings-view`（设置页视图与模板）→ `app-settings-bind`（设置页事件绑定）→ `app-settings-agent`（节点接入/导入结果/升级/远程恢复辅助）→ `app-settings-panels`（心跳/多视角/版本更新提示面板）→ `app-webhooks`（设置页事件订阅面板：列表/表单/测试/密钥/投递记录）→ `app-statuspage`（状态页管理/维护/故障/节点编辑弹窗）→ `app-audit`（审计）→ `app.js`（路由/主题/启动）。
   模块间存在双向调用（视图与入口互相引用函数），靠 ES 模块的函数提升与 live binding 支持；跨模块可变状态只有 `serverTheme`（经 `setServerTheme` 写入、`import` 读取）与归位到入口模块的 `liveStream`；设置页健康轮询定时器由 `app-settings-health.js` 持有，视图模块只能经 `startHealthTimer()` 重置（ES 模块的导入绑定只读，直接赋值会在运行期抛 TypeError）。新增模块必须被某模块 `import`（`frontend-unit.mjs` 校验无孤儿模块、导入目标存在），导入与导出都必须被实际引用（校验无空导入、无死 export），并同步更新 `internal/web/frontend_src_test.go` 的 `appBundle()` 清单与 `TestAdminBundleIsNativeESM` 清单。
 - 公开页多语言（v1.62.0 首批 `/status`，v1.63.0 覆盖 `/monitor`）：`i18n.js` 在页面脚本之前加载，提供 `window.RCI18N = { lang, t, tf, trf, setLang, toggle }`；默认中文（中文界面下 `tr` 为恒等函数），`?lang=en` 查询参数或顶栏语言按钮切英文并写入 `localStorage('rollcall-status-lang')`（两页共享，切换后整页刷新）。`/status` 的界面文案写成 `tr('中文原文')` / `trf('{m}月{d}日', …)`；`/monitor` 的模板字符串经 AST 转换把中文文本段/属性值包成 `${tr("…")}`，静态 HTML 外壳由 `initLang()` 就地替换；英文词典 `EN`（≈388 条）按原文查表。`frontend-unit.mjs` 校验两页全部 key 都有非空英文译文、译文无中文残留且占位符一致。默认站点名「服务状态」在英文下显示为 `Service Status`，自定义站点名保持原样。管理台仍为中文（后续批次）。
 
@@ -187,3 +187,15 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 公开页窄屏折叠 | `status.js` `visibleNodes` / `S.nodeLimit`、`status.css` `.node-more-wrap` | ≤720px 初始 6 张，每次 +6；桌面不折叠；组头按完整分组计数；390px / 15 节点 6805 → 4244px |
 | ICMPv6 | `probe/icmp.go` `buildEcho6`/`echoReply6`、`probe/icmp_linux.go` `pingOnce6`/`openICMPv6` | `AF_INET6+IPPROTO_ICMPV6` dgram 优先、raw 回退；扩展头解析；内核计算校验和；`doICMP` 不再跳过 v6；实测 `::1` 与公网 IPv6 |
 | Windows 采集 | `collect/collect_windows.go` | `mibIfRow2` 布局（sizeof 1352）读取 64 位 In/OutOctets；`aggregateNICs` 纯函数去重可测；`commitStatus()` 提交内存近似 Swap；`diskIOBytes()` 物理磁盘 IO（无权限留空） |
+
+## 13. v1.64.0 事件订阅（Webhook）
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 调度器 | `internal/eventsub/eventsub.go` | `Dispatcher` 管理订阅（settings 键 `webhooks`，最多 32 条）、事件匹配与带重试的内存投递队列；`Publish` 不阻塞调用方，单次尝试 10 秒超时、仅 2xx 成功、不跟随重定向；失败按 `defaultBackoff`（10s/1m/5m/15m）重试至多 5 次，同一事件跨重试共用 `evt_*` ID；投递队列上限 1024 条，最近 60 条尝试记录仅在内存 |
+| 签名 | `try()` | 请求头 `X-Rollcall-Event` / `X-Rollcall-Delivery` / `X-Rollcall-Timestamp` / `X-Rollcall-Attempt` / `X-Rollcall-Signature: sha256=hex(HMAC-SHA256(secret, timestamp + "." + body))`；密钥留空自动生成 24 字节随机数的十六进制（48 位） |
+| 事件来源 | `alert.Engine.SetNodeStatusHook`、`cmd/server/main.go` 探测循环与自动备份回调 | `node.status` 在活动流记下失联/恢复事件后于引擎锁外回调；`service.status` 与 `cert.expiring` 由 `ObserveServiceResult` 按可用性翻转与证书档位（14/7/3/1/0 天，下标越大越紧）判定，启动时 `SeedService` 用已有结果播种，重启不补发；`backup.failed` 来自 `backupjob` 的失败通知回调 |
+| 管理接口 | `internal/web/webhook.go`、`web.go routes()` | `GET/POST /api/admin/webhooks`、`PUT/DELETE /api/admin/webhooks/{id}`、`POST /api/admin/webhooks/{id}/secret`、`POST /api/admin/webhooks/test`，全部 `authAdmin`；GET 列表脱敏（不含密钥），创建/修改响应带密钥；`/secret` 带 `Cache-Control: no-store` |
+| 出站策略 | `eventsub.SetAllowPrivateTargets(*allowPrivateNotify)` | 拨号经 `netguard.Policy.DialContext`，默认拒绝回环/私网/CGNAT，与通知通道共用 `-allow-private-notify`；云元数据/链路本地地址在创建校验与发送前即拒绝；URL 不得包含用户名密码 |
+| 管理台界面 | `dist/app-webhooks.js`、设置页第 7 个页签「事件订阅」 | 列表（状态/名称/地址/事件徽标/测试/编辑/启停/删除）、新增/编辑弹窗（事件勾选、可选自定义密钥、复制现有密钥、重置密钥）、最近投递表；无剪贴板权限时回退为只读密钥弹窗；设置页签有效值列表（`app-settings-view.js` 的 `SETTINGS_TABS` 与 `app-settings-health.js` 的 `VALID`）同步加入 `webhooks` |
+| 测试 | `eventsub_test.go`、`webhook_test.go`、`alert/node_hook_test.go`、`frontend_src_test.go` | 签名/事件体/过滤/停用/重试共用 ID 与耗尽/证书档位/播种/CRUD 持久化与上限/私网策略/测试端点同步投递；管理接口 201/200/400/404/405/503 与 401 未授权；节点回调仅在失联/恢复且锁外触发；前端清单包含 `app-webhooks.js` |

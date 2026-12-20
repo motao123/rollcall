@@ -26,6 +26,7 @@ func appBundle(t *testing.T) string {
 		"dist/app-settings-bind.js",
 		"dist/app-settings-agent.js",
 		"dist/app-settings-panels.js",
+		"dist/app-webhooks.js",
 		"dist/app-statuspage.js",
 		"dist/app-audit.js",
 		"dist/app.js",
@@ -63,6 +64,7 @@ func TestAdminBundleIsNativeESM(t *testing.T) {
 		"dist/app-views-alerts.js", "dist/app-views-assets.js",
 		"dist/app-settings-health.js", "dist/app-settings-view.js", "dist/app-settings-bind.js",
 		"dist/app-settings-agent.js", "dist/app-settings-panels.js",
+		"dist/app-webhooks.js",
 		"dist/app-statuspage.js", "dist/app-audit.js", "dist/app.js",
 	} {
 		b, err := assets.ReadFile(n)

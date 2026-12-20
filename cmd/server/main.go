@@ -26,6 +26,7 @@ import (
 	"github.com/motao123/rollcall/internal/alert"
 	"github.com/motao123/rollcall/internal/auth"
 	"github.com/motao123/rollcall/internal/backupjob"
+	"github.com/motao123/rollcall/internal/eventsub"
 	"github.com/motao123/rollcall/internal/heartbeat"
 	"github.com/motao123/rollcall/internal/instancelock"
 	"github.com/motao123/rollcall/internal/model"
@@ -62,7 +63,7 @@ func main() {
 	allowInsecure := flag.Bool("allow-insecure", envBool("ROLLCALL_ALLOW_INSECURE", false), "允许在非回环地址上使用明文 HTTP（不建议；可用 ROLLCALL_ALLOW_INSECURE）")
 	allowPrivateProbes := flag.Bool("allow-private-probes", envBool("ROLLCALL_ALLOW_PRIVATE_PROBES", false), "允许探测回环/私网/链路本地目标（可用 ROLLCALL_ALLOW_PRIVATE_PROBES）")
 	insecureProbeTLS := flag.Bool("insecure-probe-tls", envBool("ROLLCALL_INSECURE_PROBE_TLS", false), "探测 HTTPS 时跳过证书校验（仅用于自签名目标；可用 ROLLCALL_INSECURE_PROBE_TLS）")
-	allowPrivateNotify := flag.Bool("allow-private-notify", envBool("ROLLCALL_ALLOW_PRIVATE_NOTIFY", false), "允许通知通道访问回环/私网目标（自建 Gotify/Bark/Webhook 时使用；可用 ROLLCALL_ALLOW_PRIVATE_NOTIFY）")
+	allowPrivateNotify := flag.Bool("allow-private-notify", envBool("ROLLCALL_ALLOW_PRIVATE_NOTIFY", false), "允许通知通道与事件订阅（Webhook）访问回环/私网目标（自建 Gotify/Bark/Webhook 时使用；可用 ROLLCALL_ALLOW_PRIVATE_NOTIFY）")
 	allowPrivateOffsite := flag.Bool("allow-private-offsite", envBool("ROLLCALL_ALLOW_PRIVATE_OFFSITE", false), "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用；可用 ROLLCALL_ALLOW_PRIVATE_OFFSITE）")
 	updateCheckFlag := flag.Bool("update-check", envBool("ROLLCALL_UPDATE_CHECK", false), "在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼；可用 ROLLCALL_UPDATE_CHECK）")
 	agentDir := flag.String("agent-dir", envStr("ROLLCALL_AGENT_DIR", ""), "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」；可用 ROLLCALL_AGENT_DIR）")
@@ -281,6 +282,7 @@ func main() {
 		InsecureTLS:  *insecureProbeTLS,
 	})
 	notify.SetAllowPrivateTargets(*allowPrivateNotify)
+	eventsub.SetAllowPrivateTargets(*allowPrivateNotify)
 	offsite.SetAllowPrivateTargets(*allowPrivateOffsite)
 	if err := notify.LoadPlugins(*notifyPlugins); err != nil {
 		log.Fatalf("加载通知插件失败: %v", err)
@@ -289,6 +291,23 @@ func main() {
 		log.Printf("已加载 %d 个通知插件（目录 %s）", n, *notifyPlugins)
 	}
 	engine := alert.New(st)
+	// 事件订阅（Webhook）：节点上下线由告警引擎的活动流回调触发（这里先接好，
+	// 因为引擎启动后第一轮评估就可能产生上下线事件），服务探测与自动备份失败
+	// 在各自的循环里触发。投递由 Dispatcher 自己的后台循环完成。
+	wh := eventsub.New(st)
+	wh.Start()
+	defer wh.Stop()
+	engine.SetNodeStatusHook(func(nodeID, name, status, prev string) {
+		wh.Publish(eventsub.EventNodeStatus, map[string]any{
+			"nodeId": nodeID, "name": name, "status": status, "prev": prev,
+		})
+	})
+	// 用已有探测结果初始化可用性/证书档位跟踪，重启后不重复补发事件。
+	for _, sv := range st.Services() {
+		if _, _, ok, certDays, has := st.ServiceLastFull(sv.ID); has {
+			wh.SeedService(*sv, ok, certDays)
+		}
+	}
 	engine.Start(15 * time.Second)
 	st.StartAutoSave(*saveInterval)
 	st.StartHistoryAutoSave(store.HistorySaveInterval)
@@ -343,7 +362,9 @@ func main() {
 						defer wg.Done()
 						sem <- struct{}{}
 						defer func() { <-sem }()
-						st.AddServiceResult(runner.Do(*sv))
+						res := runner.Do(*sv)
+						st.AddServiceResult(res)
+						wh.ObserveServiceResult(*sv, res)
 					}(sv)
 				}
 				wg.Wait()
@@ -420,6 +441,9 @@ func main() {
 					TS:       time.Now().Unix(),
 					Link:     *panelLink,
 				})
+				wh.Publish(eventsub.EventBackupFailed, map[string]any{
+					"error": berr.Error(), "dir": dir,
+				})
 			},
 		})
 		if err != nil {
@@ -493,7 +517,7 @@ func main() {
 		CNYRate: *cnyRate, Outbox: ob, TrustedProxies: trustedNets, AgentDir: *agentDir,
 		DataDir: *dataDir, SaveInterval: *saveInterval, AutoBackup: autoBackup,
 		Heartbeats: hb, Vantages: vtg, UpdateCheck: newUpdateChecker(*updateCheckFlag),
-		CertPin: certPin,
+		CertPin: certPin, Webhooks: wh,
 	})
 	if err := ws.NotifyErr(); err != nil {
 		log.Printf("⚠ 已保存的通知配置无法解析，通知已停用: %v", err)

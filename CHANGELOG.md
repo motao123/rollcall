@@ -3,6 +3,18 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-20，事件订阅 Webhook：事件总线 + 签名投递 + 管理台面板）
+
+- **新增 `internal/eventsub`（事件订阅 / Webhook 调度器）**：把节点上下线（`node.status`）、探测可用性翻转（`service.status`）、TLS 证书临期（`cert.expiring`，剩余天数跌破 14 / 7 / 3 / 1 / 0 天档位各触发一次，续期自动重置）与自动备份失败（`backup.failed`）推送给管理员配置的外部地址，另有仅由管理台「测试」按钮触发的 `webhook.test`。订阅存于 settings 键 `webhooks`（最多 32 条）；密钥留空自动生成 48 位十六进制随机值，也可自定义（8–128 字符）。
+- **签名与重试**：请求体为 `{"id":"evt_…","type":"…","ts":…,"data":{…}}` 的 JSON POST；请求头 `X-Rollcall-Event`、`X-Rollcall-Delivery`（同一事件跨重试不变，便于接收方幂等去重）、`X-Rollcall-Timestamp`、`X-Rollcall-Attempt` 与 `X-Rollcall-Signature: sha256=hex(HMAC-SHA256(secret, timestamp + "." + body))`。仅 2xx 视为送达（不跟随 3xx 重定向，单次 10 秒超时），失败按 10s / 1m / 5m / 15m 退避重试至多 5 次（共 5 次尝试）；投递队列上限 1024 条、最近 60 条尝试记录仅存内存，重启后未完成的重试不保留。
+- **事件来源接入**：`alert.Engine` 新增 `SetNodeStatusHook`，在活动流记下失联/恢复事件后于引擎锁外回调（首次观察与状态未变化不触发）；`cmd/server/main.go` 的探测循环在写入探测结果后调用 `ObserveServiceResult`（首次探测只记录状态），启动时用已有结果 `SeedService` 播种，重启不补发旧事件；自动备份失败回调同时发出 `backup.failed`。
+- **出站安全**：拨号经 `netguard.Policy.DialContext`，默认拒绝回环/私网/CGNAT，与通知通道共用 `-allow-private-notify` / `ROLLCALL_ALLOW_PRIVATE_NOTIFY` 放行（参数说明同步更新）；云元数据与链路本地地址在创建校验与发送前即拒绝，订阅地址不得包含用户名/密码，且创建/更新时校验事件类型、名称与长度。
+- **管理接口**（全部 `authAdmin`）：`GET /api/admin/webhooks`（列表脱敏不含密钥 + 事件目录 + 最近投递）、`POST /api/admin/webhooks`（201，响应含密钥）、`PUT/DELETE /api/admin/webhooks/{id}`（未提供字段保持不变；`rotateSecret:true` / 非空 `secret` 改密钥）、`POST /api/admin/webhooks/{id}/secret`（显式读取密钥，`Cache-Control: no-store`）、`POST /api/admin/webhooks/test`（同步投递测试事件并返回结果）。未装配调度器时统一 503。
+- **管理台界面**：新增原生 ES 模块 `internal/web/dist/app-webhooks.js` 与设置页第 7 个页签「事件订阅」（`SETTINGS_TABS` / `VALID` 列表同步）：订阅表（状态徽标、名称、地址、事件徽标、测试/编辑/启停/删除）、新增/编辑弹窗（事件勾选、可选自定义密钥、编辑态「复制现有密钥」与「重置密钥」）、最近投递表（时间/订阅/事件/尝试/结果/详情，最多展示 20 条）；新建或重置后自动复制密钥，剪贴板不可用时回退为只读密钥弹窗；`frontend_src_test.go` 的模块清单同步为 18 个。
+- **测试**：`internal/eventsub/eventsub_test.go`（签名与事件体、事件筛选与停用、重试共用事件 ID 与耗尽、证书档位/续期重置、播种抑制、CRUD/持久化/校验/容量上限、默认私网策略与测试端点同步投递）；`internal/web/webhook_test.go`（管理接口状态码、列表不下发密钥、`/secret`、签名校验与投递记录、未授权 401、未装配 503）；`internal/alert/node_hook_test.go`（上下线回调参数、不重复触发、锁外执行）。演示实例无头浏览器端到端 22 项（7 页签/表单/创建/测试成功 200/筛选徽标/编辑/复制与重置密钥/启停/删除确认/刷新/390px 无溢出）与 `tools/ui-check.mjs` 62/62 通过。
+- **文档同步**：`README.md`（功能清单、§4.5 事件订阅、管理 API 表）、`README_EN.md`（Features）、`docs/architecture.md`（模块清单 17 → 18、§13 事件订阅）、`docs/comparison-2026-12-20.md` 落地记录（P2-6 第一批）。
+- 未含（后续批次）：v1 残留读接口收敛与 OpenAPI 双向比对（P2-6 第二批）；管理台与后端错误/通知文案英文（P1-4）。
+
 ### v1.63.0（2026-12-20，监控页中英双语与公开页共享 i18n 词典）
 
 - **`/monitor` 控制台式监控页接入共享 `i18n.js`**：`monitor-panel/index.html` 在 `monitor.js` 之前加载 `/i18n.js`，默认中文；`?lang=en` 或顶栏「EN / 中文」按钮切换英文，选择与 `/status` 共用 `localStorage('rollcall-status-lang')`，切换后整页刷新。监控页脚本内的中文文案（含模板字符串 HTML 片段、表格/卡片/图表提示/筛选器/详情页与错误态）经 AST 转换后统一用 `tr()` 输出；静态 HTML 外壳（标题、品牌、下拉选项、按钮、aria-label、meta description）由 `initLang()` 在渲染前本地化。
