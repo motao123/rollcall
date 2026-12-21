@@ -9,6 +9,8 @@
 
 > A zero-dependency, self-hosted server monitoring platform with a **read-only agent**: host metrics, service probes, alerts, an asset ledger and public status pages — shipped as a single binary.
 
+**Live demo** (read-only seeded data — 15 sample nodes, 24 h history, sample alerts — reset daily): [console view](https://demo.163.227.192.54.nip.io/monitor) · [public status page](https://demo.163.227.192.54.nip.io/status). The deployment recipe (isolated systemd unit + reverse proxy) is in [`docs/operations.md`](docs/operations.md) (Chinese).
+
 ![Rollcall admin overview](docs/screenshots/overview.png)
 
 | Dark theme | Node detail | Console monitor |

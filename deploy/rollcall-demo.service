@@ -1,0 +1,53 @@
+# Rollcall 在线 Demo 实例（systemd 单元模板，v1.69.0+）
+#
+# 与生产实例完全隔离：独立进程、独立端口（仅回环 19081）、-demo 种子数据 +
+# 临时数据目录（不写 /opt/rollcall/data）、不发起真实探测、不接受 Agent 上报。
+# 匿名访客只能看到公开状态页 /status 与 /monitor；管理面板需要启动时随机生成
+# 的管理员密码（只打印到 journal，不落仓库/文档）。
+#
+# 安装（详见 docs/operations.md「在线 Demo 托管」）：
+#   install -m 0644 rollcall-demo.service /etc/systemd/system/rollcall-demo.service
+#   systemctl daemon-reload && systemctl enable --now rollcall-demo
+#
+# 复位：RuntimeMaxSec=24h 到期后由 systemd 终止并重新拉起（Restart=always），
+# 临时数据目录随进程退出被删除，演示数据回到初始种子；也可随时
+#   systemctl restart rollcall-demo
+# 升级 /opt/rollcall/rollcall-server 后记得同时重启本单元。
+[Unit]
+Description=Rollcall public demo (read-only seeded instance)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rollcall
+Group=rollcall
+WorkingDirectory=/opt/rollcall
+# -demo：15 台种子节点 + 24h 历史 + 服务探测 + 示例告警；临时数据目录退出即删；不发真实探测。
+ExecStart=/opt/rollcall/rollcall-server -demo -addr 127.0.0.1:19081
+Restart=always
+RestartSec=3s
+# 每日自动复位：到期系统终止进程，Restart=always 重新拉起并重建临时数据。
+RuntimeMaxSec=24h
+
+# 资源上限：公开实例即使被刷也不挤占生产实例（按 15 台种子节点的实测占用留足余量）。
+MemoryMax=384M
+CPUQuota=50%
+TasksMax=128
+LimitNOFILE=4096
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+
+[Install]
+WantedBy=multi-user.target

@@ -3,6 +3,13 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，P1-6 收口：在线 Demo 托管）
+
+- **新增 `deploy/rollcall-demo.service`**：与生产共用二进制、独立进程与回环端口（`-demo -addr 127.0.0.1:19081`），种子数据使用临时数据目录（不写 `/opt/rollcall/data`、不发起真实探测、不接受 Agent 上报）；`MemoryMax=384M`、`CPUQuota=50%`、`TasksMax=128`、`LimitNOFILE=4096` 限制公开实例的资源占用；`RuntimeMaxSec=24h` + `Restart=always` 每日自动终止重建实现演示状态复位；管理员账号为启动时随机密码（仅输出到 journal，不存在默认演示凭据）。
+- **线上 Demo 上线**：生产服务器新增 `https://demo.163.227.192.54.nip.io`（nip.io 通配解析到服务器 IP，无需 DNS 凭据；有自有域名可直接替换）——Caddy 站点 `route { redir / /monitor 302; reverse_proxy 127.0.0.1:19081 }`，根路径直接进入控制台式视图，`/status` 为公开状态页（支持 `?lang=en`），HTTPS 由 Caddy ACME 自动签发；演示数据为 15 台示例节点 + 24h 历史 + 7 个服务探测 + 示例告警。
+- **文档**：`docs/operations.md` 新增 §12「在线 Demo 托管」（隔离边界对照表、单元安装与 Caddy 配置、复位与升级、公开暴露自查清单）；`README.md` / `README_EN.md` 顶部补充在线 Demo 入口链接；`docs/architecture.md` 新增 §18；`docs/comparison-2026-12-20.md` 落地记录 P1-6 在线 Demo 托管（第三批，P1-6 收口）。
+- **种子数据**：`cmd/server/seed.go` 的地区标签统一规范写法（如「中国台湾」），与公开页 i18n 词典保持一致。
+
 ### v1.68.0（2026-12-21，多状态页：附加公开状态页与每页独立令牌、可见性、域名）
 
 - **附加公开状态页（最多 10 个）**：除主页面 `/status` 外可新建 `/status/<slug>`。每页独立启停、访问令牌、逐台公开 / 隐藏与公开备注、可见字段、区块开关、标题、公告、可用率日柱天数与自定义域名；主页面仍存旧键 `status_page` 且旧路由与行为完全不变，升级无需迁移；附加页存于 settings 键 `status_pages`。

@@ -19,6 +19,10 @@
 
 当前版本 **v1.68.0**（`./rollcall-server -version` 可查）。
 
+**在线 Demo**（只读种子数据，15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：
+[控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
+部署方式见 [`docs/operations.md`](docs/operations.md) 第 12 节。
+
 **最快路径：Docker 一行启动**（官方镜像随 tag 由 CI 构建发布到 GHCR，`linux/amd64` / `linux/arm64` / `linux/arm/v7`）：
 
 ```bash

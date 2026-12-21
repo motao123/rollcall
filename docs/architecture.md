@@ -239,3 +239,12 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 管理接口 | `internal/web/statuspages_admin.go`、`statusadmin.go`（抽出 `decodeStatusPageBody` / `validateStatusPageConfig`） | `GET/POST /api/admin/status-pages`（列表 `{pages:[{slug,config}],max}`；新建 201，重复 slug / 保留字 / 非法字符 / 超 10 个 / 未知字段 / 非法节点或令牌 400）、`GET/PUT/DELETE /api/admin/status-pages/{slug}`（PUT 与主页面相同合并语义：从已存配置起解、`publicNotes`/`hiddenNodes` 按键是否出现清空、slug 不可改）、`POST /api/admin/status-pages/{slug}/token`（32 位 base64url 随机令牌） |
 | 管理台界面 | `internal/web/dist/app-statuspage.js` | 状态页视图新增「附加状态页」区块（路径 / 标题 / 状态 / 令牌 / 自定义域名 / 编辑 / 轮换令牌 / 删除）；新建/编辑弹窗复用同一套字段（slug、标题、启停、令牌 + 生成、域名、公告、逐台可见性与备注、公开字段、区块）；`collectStatusPageForm` 与主页面表单共用 |
 | 测试 | `internal/web/status_multi_test.go`、`internal/store/statuspages_test.go`、`.auth/multipage-ui-check.mjs` | slug 规则表；管理接口完整 CRUD + 合并更新 + 冲突/上限/未授权；公开页 HTML 标识、按页裁剪数据与详情、写方法 405、独立令牌与按页 Cookie、主页面关闭后附加页仍可用与全关闭 404、附加页 SSE；自定义域名映射/关闭 404/删除后域名回收与重新分配；存储清洗与损坏容错；浏览器端到端 24 项 |
+
+## 18. v1.69.0 在线 Demo 托管（P1-6 收口）
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| Demo 单元 | `deploy/rollcall-demo.service` | 与生产共用二进制、独立进程与回环端口 `127.0.0.1:19081`，`-demo` 种子数据 + 临时数据目录（不写 `/opt/rollcall/data`、不发真实探测）；`User=rollcall` + 同生产硬化项，追加 `MemoryMax=384M` / `CPUQuota=50%` / `TasksMax=128` / `LimitNOFILE=4096`；`RuntimeMaxSec=24h` + `Restart=always` 每日自动复位；随机管理员密码只进 journal |
+| 反向代理 | Caddy 站点块（见 `docs/operations.md` §12） | 独立子域 `demo.163.227.192.54.nip.io`（nip.io 通配解析到 IP，无需 DNS 凭据；自有域名可替换），`route { redir / /monitor 302; reverse_proxy 127.0.0.1:19081 }`；`/` 302 到控制台式视图，其余路径（`/status`、`/monitor`、`/api/status*`、静态资源）原样透传；HTTPS 由 Caddy ACME 自动签发 |
+| 种子数据 | `cmd/server/seed.go` | 15 台示例节点、24h 历史、7 个服务探测、示例告警；地区标签统一规范写法（如「中国台湾」）与公开页 i18n 词典一致 |
+| 文档 | `README.md` / `README_EN.md` 顶部在线 Demo 链接、`docs/operations.md` §12（隔离边界表 / 安装 / 复位与升级 / 公开暴露自查） | 说明 Demo 与生产的隔离维度、资源上限、每日复位、升级后需重启 demo 单元、不配置真实凭据 |

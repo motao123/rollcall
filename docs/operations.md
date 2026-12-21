@@ -1239,3 +1239,64 @@ sudo rm -rf /etc/rollcall                 # 内含 TLS 私钥等敏感文件
 最后删除反向代理站点、DNS 记录，并在密码管理器/CI 中吊销不再使用的管理令牌。
 控制端数据目录里的节点令牌一旦删除就无法再吊销对应 Agent，
 如果这些 Agent 还会连到别处，请先在面板里逐个吊销。
+
+---
+
+## 12. 在线 Demo 托管（v1.69.0+）
+
+对外演示只需要公开状态页 `/status` 与控制台式视图 `/monitor`，不需要公开真实台账。
+Rollcall 的 `-demo` 模式载入 15 台示例节点、24h 历史、服务探测与示例告警，使用临时数据目录且不发起真实探测；
+把它作为独立 systemd 单元放在反代之后，就是一份与生产完全隔离的在线 Demo。
+
+### 12.1 隔离边界
+
+| 维度 | 生产实例 `rollcall-server` | Demo 实例 `rollcall-demo` |
+|---|---|---|
+| 端口 | `127.0.0.1:19080` | `127.0.0.1:19081`（仅回环，不直接对外） |
+| 数据 | `/opt/rollcall/data`（真实台账） | `-demo` 临时目录（退出即删，不触碰生产数据） |
+| 探测 / Agent | 真实探测循环、接受 Agent 上报 | 不发探测、种子数据；无真实节点令牌 |
+| 写入凭据 | 管理员账号 / 管理令牌 | 启动时随机生成管理员密码，只打印到 journal（`journalctl -u rollcall-demo`） |
+| 资源上限 | 按容量基线 | `MemoryMax=384M`、`CPUQuota=50%`、`TasksMax=128` |
+| 生命周期 | 长期运行 | `RuntimeMaxSec=24h` + `Restart=always`：每日自动终止重建，演示状态复位 |
+
+匿名访客在 Demo 域名下只能匿名读取公开状态页与 `/api/status`；管理接口一律 401，不存在默认密码或演示凭据。
+
+### 12.2 安装（仓库模板 `deploy/rollcall-demo.service`）
+
+```bash
+# 1) 单元：与生产共用 /opt/rollcall/rollcall-server，独立端口与 -demo
+install -m 0644 deploy/rollcall-demo.service /etc/systemd/system/rollcall-demo.service
+systemctl daemon-reload
+systemctl enable --now rollcall-demo
+systemctl status rollcall-demo --no-pager
+
+# 2) 反向代理（Caddy 示例）：独立子域 + 根路径 302 到 /monitor
+#    没有 DNS 记录时可用 nip.io / sslip.io 通配解析（无需任何 DNS 配置）：
+#    demo.163.227.192.54.nip.io 会解析到 163.227.192.54；有自有域名时直接替换即可
+cat >> /etc/caddy/Caddyfile <<'CADDY'
+
+demo.163.227.192.54.nip.io {
+	route {
+		redir / /monitor 302
+		reverse_proxy 127.0.0.1:19081
+	}
+}
+CADDY
+caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+
+# 3) 验证：HTTPS 自动签发（ACME），/ 跳到 /monitor，/status 与 /api/status 返回种子数据
+curl -sS https://demo.163.227.192.54.nip.io/readyz
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://demo.163.227.192.54.nip.io/
+curl -sS https://demo.163.227.192.54.nip.io/api/status | head -c 200
+```
+
+### 12.3 复位与升级
+
+- 立即复位：`systemctl restart rollcall-demo`（临时数据目录销毁重建，会话与被改配置清空）
+- 自动复位：`RuntimeMaxSec=24h` 到期后 systemd 终止进程并按 `Restart=always` 重新拉起；`systemctl show rollcall-demo -p RuntimeMaxSec,NRestarts`
+- 升级二进制（替换 `/opt/rollcall/rollcall-server`）后记得 `systemctl restart rollcall-demo`，否则 Demo 仍跑旧版本
+- 反向代理把 Demo 与生产分开（不同 Host）；不要把管理令牌、通知通道或真实 Agent 目录配置到 Demo 实例
+- 公开暴露面前的自查：Demo 域名的 `GET /api/admin/nodes` 应为 401/404，`GET /api/status` 只含种子节点名
+
+参考部署（本项目）：控制台式视图 <https://demo.163.227.192.54.nip.io/monitor>，
+公开状态页 <https://demo.163.227.192.54.nip.io/status>（`?lang=en` 可切英文）。
