@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，P1-6 收口：在线 Demo 托管）
+### v1.69.0（2026-12-21，在线 Demo 托管：独立演示实例与公网 Demo）
 
 - **新增 `deploy/rollcall-demo.service`**：与生产共用二进制、独立进程与回环端口（`-demo -addr 127.0.0.1:19081`），种子数据使用临时数据目录（不写 `/opt/rollcall/data`、不发起真实探测、不接受 Agent 上报）；`MemoryMax=384M`、`CPUQuota=50%`、`TasksMax=128`、`LimitNOFILE=4096` 限制公开实例的资源占用；`RuntimeMaxSec=24h` + `Restart=always` 每日自动终止重建实现演示状态复位；管理员账号为启动时随机密码（仅输出到 journal，不存在默认演示凭据）。
 - **线上 Demo 上线**：生产服务器新增 `https://demo.163.227.192.54.nip.io`（nip.io 通配解析到服务器 IP，无需 DNS 凭据；有自有域名可直接替换）——Caddy 站点 `route { redir / /monitor 302; reverse_proxy 127.0.0.1:19081 }`，根路径直接进入控制台式视图，`/status` 为公开状态页（支持 `?lang=en`），HTTPS 由 Caddy ACME 自动签发；演示数据为 15 台示例节点 + 24h 历史 + 7 个服务探测 + 示例告警。
