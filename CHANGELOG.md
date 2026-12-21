@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，P2-7 第一批：rollcall-theme 主题包 CLI、示例主题与开发指南）
+### v1.66.0（2026-12-21，rollcall-theme 主题包 CLI、示例主题与开发指南）
 
 - **新增 `rollcall-theme` CLI（`cmd/theme`）**：`init`（`-dir` / `-title` / `-author` / `-description` / `-version`，生成 `theme.json` + `status.css` + `status.js` + `README.md`，清单走 `encoding/json` 序列化、模板 `//go:embed`，生成后立刻用 `themepack.Load` 自检、失败回滚，拒绝覆盖已有目录）、`validate [-json]`（任意目录按「父目录 + 目录名」走服务端同款 `themepack.Load`，文本/JSON 输出，退出码 0/1/2）、`list [-data] [-json]`（只读扫描 `<data>/themes` 并列出有效/无效原因）、`version` / `help`。
 - **示例主题**：新增 `examples/themes/aurora-minimal/`（冷色强调 + 圆角令牌与顶栏细线，`status.js` 演示同源脚本挂载），`internal/themepack/example_test.go` 守卫仓库示例必须通过服务端校验且 CSS 用 `html[data-theme-pack="…"]` 限定作用域。
