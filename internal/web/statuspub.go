@@ -474,11 +474,6 @@ func serviceLatencyPoints(hist [][3]int64, now int64, max int) ([]model.Point, f
 // 字段按 cfg.Visibility 裁剪：未开启的字段一律省略，
 // 而不是下发空字符串 —— 空字符串会让前端误判为"有值但为空"。
 func (s *Server) handleStatusNode(w http.ResponseWriter, r *http.Request) {
-	cfg := s.st.StatusPage()
-	if !cfg.Blocks.NodeDetail {
-		fail(w, 404, "not found")
-		return
-	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/status/node/")
 	handle := rest
 	if i := strings.IndexByte(handle, '/'); i >= 0 {
@@ -486,6 +481,15 @@ func (s *Server) handleStatusNode(w http.ResponseWriter, r *http.Request) {
 	}
 	if handle == "" {
 		fail(w, 400, "missing node handle")
+		return
+	}
+	s.serveStatusNode(w, r, s.st.StatusPage(), handle)
+}
+
+// serveStatusNode 按给定页面配置输出单个公开节点详情（主页面与附加页共用）。
+func (s *Server) serveStatusNode(w http.ResponseWriter, r *http.Request, cfg model.StatusPage, handle string) {
+	if !cfg.Blocks.NodeDetail {
+		fail(w, 404, "not found")
 		return
 	}
 	// ★ 只接受公开句柄，不接受内部节点 ID。
@@ -752,7 +756,11 @@ func uintPtr(v uint64) *uint64 { return &v }
 
 // handleStatusIncidents 单独暴露事件时间线，便于详情页/前端按需加载。
 func (s *Server) handleStatusIncidents(w http.ResponseWriter, r *http.Request) {
-	cfg := s.st.StatusPage()
+	s.writeStatusIncidents(w, r, s.st.StatusPage())
+}
+
+// writeStatusIncidents 按给定页面配置输出事件时间线（主页面与附加页共用）。
+func (s *Server) writeStatusIncidents(w http.ResponseWriter, r *http.Request, cfg model.StatusPage) {
 	if !cfg.Blocks.Incidents {
 		writeJSON(w, 200, map[string]any{"items": []statusIncident{}})
 		return

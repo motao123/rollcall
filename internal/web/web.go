@@ -317,6 +317,9 @@ func (s *Server) routes(static http.Handler) []route {
 		// 升级脚本以它决定是否回滚。
 		{"/readyz", authPublic, http.HandlerFunc(s.handleReadyz)},
 		{"/status", authPublic, s.publicGate(http.HandlerFunc(s.handleStatusPage))},
+		// 附加公开状态页（v1.68.0）：/status/<slug> 与 /api/status/<slug>*。
+		// 门禁在处理器内按该页自己的配置校验（启用 + 独立令牌 + 按页命名的 Cookie）。
+		{"/status/", authPublic, http.HandlerFunc(s.handleStatusPageSlug)},
 		// 可嵌入 README / 外站的 SVG 状态徽章：与公开页同门槛，只暴露聚合状态。
 		{"/badge.svg", authPublic, s.publicGate(rejectNonGET(http.HandlerFunc(s.handleStatusBadge)))},
 		// 监控面板：卡片/环形/列表三视图 + 内页详情。
@@ -326,21 +329,25 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/monitor.js", authPublic, s.publicGate(static)},
 		// 公开页的全部静态资源都必须显式登记：启用 -auth 时 "/" 受保护，
 		// 少登记一个就会让页面卡在骨架屏或裸样式。
-		{"/status.js", authPublic, s.publicGate(static)},
+		{"/status.js", authPublic, s.publicAssetGate(static)},
 		// 公开状态页多语言运行时（v1.62.0）：与 status.js 同门槛，页面静态骨架不依赖它但首屏文案需要
-		{"/i18n.js", authPublic, s.publicGate(static)},
+		{"/i18n.js", authPublic, s.publicAssetGate(static)},
 		// 状态页渲染运行时（v1.52.0 起替代 Vue 3 runtime）：与 status.js 同为公开资源
-		{"/status-ui.js", authPublic, s.publicGate(static)},
+		{"/status-ui.js", authPublic, s.publicAssetGate(static)},
 		// 状态页骨架/首屏兜底样式：从 HTML 内联 <style> 拆出为同源文件，
 		// 让 CSP style-src 可以去掉 'unsafe-inline'。
-		{"/status-boot.css", authPublic, s.publicGate(static)},
+		{"/status-boot.css", authPublic, s.publicAssetGate(static)},
 		// 共享设计令牌：管理台 / 公开状态页 / 监控页三端唯一色板与字体源
-		{"/tokens.css", authPublic, s.publicGate(static)},
-		{"/status.css", authPublic, s.publicGate(static)},
-		{"/theme-boot.js", authPublic, s.publicGate(static)},
+		{"/tokens.css", authPublic, s.publicAssetGate(static)},
+		{"/status.css", authPublic, s.publicAssetGate(static)},
+		{"/theme-boot.js", authPublic, s.publicAssetGate(static)},
 		// 公开状态页主题包资源：只提供 status.css / status.js 两个固定文件名。
-		{"/themes/", authPublic, s.publicGate(http.HandlerFunc(s.handleStatusThemeAsset))},
+		{"/themes/", authPublic, s.publicAssetGate(http.HandlerFunc(s.handleStatusThemeAsset))},
 		{"/api/status", authPublic, s.publicGate(http.HandlerFunc(rejectNonGET(s.handleStatus)))},
+		// 附加页数据接口：/api/status/<slug>、/<slug>/node/<hid>、/<slug>/incidents、/<slug>/stream。
+		// 注意上面 /api/status/node/、/api/status/incidents、/api/status/stream 是更具体的路由，
+		// ServeMux 优先匹配到主页面处理器；slug 也被保留字表拒绝，不会与之混淆。
+		{"/api/status/", authPublic, http.HandlerFunc(s.handleStatusAPISlug)},
 		// 节点详情与事件时间线同样是公开页的一部分：
 		// 字段在 handler 内部按 StatusPage 配置的可见性裁剪，
 		// 因此可以直接标记为公开，不必再套一层鉴权。
@@ -460,6 +467,9 @@ func (s *Server) routes(static http.Handler) []route {
 		// 这些直接影响匿名访客看到的内容，必须是管理写操作。
 		{"/api/admin/status-page", authAdmin, http.HandlerFunc(s.handleAdminStatusPage)},
 		{"/api/admin/status-page/token", authAdmin, http.HandlerFunc(s.handleAdminStatusToken)},
+		// 附加公开状态页管理：集合 + 单页（含 /token 轮换）。
+		{"/api/admin/status-pages", authAdmin, http.HandlerFunc(s.handleAdminStatusPages)},
+		{"/api/admin/status-pages/", authAdmin, http.HandlerFunc(s.handleAdminStatusPageBySlug)},
 		{"/api/admin/report-security", authAdmin, http.HandlerFunc(s.handleAdminReportSecurity)},
 		{"/api/admin/maintenance", authAdmin, http.HandlerFunc(s.handleAdminMaintenance)},
 		{"/api/admin/maintenance/", authAdmin, http.HandlerFunc(s.handleAdminMaintenanceByID)},

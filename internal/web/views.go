@@ -1,7 +1,6 @@
 package web
 
 import (
-	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -338,7 +337,12 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 //	· 不含主机名、内核、架构等指纹信息
 //	· 仅保留：展示名、在线状态、三项使用率、运行时长、24h 可用率色块
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	cfg := s.st.StatusPage()
+	s.writeStatusData(w, r, s.st.StatusPage())
+}
+
+// writeStatusData 按给定页面配置输出公开状态页数据（主页面 /api/status 与
+// 附加页 /api/status/<slug> 共用）：可见节点、字段、区块都来自 cfg。
+func (s *Server) writeStatusData(w http.ResponseWriter, r *http.Request, cfg model.StatusPage) {
 	// 公开页自己按 24h 序列计算迷你曲线与可用率，不需要 NodeView 的
 	// 告警计数和 30 点 sparkline —— 后者会为每个节点额外取一次序列。
 	views := s.buildNodeViewsLite()
@@ -638,14 +642,7 @@ func maintenanceBanner(global *model.Maintenance, nodes map[string]*model.Mainte
 	return out
 }
 
-// handleStatusPage 渲染公开状态页 HTML（独立于管理界面，免登录）。
+// handleStatusPage 渲染主页面公开状态页 HTML（独立于管理界面，免登录）。
 func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	page := statusPageHTML
-	// 主题包缺失或损坏时静默回退到内置外观，公开页不能因为管理员装错主题而不可用。
-	if pack, err := s.activeThemePack(); err == nil {
-		page = themePackPage(page, pack)
-	}
-	_, _ = io.WriteString(w, page)
+	s.serveStatusPageHTML(w, r, "")
 }

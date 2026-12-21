@@ -42,41 +42,23 @@ func (s *Server) handleAdminStatusPage(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "读取请求体失败")
 			return
 		}
-		// ★ map 字段（hiddenNodes / publicNotes）必须按"键是否出现"处理：
-		// json.Unmarshal 解到已存在的 map 上是**合并**而不是替换，
-		// 于是 {"publicNotes":{}} 清空不掉旧值 —— 生产验证时踩到过：
-		// 界面里删掉备注、保存后备注仍在。
-		var present map[string]json.RawMessage
-		_ = json.Unmarshal(buf, &present)
-		dec := json.NewDecoder(bytes.NewReader(buf))
-		dec.DisallowUnknownFields()
 		// ★ 必须从**当前已保存的配置**起解，而不是默认值。
 		// 前端表单只提交 title/historyDays/announcement/visibility/blocks，
 		// 从默认值起解会让未提交的 sections（模块顺序）被重置回默认顺序——
 		// 表现就是"拖好顺序后点一次保存配置，顺序自己变回去了"。
 		// 当前配置本身已是 DefaultStatusPage 合并过 JSON 的结果，
 		// 所以对"新增字段"依然安全。
-		cfg := s.st.StatusPage()
-		if _, ok := present["publicNotes"]; ok {
-			cfg.PublicNotes = nil
-		}
-		if _, ok := present["hiddenNodes"]; ok {
-			cfg.HiddenNodes = nil
-		}
-		if err := dec.Decode(&cfg); err != nil {
-			fail(w, 400, "bad json: "+err.Error())
-			return
-		}
-		if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
-			fail(w, 400, "请求体只能包含一个 JSON 对象")
-			return
-		}
-		if cfg.Announcement.Enabled && !model.ValidLevel(cfg.Announcement.Level) {
-			fail(w, 400, "公告级别必须是 info / warn / critical 之一")
-			return
-		}
-		if msg := normalizeStatusGate(&cfg, s.st.Nodes()); msg != "" {
+		cfg, msg := decodeStatusPageBody(buf, s.st.StatusPage())
+		if msg != "" {
 			fail(w, 400, msg)
+			return
+		}
+		if msg := validateStatusPageConfig(&cfg, s.st.Nodes()); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		if d := s.statusDomainConflict(cfg.Domains, ""); d != "" {
+			fail(w, 400, "自定义域名已被其他状态页占用："+d)
 			return
 		}
 		cfg.Announcement.UpdatedAt = time.Now().Unix()
@@ -86,6 +68,45 @@ func (s *Server) handleAdminStatusPage(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, 405, "method not allowed")
 	}
+}
+
+// decodeStatusPageBody 把状态页 PUT/POST 请求体按「与 base 合并」的语义解码：
+//   - 未知字段一律拒绝（这些内容会直接出现在匿名访客眼前）；
+//   - 请求体只能包含一个 JSON 对象；
+//   - ★ map 字段（hiddenNodes / publicNotes）必须按"键是否出现"处理：
+//     json.Unmarshal 解到已存在的 map 上是**合并**而不是替换，
+//     于是 {"publicNotes":{}} 清空不掉旧值 —— 生产验证时踩到过：
+//     界面里删掉备注、保存后备注仍在；
+//   - 从 base 起解，未提交的字段保持原值（sections 顺序等不会丢）。
+//
+// 返回解析后的配置与中文错误信息（空串表示通过）。主页面与附加页共用。
+func decodeStatusPageBody(buf []byte, base model.StatusPage) (model.StatusPage, string) {
+	var present map[string]json.RawMessage
+	_ = json.Unmarshal(buf, &present)
+	dec := json.NewDecoder(bytes.NewReader(buf))
+	dec.DisallowUnknownFields()
+	if _, ok := present["publicNotes"]; ok {
+		base.PublicNotes = nil
+	}
+	if _, ok := present["hiddenNodes"]; ok {
+		base.HiddenNodes = nil
+	}
+	if err := dec.Decode(&base); err != nil {
+		return base, "bad json: " + err.Error()
+	}
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return base, "请求体只能包含一个 JSON 对象"
+	}
+	return base, ""
+}
+
+// validateStatusPageConfig 校验会出现在公开页上的配置（主页面与附加页共用）：
+// 公告级别、自定义域名格式、访问令牌、逐台隐藏与公开备注。
+func validateStatusPageConfig(cfg *model.StatusPage, nodes []*model.Node) string {
+	if cfg.Announcement.Enabled && !model.ValidLevel(cfg.Announcement.Level) {
+		return "公告级别必须是 info / warn / critical 之一"
+	}
+	return normalizeStatusGate(cfg, nodes)
 }
 
 // randomToken 生成 URL 安全的随机串（base64url 无填充）。

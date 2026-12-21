@@ -3,6 +3,18 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，P2-3 第三批：多状态页 / 每页独立令牌、可见性与域名）
+
+- **附加公开状态页（最多 10 个）**：除主页面 `/status` 外可新建 `/status/<slug>`。每页独立启停、访问令牌、逐台公开 / 隐藏与公开备注、可见字段、区块开关、标题、公告、可用率日柱天数与自定义域名；主页面仍存旧键 `status_page` 且旧路由与行为完全不变，升级无需迁移；附加页存于 settings 键 `status_pages`。
+- **按页裁剪的数据接口**：`GET /api/status/<slug>`（与 `/api/status` 同构）、`/api/status/<slug>/node/<hid>`、`/api/status/<slug>/incidents`、`/api/status/<slug>/stream`（仅 GET/HEAD，写方法 405）。主页面与附加页共用同一份数据构造函数（`writeStatusData` / `serveStatusNode` / `writeStatusIncidents`），可见节点、公开备注、字段与区块严格按该页配置裁剪。附加页 HTML 在 `<html>` 上写入 `data-status-page="<slug>"`，`status.js` 据此把列表、详情、SSE 与区块排序保存切到该页前缀。
+- **按页门禁与 Cookie**：`gateStatusPage` 按页校验启用与令牌（未通过一律 404）；令牌 Cookie 按页命名——主页面 `rollcall_st`，附加页 `rollcall_st_<slug>`，各页互不覆盖。共享静态资源（`/status.js`、`/status.css`、`/i18n.js`、`/status-ui.js`、`/tokens.css`、`/status-boot.css`、`/theme-boot.js`、`/themes/*`）改由「资源门禁」控制：任一启用页且其令牌门槛被满足即放行，全部页面关闭时 404；`/status`、`/api/status*`、`/monitor`、`/badge.svg` 仍按主页面门禁。
+- **自定义域名映射到具体页面**：Host 先匹配主页面域名、再匹配各附加页域名，命中后根路径 `/` / `/index.html` 渲染对应页面并按其配置门禁；保存时拒绝跨页域名冲突（400），一个域名同时只能属于一个页面。
+- **管理接口**：`GET/POST /api/admin/status-pages`（列表 `{pages:[{slug,config}],max}` / 新建 201）、`GET/PUT/DELETE /api/admin/status-pages/{slug}`（PUT 与主页面相同的合并语义：从已存配置起解、`publicNotes`/`hiddenNodes` 按键是否出现清空、slug 不可修改）、`POST /api/admin/status-pages/{slug}/token`（32 位 base64url 随机令牌，旧链接近即失效）。校验沿用主页面：未知字段拒绝、单个 JSON 对象、slug 小写字母 / 数字 / 连字符 1–32 位且首尾非连字符、保留字 `node` / `incidents` / `stream` / `index` / `default` 拒绝、最多 10 页、域名跨页冲突拒绝。
+- **管理台界面**：状态页视图新增「附加状态页」区块（访问路径链接、标题、启停徽标、令牌徽标、自定义域名、编辑 / 轮换令牌 / 删除）；新建 / 编辑弹窗复用同一套配置字段（slug、标题、启停、令牌 + 浏览器端生成、域名、公告、逐台可见性与公开备注、公开字段、区块）；主页面表单与弹窗共用 `collectStatusPageForm`。
+- **测试**：`internal/web/status_multi_test.go`（slug 规则表；管理接口完整 CRUD、合并更新、未知字段 / 非法节点 / 令牌 / 保留字 / 重复 / 上限 400、未授权 401；公开页 HTML 标识、按页裁剪数据与详情、写方法 405、独立令牌与按页 Cookie、主页面关闭后附加页可用、全关闭 404、附加页 SSE；自定义域名映射 / 关闭 404 / 删除后域名回收与重新分配）、`internal/store/statuspages_test.go`（存储清洗、非法与重复 slug 丢弃、损坏容错）、浏览器端到端 24 项、`ui-check` 62/62。
+- **文档同步**：`README.md`（功能清单、§5 多状态页、管理接口与公开接口表）、`README_EN.md`、`docs/architecture.md`（§17）、`docs/comparison-2026-12-20.md` 落地记录（P2-3 第三批，P2-3 全部完成）。
+- 未含：`/monitor` 控制台式视图与 `/badge.svg` 的按页版本（仍属主页面）。
+
 ### v1.67.0（2026-12-21，前端 ESLint 静态检查护栏与公开状态页自定义域名）
 
 - **P1-1 收口：ESLint 静态检查护栏（仅 devDependency，运行时仍零依赖）**：新增根目录 `package.json`（`npm run lint:js`）、`package-lock.json` 与扁平配置 `eslint.config.mjs`（ESLint 10 + `globals`）；分两组检查管理台 18 个原生 ES 模块（`internal/web/dist/app*.js`，browser + ES module）与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则只聚焦逻辑错误与模块卫生（`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`），不启用风格类规则；CI `test` job 新增 `frontend eslint` 步骤（`npm ci && npm run lint:js`）；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入。

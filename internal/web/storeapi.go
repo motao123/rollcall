@@ -84,8 +84,11 @@ type storeAPI interface {
 	SetReportAuth(nodeID string, signed bool, skew int64)
 	SetSetting(key, value string)
 	SetSilence(sl *model.Silence)
+	SetStatusExtraPages(pages []model.StatusExtraPage)
 	SetStatusPage(c model.StatusPage)
 	Silences(now int64) []*model.Silence
+	StatusExtraPageBySlug(slug string) (model.StatusExtraPage, bool)
+	StatusExtraPages() []model.StatusExtraPage
 	StatusPage() model.StatusPage
 	TrafficUsage(nodeID string) model.TrafficUsage
 	UpdateNode(id string, fn func(*model.Node)) bool

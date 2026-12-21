@@ -21,6 +21,7 @@ import (
 // 随主快照一起落盘，不额外引入文件或 schema 版本。
 const (
 	keyStatusPage  = "status_page"
+	keyStatusPages = "status_pages"
 	keyMaintenance = "maintenance"
 	keyIncidents   = "incidents"
 )
@@ -59,6 +60,85 @@ func (s *Store) SetStatusPage(c model.StatusPage) {
 		return
 	}
 	s.SetSetting(keyStatusPage, string(b))
+}
+
+// StatusExtraPages 返回全部附加状态页（按保存顺序）。
+//
+// 读取时逐项归一化并丢弃非法/重复 slug 的条目：一条坏数据不能让其它页面全部不可用。
+// 主页面仍由 StatusPage() / SetStatusPage() 读写，与旧版本完全兼容。
+func (s *Store) StatusExtraPages() []model.StatusExtraPage {
+	raw := s.GetSetting(keyStatusPages)
+	if raw == "" {
+		return nil
+	}
+	var list []model.StatusExtraPage
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		return nil
+	}
+	out := make([]model.StatusExtraPage, 0, len(list))
+	seen := make(map[string]bool, len(list))
+	for i := range list {
+		p := list[i]
+		p.Slug = strings.ToLower(strings.TrimSpace(p.Slug))
+		if !validStatusSlug(p.Slug) || seen[p.Slug] {
+			continue
+		}
+		p.StatusPage.Normalize()
+		seen[p.Slug] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// validStatusSlug 是存储层的 slug 结构校验（与 web 层 normalizeStatusSlug 的字符规则一致）：
+// 小写字母、数字与连字符，1–32 位，首尾必须是字母或数字。
+// 保留字与跨页域名冲突由 web 层校验；这里只保证损坏/手改的数据不会进入内存视图。
+func validStatusSlug(d string) bool {
+	if d == "" || len(d) > 32 {
+		return false
+	}
+	if d[0] == '-' || d[len(d)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(d); i++ {
+		c := d[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// SetStatusExtraPages 保存全部附加状态页。
+// 文本字段与主页面一样过 normalize + sanitize：这些内容直接渲染到公开页。
+func (s *Store) SetStatusExtraPages(pages []model.StatusExtraPage) {
+	out := make([]model.StatusExtraPage, 0, len(pages))
+	for i := range pages {
+		p := pages[i]
+		p.StatusPage.Normalize()
+		p.Title = sanitize.Text(p.Title, 64)
+		p.Announcement.Text = sanitize.Text(p.Announcement.Text, 1000)
+		if p.Announcement.Text == "" {
+			p.Announcement.Enabled = false
+		}
+		out = append(out, p)
+	}
+	b, err := json.Marshal(&out)
+	if err != nil {
+		return
+	}
+	s.SetSetting(keyStatusPages, string(b))
+}
+
+// StatusExtraPageBySlug 按 slug 查找附加状态页。
+func (s *Store) StatusExtraPageBySlug(slug string) (model.StatusExtraPage, bool) {
+	for _, p := range s.StatusExtraPages() {
+		if p.Slug == slug {
+			return p, true
+		}
+	}
+	return model.StatusExtraPage{}, false
 }
 
 // ---------- 维护窗口 ----------

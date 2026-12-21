@@ -267,6 +267,10 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   `cert.expiring`（证书剩余天数跌破 14 / 7 / 3 / 1 / 0 天）、`backup.failed`（自动备份失败）以 JSON POST 推送到外部自动化服务；
   请求带 `X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + "." + 请求体))` 与跨重试不变的 `X-Rollcall-Delivery` 事件 ID（可幂等去重），
   仅 2xx 视为送达，失败按 10 秒 / 1 分钟 / 5 分钟 / 15 分钟退避重试最多 5 次；管理台展示最近 60 条投递尝试，出站复用通知通道的私网策略（`-allow-private-notify`）
+- **多状态页（v1.68.0）**：除主页面 `/status` 外可再建最多 10 个附加公开页 `/status/<slug>`，每页独立启停、访问令牌、
+  逐台可见性、公开备注、可见字段、区块、标题、公告与自定义域名；管理台「状态页 → 附加状态页」可新建 / 编辑 / 轮换令牌 / 删除，
+  管理接口 `/api/admin/status-pages*`；数据接口 `/api/status/<slug>`（含 `/node/<hid>`、`/incidents`、`/stream`）按该页配置裁剪，
+  各页令牌 Cookie 独立命名（主页面 `rollcall_st`，附加页 `rollcall_st_<slug>`）互不覆盖
 - **Windows Agent（核心指标）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、系统提交内存（Swap 近似）、
   负载近似、运行时长、进程数、TCP 连接数、64 位网卡累计收发字节（`GetIfTable2` / `MIB_IF_ROW2`，不再有 4GB 回绕）与
   最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）。不执行外部命令、不监听端口；温度与自更新仍仅 Linux
@@ -447,6 +451,27 @@ curl -sS -X PUT http://127.0.0.1:19080/api/admin/status-page \
 status.example.com {
     reverse_proxy 127.0.0.1:19080
 }
+```
+
+**多状态页 `/status/<slug>`（v1.68.0）**：状态页不再只有一份配置。管理台「状态页 → 附加状态页」可新建最多 10 个附加页
+（`slug` 为小写字母、数字与连字符，1–32 位，首尾不能是连字符，创建后不可修改，保留字 `node` / `incidents` / `stream` / `index` / `default` 不可用）；
+每页独立启停、访问令牌、逐台公开/隐藏与公开备注、可见字段、区块开关、标题、公告、可用率日柱天数与自定义域名，
+与主页面 `/status` 共用同一套公开页外壳、静态资源与数据构造，但数据接口 `/api/status/<slug>`
+（含 `/api/status/<slug>/node/<hid>`、`/incidents`、`/stream`）严格按该页配置裁剪，适合「按客户 / 分组公开不同节点子集」。
+- 令牌 Cookie 按页命名（主页面 `rollcall_st`，附加页 `rollcall_st_<slug>`），`?t=` 只种本页 Cookie，各页互不覆盖；
+  每页的 `<html data-status-page="<slug>">` 让 `status.js` 自动把接口切到该页前缀（主页面行为不变）
+- 自定义域名按 Host 映射到具体页面：命中哪个页面的域名白名单，根路径 `/` 就渲染哪个页面（门禁按该页配置，
+  未启用或被令牌拦住时 404）；同一个域名同一时间只能属于一个页面，保存冲突返回 400
+- 主页面、`/monitor`、`/badge.svg` 行为与配置存储（旧键 `status_page`）完全不变，升级无需迁移；附加页存于 settings 键 `status_pages`
+  （每页上限 10 个域名、最多 10 个附加页；修改 slug 在保存时拒绝）
+
+```bash
+# 例：新建一个隐藏 n01、独立令牌的客户页 → 访问 /status/customer-a（需带 ?t= 或令牌 Cookie）
+curl -sS -X POST http://127.0.0.1:19080/api/admin/status-pages \
+  -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"slug":"customer-a","title":"客户 A 状态页","enabled":true,"token":"customer-a-secret-token","hiddenNodes":["n01"]}'
+# 轮换该页令牌（旧链接近即失效）
+curl -sS -X POST http://127.0.0.1:19080/api/admin/status-pages/customer-a/token -H "X-Admin-Token: $TOKEN"
 ```
 
 访问 `/status` 得到一个**只读**的状态页，可挂到域名下。
@@ -1224,6 +1249,9 @@ server {
 | GET | `/api/admin/notify/jobs` | 通知队列最近 100 条任务与累计统计 |
 | POST | `/api/admin/notify/jobs/{id}/retry` | 手动重试失败/被拦截任务（重置尝试次数） |
 | GET/PUT | `/api/admin/status-page` | 读取 / 保存公开页配置（标题、公告、展示天数、字段可见性、区块开关、区块顺序 `sections`） |
+| GET/POST | `/api/admin/status-pages` | 列出附加公开状态页（`{pages:[{slug,config}],max}`）/ 新建（`{slug,…配置}`，201；slug 规则见 §5，最多 10 个） |
+| GET/PUT/DELETE | `/api/admin/status-pages/{slug}` | 读取 / 更新（与主页面相同的合并语义，未提交字段保持原值，slug 不可修改）/ 删除单个附加状态页 |
+| POST | `/api/admin/status-pages/{slug}/token` | 轮换该附加页的访问令牌（`?t=` 旧链接立即失效） |
 | GET/POST | `/api/admin/maintenance` | 列出 / 新建维护窗口（`{title,reason,nodeIds,startAt,endAt}`，省略时间为「现在起 60 分钟」） |
 | DELETE | `/api/admin/maintenance/{id}` | 删除维护窗口；窗口内该节点的告警自动抑制并在窗口结束后恢复评估 |
 | GET/POST | `/api/admin/incidents` | 列出 / 新建人工事件（`{title,body,level,nodeIds,startAt,endAt}`） |
@@ -1235,8 +1263,10 @@ server {
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/status` | 公开状态页 HTML |
+| GET | `/status/<slug>` | 附加状态页 HTML（按该页门禁与令牌；未知 / 关闭 / 令牌不符一律 404） |
 | GET | `/monitor` | 控制台式视图（条形图 / 环形图 / 列表 + 内页详情），与 `/status` 同门槛 |
 | GET | `/api/status` | 公开状态页数据（严格脱敏，节点只带 `hid` 句柄） |
+| GET | `/api/status/<slug>` | 附加状态页数据（该页的隐藏集合、公开备注、字段与区块）；另有 `/api/status/<slug>/node/<hid>`、`/api/status/<slug>/incidents`、`/api/status/<slug>/stream` |
 | GET | `/api/status/node/<hid>` | 单节点详情（指标/曲线/逐日可用率），受展示配置裁剪；区块关闭或句柄无效均 404 |
 | GET | `/api/status/incidents` | 事件时间线（告警自动事件 + 人工登记事件合并后按时间倒序） |
 | GET | `/api/status/stream` | 公开 SSE：数据变化时只推版本号（不含节点数据），供状态页实时刷新 |
@@ -1255,6 +1285,8 @@ server {
 所有路由的鉴权级别集中声明在服务端路由表中（`public` / `login` / `node-token` /
 `readonly` / `admin` / `metrics`）；新增路由若漏填级别，服务端会在启动时直接失败，
 不再依赖易漏改的路径白名单。`/status.js`、`/monitor.js`、`/monitor.css` 单独登记为公开，因此公开页面始终可正常加载。
+公开状态页共享的静态资源（`/status.js`、`/status.css`、`/i18n.js`、`/status-ui.js`、`/tokens.css`、`/status-boot.css`、`/theme-boot.js`、`/themes/*`）
+由「资源门禁」控制：只要存在任一启用的状态页且该页令牌门槛被满足（无令牌，或请求带该页令牌）即放行，全部页面关闭时同样 404。
 
 账号登录端点：
 

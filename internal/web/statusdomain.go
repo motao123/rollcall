@@ -16,30 +16,22 @@ import (
 //     自定义域名根路径同样返回 404，不会成为绕过令牌的侧门；
 //   - 自定义域名上不再能打开管理台（根路径是公开页，管理台是 hash 路由挂在根路径下），
 //     管理操作请走主域名——这通常也是暴露自定义域名时的预期。
+//
+// v1.68.0 起域名按 Host 映射到具体状态页：命中主页面白名单渲染主页面（slug 为空），
+// 命中某个附加页白名单渲染该附加页（<html data-status-page="<slug>">），门禁按各自配置。
 func (s *Server) withStatusDomainRoot(next http.Handler) http.Handler {
-	page := s.publicGate(http.HandlerFunc(s.handleStatusPage))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			(r.URL.Path == "/" || r.URL.Path == "/index.html") && s.isStatusDomain(r.Host) {
-			page.ServeHTTP(w, r)
-			return
+			(r.URL.Path == "/" || r.URL.Path == "/index.html") {
+			if slug, cfg, ok := s.statusPageForHost(r.Host); ok {
+				if s.gateStatusPage(w, r, slug, cfg) {
+					s.serveStatusPageHTML(w, r, slug)
+				}
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// isStatusDomain 判断请求 Host 是否命中公开页自定义域名白名单（大小写与端口不敏感）。
-func (s *Server) isStatusDomain(host string) bool {
-	h := normalizeRequestHost(host)
-	if h == "" {
-		return false
-	}
-	for _, d := range s.st.StatusPage().Domains {
-		if h == d {
-			return true
-		}
-	}
-	return false
 }
 
 // normalizeRequestHost 把 Host 头归一化为小写主机名：

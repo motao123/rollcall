@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/motao123/rollcall/internal/model"
 )
 
 // publicStatusCookie 是公开页通过 ?t=<token> 首次访问后种下的凭据，
@@ -22,16 +24,50 @@ const publicStatusCookie = "rollcall_st"
 // 关闭时一律返回 404 而不是 403：403 等于告诉扫描器"这里确实有个页面"。
 func (s *Server) publicGate(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cfg := s.st.StatusPage()
-		if !cfg.IsEnabled() {
-			publicNotFound(w, r)
-			return
-		}
-		if want := strings.TrimSpace(cfg.Token); want != "" && !s.publicTokenOK(w, r, want) {
-			publicNotFound(w, r)
+		if !s.gateStatusPage(w, r, "", s.st.StatusPage()) {
 			return
 		}
 		h.ServeHTTP(w, r)
+	})
+}
+
+// gateStatusPage 用指定页面的配置做门禁（slug 为空表示主页面，附加页用各自 slug）：
+// 未启用或令牌不符一律 404（不回 403，不向扫描器暴露页面存在），通过返回 true。
+// 令牌命中 ?t= 时顺手种该页专属的 Cookie（主页面 rollcall_st，附加页 rollcall_st_<slug>），
+// 各页令牌互不覆盖。
+func (s *Server) gateStatusPage(w http.ResponseWriter, r *http.Request, slug string, cfg model.StatusPage) bool {
+	if !cfg.IsEnabled() {
+		publicNotFound(w, r)
+		return false
+	}
+	if want := strings.TrimSpace(cfg.Token); want != "" &&
+		!s.publicTokenOKNamed(w, r, statusCookieName(slug), want) {
+		publicNotFound(w, r)
+		return false
+	}
+	return true
+}
+
+// publicAssetGate 是公开状态页「共享静态资源」的门禁：只要存在任意一个启用中的页面，
+// 且该页面的访问令牌门槛被满足（没有令牌，或请求携带了它的令牌），资源就放行。
+//
+// 单页面时代它与 publicGate 完全等价（只有主页面一份配置）；
+// 有附加页后，即使主页面关闭，附加页仍能加载 status.js / 样式 / 主题包；
+// 所有页面都关闭时同样一律 404。资源本身不含任何节点数据，真正的数据仍由
+// 各页面自己的 /api/status* 按该页门禁与可见性裁剪。
+func (s *Server) publicAssetGate(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, p := range s.allStatusPages() {
+			if !p.Config.IsEnabled() {
+				continue
+			}
+			want := strings.TrimSpace(p.Config.Token)
+			if want == "" || s.publicTokenOKNamed(w, r, statusCookieName(p.Slug), want) {
+				h.ServeHTTP(w, r)
+				return
+			}
+		}
+		publicNotFound(w, r)
 	})
 }
 
@@ -131,12 +167,13 @@ func (l *tokenFailLimiter) succeed(ip string) {
 	delete(l.state, ip)
 }
 
-// publicTokenOK 校验访问令牌，命中查询串时顺手种 Cookie。
+// publicTokenOKNamed 校验访问令牌，命中查询串时顺手种指定名字的 Cookie
+// （主页面 rollcall_st；附加页 rollcall_st_<slug>，多页令牌互不覆盖）。
 //
 // 失败尝试走 tokenFailLimiter 独立计数（在线枚举防护，v1.35.2）；
 // 旧注释"不做限速"的理由已不成立——失败桶只统计**校验失败**，
 // 携带正确令牌的正常轮询不经过任何计数。
-func (s *Server) publicTokenOK(w http.ResponseWriter, r *http.Request, want string) bool {
+func (s *Server) publicTokenOKNamed(w http.ResponseWriter, r *http.Request, cookieName, want string) bool {
 	ip := clientIP(r, s.trustedProxies)
 	now := time.Now().Unix()
 	if !s.tokenFails.allow(ip, now) {
@@ -161,7 +198,7 @@ func (s *Server) publicTokenOK(w http.ResponseWriter, r *http.Request, want stri
 		// r.TLS：TLS 由反代终止时 r.TLS 恒为 nil，用它会漏掉 Secure 标志
 		//（与会话 Cookie 的判定保持一致，v1.35.2）。
 		http.SetCookie(w, &http.Cookie{
-			Name:     publicStatusCookie,
+			Name:     cookieName,
 			Value:    want,
 			Path:     "/",
 			HttpOnly: true,
@@ -177,7 +214,7 @@ func (s *Server) publicTokenOK(w http.ResponseWriter, r *http.Request, want stri
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
 		return match(strings.TrimPrefix(auth, "Bearer "))
 	}
-	if c, err := r.Cookie(publicStatusCookie); err == nil {
+	if c, err := r.Cookie(cookieName); err == nil {
 		return match(c.Value)
 	}
 	return false

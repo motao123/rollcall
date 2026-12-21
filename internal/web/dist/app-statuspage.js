@@ -305,14 +305,177 @@ const INC_UPDATE_LABELS = {
   resolved: '已恢复',
 };
 
+// collectStatusPageForm 从表单读取一份状态页配置（主页面表单与附加页弹窗共用同一套字段）：
+// 可见字段、区块开关、逐台隐藏（勾选=公开 → 取反成 hiddenNodes）、公开备注、公告、域名、令牌。
+function collectStatusPageForm(f) {
+  const q = (name) => f.querySelector(`[name="${name}"]`);
+  const vis = {};
+  STATUS_VIS_ITEMS.forEach(([k]) => { vis[k] = q('vis_' + k).checked; });
+  const blocks = {};
+  STATUS_BLOCK_ITEMS.forEach(([k]) => { blocks[k] = q('blk_' + k).checked; });
+  const hiddenNodes = [];
+  f.querySelectorAll('[data-hide-node]').forEach((el) => {
+    if (!el.checked) hiddenNodes.push(el.dataset.hideNode);
+  });
+  const publicNotes = {};
+  f.querySelectorAll('[data-note-node]').forEach((el) => {
+    const v = el.value.trim();
+    if (v) publicNotes[el.dataset.noteNode] = v;
+  });
+  return {
+    enabled: q('spEnabled').checked,
+    token: q('spToken').value.trim(),
+    hiddenNodes,
+    publicNotes,
+    title: q('title').value.trim(),
+    domains: String(q('spDomains').value || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+    historyDays: parseInt(q('historyDays').value, 10) || 90,
+    announcement: {
+      enabled: q('annEnabled').checked,
+      level: q('annLevel').value,
+      text: q('annText').value.trim(),
+    },
+    visibility: vis,
+    blocks,
+  };
+}
+
+// randomStatusToken 在浏览器端生成 48 位十六进制随机令牌（与主页面「生成」按钮的结果形态一致）。
+function randomStatusToken() {
+  const a = new Uint8Array(24);
+  window.crypto.getRandomValues(a); 
+  let out = '';
+  for (let i = 0; i < a.length; i++) out += a[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+// statusExtraFormHTML 渲染附加页新建/编辑弹窗里的表单（字段名与主页面表单一致，复用 collectStatusPageForm）。
+function statusExtraFormHTML(nodes, cfg, isEdit) {
+  const vis = cfg.visibility || {};
+  const blocks = cfg.blocks || {};
+  const ann = cfg.announcement || {};
+  const hiddenSet = {};
+  (cfg.hiddenNodes || []).forEach((id) => { hiddenSet[id] = true; });
+  const noteMap = cfg.publicNotes || {};
+  const nodeRows = nodes.length
+    ? nodes.map((n) => `<tr>
+        <td class="strong">${esc(n.name)}</td>
+        <td><input type="checkbox" data-hide-node="${esc(n.id)}" aria-label="在本页显示节点 ${esc(n.name)}" ${hiddenSet[n.id] ? '' : 'checked'}></td>
+        <td><input type="text" maxlength="120" placeholder="可选，公开可见" aria-label="${esc(n.name)} 的公开备注" data-note-node="${esc(n.id)}" value="${esc(noteMap[n.id] || '')}"></td>
+      </tr>`).join('')
+    : '<tr><td colspan="3"><div class="empty">还没有节点</div></td></tr>';
+  const visBoxes = STATUS_VIS_ITEMS.map(([k, label]) => checkbox(label, 'vis_' + k, !!vis[k])).join('');
+  const blockBoxes = STATUS_BLOCK_ITEMS.map(([k, label]) => checkbox(label, 'blk_' + k, !!blocks[k])).join('');
+  return `<form id="xpForm" class="form-stack">
+    <div class="grid-2">
+      <label class="field">
+        <span class="field-label">URL 段（slug）${isEdit ? '' : ' *'}</span>
+        <input type="text" name="xpSlug" value="${esc(cfg.slug || '')}" maxlength="32" ${isEdit ? 'readonly' : 'required'} placeholder="group-a" autocomplete="off">
+        <span class="field-hint">访问路径 ${esc('/status/')}&lt;slug&gt;；小写字母、数字与连字符，创建后不可修改</span>
+      </label>
+      ${field('页面标题', 'title', cfg.title || '', { required: true, hint: '该页浏览器标签页与页面主标题' })}
+    </div>
+    <div class="grid-2">
+      ${selectField('可用率日柱天数', 'historyDays', String(cfg.historyDays || 90),
+        [{ v: '30', t: '30 天' }, { v: '60', t: '60 天' }, { v: '90', t: '90 天' }])}
+      <div class="field">
+        <span class="field-label">访问令牌（可选）</span>
+        <div class="row-actions" data-s="gap:8px">
+          <input name="spToken" type="text" maxlength="64" value="${esc(cfg.token || '')}" placeholder="16–64 位字母 / 数字 / - / _" autocomplete="off">
+          <button type="button" class="btn sm" id="xpTokenGen">生成</button>
+        </div>
+        <p class="field-hint">本页独立门槛（Cookie 与主页面互不覆盖）；留空表示知道链接即可访问。</p>
+      </div>
+    </div>
+    <div>${checkbox('启用该状态页（关闭后该页全部路径一律 404）', 'spEnabled', !!cfg.enabled)}</div>
+    <div class="field">
+      <span class="field-label">自定义域名（可选，每行一个）</span>
+      <textarea name="spDomains" rows="2" placeholder="a.example.com">${esc((cfg.domains || []).join('\n'))}</textarea>
+      <p class="field-hint">访问该域名根路径直接显示本页；同一域名不能同时被两个状态页占用。仅写主机名，每页最多 10 个。</p>
+    </div>
+    <div class="field">
+      <span class="field-label">置顶公告</span>
+      <textarea name="annText" rows="2" placeholder="本页专属公告（可留空）">${esc(ann.text || '')}</textarea>
+    </div>
+    <div class="grid-2">
+      ${checkbox('启用公告', 'annEnabled', !!ann.enabled)}
+      ${selectField('公告级别', 'annLevel', ann.level || 'info',
+        [{ v: 'info', t: '信息' }, { v: 'warn', t: '警告' }, { v: 'critical', t: '严重' }])}
+    </div>
+    <div>
+      <div class="field-label">逐台可见性</div>
+      <p class="field-hint">取消「对外公开」即在本页隐藏（连详情页一起 404）；公开备注只在本页显示。</p>
+      <div class="table-wrap" data-s="max-height:220px;overflow:auto"><table class="maint-table">
+        <thead><tr><th>节点</th><th data-s="width:84px">对外公开</th><th>公开备注</th></tr></thead>
+        <tbody>${nodeRows}</tbody>
+      </table></div>
+    </div>
+    <div>
+      <div class="field-label">公开字段（未勾选的字段不会出现在本页）</div>
+      <div class="check-grid">${visBoxes}</div>
+    </div>
+    <div>
+      <div class="field-label">显示区块</div>
+      <div class="check-grid">${blockBoxes}</div>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn primary" type="submit">${isEdit ? '保存修改' : '创建附加页'}</button>
+    </div>
+  </form>`;
+}
+
+// openStatusExtraDialog 新建或编辑一份附加状态页：走 /api/admin/status-pages*，
+// 保存成功后重新渲染整个状态页视图以刷新列表。
+function openStatusExtraDialog({ nodes, defaults, page }) {
+  const isEdit = !!page;
+  const base = isEdit
+    ? Object.assign({}, page.config || {}, { slug: page.slug || '' })
+    : Object.assign({}, defaults || {}, { slug: '', title: '', token: '', domains: [], hiddenNodes: [], publicNotes: {}, announcement: {} });
+  const dlg = openDialog(isEdit ? `编辑附加状态页 /status/${base.slug}` : '新建附加状态页', statusExtraFormHTML(nodes, base, isEdit));
+  const form = dlg.querySelector('#xpForm');
+  const gen = dlg.querySelector('#xpTokenGen');
+  if (gen) gen.onclick = () => { form.querySelector('[name="spToken"]').value = randomStatusToken(); };
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const q = (name) => form.querySelector(`[name="${name}"]`);
+    const slug = String(q('xpSlug').value || '').trim().toLowerCase();
+    if (!isEdit && !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(slug)) {
+      toast('slug 只能用小写字母、数字与连字符（1–32 位），首尾不能是连字符', 'err');
+      q('xpSlug').focus();
+      return;
+    }
+    if (!String(q('title').value || '').trim()) { toast('请填写页面标题', 'err'); q('title').focus(); return; }
+    const body = collectStatusPageForm(form);
+    const btn = form.querySelector('button[type=submit]');
+    try {
+      if (isEdit) {
+        await withBusy(btn, () => adminApi('/api/admin/status-pages/' + encodeURIComponent(slug), { method: 'PUT', body: JSON.stringify(body) }));
+        toast('附加状态页已更新');
+      } else {
+        body.slug = slug;
+        await withBusy(btn, () => adminApi('/api/admin/status-pages', { method: 'POST', body: JSON.stringify(body) }));
+        toast('附加状态页已创建：/status/' + slug);
+      }
+      dlg.close();
+      viewStatusPage();
+    } catch (err) {
+      toast('保存失败：' + err.message, 'err');
+    }
+  };
+}
+
 export async function viewStatusPage() {
-  const [cfgRes, nodes, mtRes, incRes] = await Promise.all([
+  const [cfgRes, nodes, mtRes, incRes, xpRes] = await Promise.all([
     adminApi('/api/admin/status-page'),
     api('/api/nodes'),
     adminApi('/api/admin/maintenance'),
     adminApi('/api/admin/incidents'),
+    adminApi('/api/admin/status-pages'),
   ]);
   const cfg = cfgRes.config || {};
+  const xpPages = (xpRes && xpRes.pages) || [];
+  const xpMax = (xpRes && xpRes.max) || 10;
   const vis = cfg.visibility || {};
   const blocks = cfg.blocks || {};
   const ann = cfg.announcement || {};
@@ -383,6 +546,24 @@ export async function viewStatusPage() {
     </tr>`;
   }).join('');
 
+  const xpRows = xpPages.map((p) => {
+    const c = p.config || {};
+    const slug = p.slug || '';
+    const tokSet = !!(c.token || '').trim();
+    return `<tr>
+      <td class="strong"><a href="/status/${encodeURIComponent(slug)}" target="_blank" rel="noopener">/status/${esc(slug)} ↗</a></td>
+      <td>${esc(c.title || '服务状态')}</td>
+      <td>${c.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge mute">关闭</span>'}</td>
+      <td>${tokSet ? '<span class="badge warn">需令牌</span>' : '<span class="badge mute">公开</span>'}</td>
+      <td class="mono cell-compact">${esc((c.domains || []).join(', ') || '—')}</td>
+      <td class="num"><div class="row-actions">
+        <button class="btn tiny" data-xp-edit="${esc(slug)}">编辑</button>
+        <button class="btn tiny" data-xp-token="${esc(slug)}">轮换令牌</button>
+        <button class="btn tiny danger" data-xp-del="${esc(slug)}">删除</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+
   $('#view').innerHTML = `
     <section class="section">
       <div class="section-head">
@@ -447,6 +628,17 @@ export async function viewStatusPage() {
       </form>
     </section>
 
+    <section class="section" id="xpSection">
+      <div class="section-head">
+        <h2 class="section-title">附加状态页</h2>
+        ${sectionActions(`按客户 / 分组公开不同子集：每页独立令牌、标题、域名与可见节点（${xpPages.length}/${xpMax}）`, '<button class="btn sm primary" id="xpAdd" type="button">＋ 新建附加页</button>')}
+      </div>
+      <div class="table-wrap"><table class="maint-table" data-page-size="10">
+        <thead><tr><th>访问路径</th><th>标题</th><th>状态</th><th>令牌</th><th>自定义域名</th><th class="num">操作</th></tr></thead>
+        <tbody>${xpRows || `<tr><td colspan="6" class="cell-empty">${emptyStateHTML('还没有附加状态页', { hint: '新建后可通过 /status/<slug> 访问，与主页面 /status 共用同一套数据与外观，但可见节点、令牌与标题各自独立。' })}</td></tr>`}</tbody>
+      </table></div>
+    </section>
+
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">维护窗口</h2>
@@ -487,35 +679,7 @@ export async function viewStatusPage() {
   $('#spForm').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target;
-    const vis = {};
-    STATUS_VIS_ITEMS.forEach(([k]) => { vis[k] = f.querySelector(`[name="vis_${k}"]`).checked; });
-    const blocks = {};
-    STATUS_BLOCK_ITEMS.forEach(([k]) => { blocks[k] = f.querySelector(`[name="blk_${k}"]`).checked; });
-    const hiddenNodes = [];
-    f.querySelectorAll('[data-hide-node]').forEach((el) => {
-      if (!el.checked) hiddenNodes.push(el.dataset.hideNode);
-    });
-    const publicNotes = {};
-    f.querySelectorAll('[data-note-node]').forEach((el) => {
-      const v = el.value.trim();
-      if (v) publicNotes[el.dataset.noteNode] = v;
-    });
-    const body = {
-      enabled: f.querySelector('[name="spEnabled"]').checked,
-      token: f.spToken.value.trim(),
-      hiddenNodes,
-      publicNotes,
-      title: f.title.value.trim(),
-      domains: String(f.spDomains.value || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
-      historyDays: parseInt(f.historyDays.value, 10) || 90,
-      announcement: {
-        enabled: f.querySelector('[name="annEnabled"]').checked,
-        level: f.annLevel.value,
-        text: f.annText.value.trim(),
-      },
-      visibility: vis,
-      blocks,
-    };
+    const body = collectStatusPageForm(f);
     const btn = f.querySelector('button[type=submit]');
     try {
       await withBusy(btn, () => adminApi('/api/admin/status-page', { method: 'PUT', body: JSON.stringify(body) }));
@@ -526,6 +690,37 @@ export async function viewStatusPage() {
       toast('保存失败：' + err.message, 'err');
     }
   };
+
+  // ---- 附加状态页 ----
+  $('#xpAdd').onclick = () => openStatusExtraDialog({ nodes, defaults: cfgRes.defaults || {}, page: null });
+  $$('[data-xp-edit]').forEach((b) => {
+    b.onclick = () => {
+      const p = xpPages.find((x) => x.slug === b.dataset.xpEdit);
+      if (p) openStatusExtraDialog({ nodes, defaults: cfgRes.defaults || {}, page: p });
+    };
+  });
+  $$('[data-xp-token]').forEach((b) => {
+    b.onclick = async () => {
+      const slug = b.dataset.xpToken;
+      if (!(await modalConfirm('轮换访问令牌', `为附加页 /status/${slug} 生成新的访问令牌？旧链接会立即失效。`, { okText: '轮换' }))) return;
+      try {
+        const r = await adminApi('/api/admin/status-pages/' + encodeURIComponent(slug) + '/token', { method: 'POST' });
+        toast('已生成新令牌：' + (r.token || ''));
+        viewStatusPage();
+      } catch (err) { toast('轮换失败：' + err.message, 'err'); }
+    };
+  });
+  $$('[data-xp-del]').forEach((b) => {
+    b.onclick = async () => {
+      const slug = b.dataset.xpDel;
+      if (!(await modalConfirm('删除附加状态页', `删除附加页 /status/${slug}？删除后该路径与它的数据接口立即 404，自定义域名映射一并移除。`, { danger: true, okText: '删除' }))) return;
+      try {
+        await adminApi('/api/admin/status-pages/' + encodeURIComponent(slug), { method: 'DELETE' });
+        toast('附加状态页已删除');
+        viewStatusPage();
+      } catch (err) { toast('删除失败：' + err.message, 'err'); }
+    };
+  });
 
   // ---- 维护窗口 ----
   $('#mtAdd').onclick = () => openMaintenanceDialog(nodes);

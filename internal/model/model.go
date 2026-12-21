@@ -667,6 +667,22 @@ type StatusPage struct {
 	Domains []string `json:"domains,omitempty"`
 }
 
+// StatusExtraPage 是一份「附加公开状态页」：在公共 StatusPage 配置之上多一个 URL 段 slug。
+//
+// 主页面继续保存在旧键 status_page、走 /status（向后兼容，无需迁移）；
+// 附加页保存在新键 status_pages、走 /status/<slug> 与 /api/status/<slug>。
+// 每页独立的启停、令牌、逐台隐藏/备注、可见字段、区块与自定义域名，
+// 因此可以按客户/分组公开不同子集，不必整站公开。
+//
+// 组合而不是内嵌字段展开：JSON 序列化时 StatusPage 的字段全部提升到顶层，
+// 形如 {"slug":"a","enabled":true,"title":"…",…}。
+type StatusExtraPage struct {
+	// Slug 是 URL 段（小写字母、数字与连字符，1–32 位，首尾必须是字母或数字）。
+	// 保留字（node / incidents / stream / index / default）由 web 层拒绝。
+	Slug string `json:"slug"`
+	StatusPage
+}
+
 // IsEnabled 判断公开页是否开放。缺省（nil）视为关闭。
 func (sp StatusPage) IsEnabled() bool { return sp.Enabled != nil && *sp.Enabled }
 

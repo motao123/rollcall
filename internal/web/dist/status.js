@@ -41,6 +41,15 @@
   var FEED_PAGE_SIZE = 10;
   var KPI_MIN_W = 132;
 
+  // 多状态页（v1.68.0）：附加页的 HTML 在 <html data-status-page="<slug>"> 上标出页面标识，
+  // 数据接口随之前缀到 /api/status/<slug>；主页面没有该属性，保持 /api/status。
+  // 管理员在附加页拖动区块顺序时，写回的也是该页自己的配置接口。
+  var STATUS_PAGE = (document.documentElement.getAttribute('data-status-page') || '').trim();
+  var STATUS_API = STATUS_PAGE ? '/api/status/' + encodeURIComponent(STATUS_PAGE) : '/api/status';
+  var STATUS_ADMIN_API = STATUS_PAGE
+    ? '/api/admin/status-pages/' + encodeURIComponent(STATUS_PAGE)
+    : '/api/admin/status-page';
+
   /* ---------------- 格式化 ---------------- */
 
   function fixed(v, n) {
@@ -541,7 +550,7 @@
     var seq = ++listSeq;
     var ctl = window.AbortController ? new AbortController() : null;
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, 12000) : null;
-    fetch('/api/status', {
+    fetch(STATUS_API, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
       signal: ctl ? ctl.signal : undefined
@@ -587,7 +596,7 @@
       S.detailError = '';
     }
     if (!background) S.detailLoading = true;
-    fetch('/api/status/node/' + encodeURIComponent(hid) + '?range=' + encodeURIComponent(S.range), {
+    fetch(STATUS_API + '/node/' + encodeURIComponent(hid) + '?range=' + encodeURIComponent(S.range), {
       headers: { Accept: 'application/json' },
       cache: 'no-store'
     })
@@ -656,7 +665,7 @@
   function connectStream() {
     if (!window.EventSource) return;
     try {
-      stream = new EventSource('/api/status/stream');
+      stream = new EventSource(STATUS_API + '/stream');
     } catch (e) {
       return;
     }
@@ -700,7 +709,7 @@
       S.order = savedOrder.slice();
       return;
     }
-    fetch('/api/admin/status-page', { credentials: 'same-origin', cache: 'no-store' })
+    fetch(STATUS_ADMIN_API, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -708,7 +717,7 @@
       .then(function (d) {
         var cfg = (d && d.config) || {};
         cfg.sections = order;
-        return fetch('/api/admin/status-page', {
+        return fetch(STATUS_ADMIN_API, {
           method: 'PUT',
           credentials: 'same-origin',
           headers: {
