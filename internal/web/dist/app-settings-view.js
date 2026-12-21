@@ -2,13 +2,14 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, TRAFFIC_MODES, bytes, clock, dur, esc, sectionActions, state } from './app-core.js';
+import { $, $$, ROLE_LABELS, TRAFFIC_MODES, bytes, clock, dur, emptyStateHTML, esc, isOwner, sectionActions, state, userRole } from './app-core.js';
 import { adminApi, checkbox, field, selectField } from './app-admin.js';
 import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, doLogout, showLoginGate } from './app.js';
 
 import { activateSettingsTab, capMatrixHTML, healthBody, positionSettingsTabs, startHealthTimer } from './app-settings-health.js';
 import { bindSettingsEvents } from './app-settings-bind.js';
 import { installInsecureFlag, timezoneLabel } from './app-settings-agent.js';
+import { bindTeamUI } from './app-team.js';
 
 export async function viewSettings() {
   if (!state.authenticated) {
@@ -31,6 +32,8 @@ export async function viewSettings() {
   let upgrades = { items: [], serverVersion: '' };
   let storage = null;
   let repSec = null;
+  let team = { items: [], roles: [], max: 50 };
+  const owner = isOwner();
   try {
     const [n, svc, q, th, tk, hl, tp, ab, rb, au, sg, rs] = await Promise.all([
       adminApi('/api/admin/nodes'),
@@ -100,11 +103,33 @@ export async function viewSettings() {
   const panelBase = (state.panelLink || location.origin).replace(/\/+$/, '');
   const totpOn = String(account.totpEnabled) === 'true';
   // Passkey 清单：与 TOTP 一样在进入设置页时拉取，失败按空处理（不阻塞设置页）。
+  // 仅主账号可用（团队成员不支持 Passkey，接口为 authOwner）。
   let passkeys = [];
-  try {
-    const pkResp = await adminApi('/api/admin/account/passkeys');
-    passkeys = pkResp.passkeys || [];
-  } catch (ex) { /* 列表失败不阻塞设置页 */ }
+  if (owner) {
+    try {
+      const pkResp = await adminApi('/api/admin/account/passkeys');
+      passkeys = pkResp.passkeys || [];
+    } catch (ex) { /* 列表失败不阻塞设置页 */ }
+  }
+
+  // 团队成员（仅主账号可读 / 可管理；成员管理接口为 authOwner）。
+  if (owner) {
+    try { team = await adminApi('/api/admin/users'); } catch (ex) { /* 列表失败不阻塞设置页 */ }
+  }
+  const TEAM_ROLE_LABELS = { admin: '管理员', operator: '运维', viewer: '只读' };
+  const teamItems = (team && team.items) || [];
+  const teamRows = teamItems.map((m) => `<tr>
+      <td class="strong">${esc(m.username)}</td>
+      <td>${esc(m.email || '—')}</td>
+      <td><span class="badge ${m.role === 'admin' ? 'warn' : m.role === 'operator' ? 'ok' : 'mute'}">${esc(TEAM_ROLE_LABELS[m.role] || m.role)}</span></td>
+      <td>${m.disabled ? '<span class="badge mute">已禁用</span>' : '<span class="badge ok">启用</span>'}</td>
+      <td class="mono" data-s="font-size:11.5px">${esc(clock(m.createdAt))}</td>
+      <td class="num"><div class="row-actions">
+        <button class="btn tiny" type="button" data-team-edit="${esc(m.username)}">编辑</button>
+        <button class="btn tiny" type="button" data-team-pwd="${esc(m.username)}">重置密码</button>
+        <button class="btn tiny danger" type="button" data-team-del="${esc(m.username)}">删除</button>
+      </div></td>
+    </tr>`).join('') || `<tr><td colspan="6" class="cell-empty">${emptyStateHTML('还没有团队成员', { hint: '只有主账号一人也能正常使用；新建成员后可分配管理员 / 运维 / 只读角色。' })}</td></tr>`;
   const tokenRows = tokens.map((tk) => `<tr>
     <td class="strong">${esc(tk.name)}</td>
     <td class="mono" data-s="font-size:11.5px">${esc(tk.prefix)}…</td>
@@ -198,7 +223,7 @@ export async function viewSettings() {
   }
   if (!SETTINGS_TABS.includes(tabId)) tabId = 'health';
 
-  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId });
+  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows, owner, teamMax: (team && team.max) || 50 });
 
   // 实例健康轮询：每次进入设置页重置定时器，避免离开后堆积多个 interval。
   startHealthTimer();
@@ -236,9 +261,10 @@ export async function viewSettings() {
   positionSettingsTabs();
 
   bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd });
+  if (owner) bindTeamUI(teamItems);
 }
 
-function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId }) {
+function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows = '', owner = true, teamMax = 50 }) {
   const rb = remoteBk || { config: {}, status: {}, autoBackup: false };
   const rbCfg = rb.config || {};
   const rbStatus = rb.status || {};
@@ -544,24 +570,36 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           <div class="field-hint">${esc(accountEmail)} · 会话有效期 7 天</div>
         </div>
         <div class="account-actions">
-          <button class="btn" id="editAccountBtn" type="button">编辑账号</button>
-          <button class="btn" id="changePasswordBtn" type="button">修改密码</button>
+          ${owner ? `<button class="btn" id="editAccountBtn" type="button">编辑账号</button>
+          <button class="btn" id="changePasswordBtn" type="button">修改密码</button>` : ''}
           <a class="btn" href="/status" target="_blank" rel="noopener">公开状态页 ↗</a>
           <button class="btn danger" id="logoutBtn" type="button">退出登录</button>
         </div>
       </div>
       <p class="field-hint section-hint">
-        账号资料与密码可在此直接修改，保存时需验证当前密码；修改后当前浏览器自动续签，其他设备需重新登录。
-        忘记密码时需在服务器上停止服务，执行 <code>rollcall-server -reset-admin-password</code> 重置一次后再启动（见 README「重置管理员密码」）。
+        ${owner
+    ? '账号资料与密码可在此直接修改，保存时需验证当前密码；修改后当前浏览器自动续签，其他设备需重新登录。忘记密码时需在服务器上停止服务，执行 <code>rollcall-server -reset-admin-password</code> 重置一次后再启动（见 README「重置管理员密码」）。'
+    : `团队成员账号的角色、邮箱、密码与启用状态由主账号在下方「团队成员」中管理；当前角色为 <b>${esc(ROLE_LABELS[userRole()] || userRole())}</b>。`}
       </p>
     </section>
+
+    ${owner ? `<section class="section" id="teamSection">
+      <div class="section-head">
+        <h2 class="section-title">团队成员</h2>
+        ${sectionActions(`多用户与角色：管理员 / 运维 / 只读（最多 ${esc(String(teamMax))} 个）；成员使用独立密码登录，改密、改角色或禁用会立即使其旧会话失效`, '<button class="btn sm primary" id="teamAddBtn" type="button">＋ 新建成员</button>')}
+      </div>
+      <div class="table-wrap"><table class="maint-table" data-page-size="10">
+        <thead><tr><th>用户名</th><th>邮箱</th><th>角色</th><th>状态</th><th>创建时间</th><th class="num">操作</th></tr></thead>
+        <tbody>${teamRows}</tbody>
+      </table></div>
+    </section>` : ''}
 
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">安全与自动化</h2>
-        <span class="section-meta">两步验证与范围化 API 令牌</span>
+        <span class="section-meta">${owner ? '两步验证与范围化 API 令牌' : '范围化 API 令牌'}</span>
       </div>
-      <div class="panel panel-pad inline-panel">
+      ${owner ? `<div class="panel panel-pad inline-panel">
         <span class="badge ${totpOn ? 'ok' : 'mute'}">${totpOn ? '两步验证已启用' : '两步验证未启用'}</span>
         <span class="section-meta">登录时在密码之外额外校验身份验证器动态码（TOTP，30 秒轮换）。</span>
         <button class="btn ${totpOn ? 'danger' : 'primary'}" id="totpBtn" type="button">${totpOn ? '停用两步验证' : '启用两步验证'}</button>
@@ -579,7 +617,7 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
             <span data-s="flex:1"></span>
             <button class="btn tiny danger" data-passkey-revoke="${esc(p.id)}" data-passkey-name="${esc(p.name)}" type="button">吊销</button>
           </div>`).join('')}</div>` : ''}
-      </div>
+      </div>` : ''}
       <div class="panel panel-pad inline-panel">
         <span class="badge ${repSec && repSec.requireSignature ? 'ok' : 'mute'}">${repSec && repSec.requireSignature ? '已要求签名上报' : '未强制签名上报'}</span>
         <span class="section-meta">

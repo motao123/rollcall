@@ -1,0 +1,254 @@
+package auth
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// 团队成员账号（多用户，v1.70.0）。
+//
+// 主账号（owner）仍保存在 admin-user.json（支持 TOTP / Passkey / 资料修改）；
+// 团队成员保存在同目录的 team-users.json，只有「用户名 + PBKDF2 密码哈希 + 角色」，
+// 不启用 TOTP 与 Passkey（需要两步验证的账号继续使用主账号）。
+// 角色：admin（管理，除主账号安全与团队成员管理外的全部权限）、
+// operator（运维：告警确认/静默、通知重试、维护窗口、人工事件）、viewer（只读）。
+
+const (
+	// RoleOwner 是主账号（admin-user.json）的角色标识，不可分配给团队成员。
+	RoleOwner = "owner"
+	// RoleAdmin 是团队管理员角色。
+	RoleAdmin = "admin"
+	// RoleOperator 是运维角色。
+	RoleOperator = "operator"
+	// RoleViewer 是只读角色。
+	RoleViewer = "viewer"
+
+	teamSchema = 1
+	// MaxTeamUsers 是团队成员数量上限（含被禁用的账号）。
+	MaxTeamUsers = 50
+	maxTeamFile  = 128 << 10
+)
+
+// TeamRoles 是团队可分配的角色（不含 owner：owner 固定为主账号）。
+var TeamRoles = []string{RoleAdmin, RoleOperator, RoleViewer}
+
+// ValidTeamRole 判断是否为可分配给团队成员的角色。
+func ValidTeamRole(role string) bool {
+	switch role {
+	case RoleAdmin, RoleOperator, RoleViewer:
+		return true
+	}
+	return false
+}
+
+// TeamUser 是一个团队成员账号。
+type TeamUser struct {
+	Username     string `json:"username"`
+	Email        string `json:"email,omitempty"`
+	Role         string `json:"role"`
+	PasswordHash string `json:"passwordHash"`
+	Disabled     bool   `json:"disabled,omitempty"`
+	CreatedAt    int64  `json:"createdAt"`
+	// UpdatedAt 同时是会话版本号：改密、改角色或禁用时递增，已签发的旧会话立即失效。
+	UpdatedAt int64 `json:"updatedAt"`
+}
+
+// SessionVersion 与主账号 User.SessionVersion 同一语义。
+func (u *TeamUser) SessionVersion() int64 {
+	if u.UpdatedAt <= 0 {
+		return 1
+	}
+	return u.UpdatedAt
+}
+
+// PublicInfo 返回可安全下发给登录者本人的字段（永不包含密码哈希）。
+// totpEnabled 恒为 false：团队成员不支持 TOTP/Passkey，字段保持与主账号同形。
+func (u *TeamUser) PublicInfo() map[string]any {
+	return map[string]any{
+		"username":    u.Username,
+		"email":       u.Email,
+		"role":        u.Role,
+		"totpEnabled": false,
+	}
+}
+
+// AdminView 返回管理列表里的成员字段（含禁用状态与时间戳，仍不含哈希）。
+func (u *TeamUser) AdminView() map[string]any {
+	return map[string]any{
+		"username":  u.Username,
+		"email":     u.Email,
+		"role":      u.Role,
+		"disabled":  u.Disabled,
+		"createdAt": u.CreatedAt,
+		"updatedAt": u.UpdatedAt,
+	}
+}
+
+// validate 归一化并校验单个成员。
+func (u *TeamUser) validate() error {
+	u.Username = strings.TrimSpace(u.Username)
+	u.Email = strings.ToLower(strings.TrimSpace(u.Email))
+	if err := ValidateUsername(u.Username); err != nil {
+		return err
+	}
+	if err := ValidateEmail(u.Email); err != nil {
+		return err
+	}
+	if !ValidTeamRole(u.Role) {
+		return errors.New("团队成员角色无效（只允许 admin / operator / viewer）")
+	}
+	if err := ValidateHash(u.PasswordHash); err != nil {
+		return err
+	}
+	if u.CreatedAt < 0 || u.UpdatedAt < 0 {
+		return errors.New("团队成员时间戳无效")
+	}
+	return nil
+}
+
+// teamFile 是 team-users.json 的文件结构。
+type teamFile struct {
+	Schema int        `json:"schema"`
+	Users  []TeamUser `json:"users"`
+}
+
+// validateTeam 校验列表（逐项 + 用户名/邮箱唯一性，大小写不敏感）。
+func validateTeam(users []TeamUser) error {
+	if len(users) > MaxTeamUsers {
+		return fmt.Errorf("团队成员最多 %d 个", MaxTeamUsers)
+	}
+	names := make(map[string]bool, len(users))
+	emails := make(map[string]bool, len(users))
+	for i := range users {
+		if err := users[i].validate(); err != nil {
+			return fmt.Errorf("团队成员 %s 配置无效: %w", users[i].Username, err)
+		}
+		ln := strings.ToLower(users[i].Username)
+		if names[ln] {
+			return fmt.Errorf("团队成员用户名重复: %s", users[i].Username)
+		}
+		names[ln] = true
+		if users[i].Email != "" {
+			if emails[users[i].Email] {
+				return fmt.Errorf("团队成员邮箱重复: %s", users[i].Email)
+			}
+			emails[users[i].Email] = true
+		}
+	}
+	return nil
+}
+
+// LoadTeam 读取并严格校验团队成员文件；文件不存在时返回空列表。
+//
+// 与 admin-user.json 同样严格：拒绝符号链接、非普通文件、过大文件、
+// 未知字段与多余内容；权限过宽时收紧为 0600。
+func LoadTeam(path string) ([]TeamUser, error) {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("团队成员配置不能是符号链接")
+	}
+	f, err := openNoFollow(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxTeamFile {
+		return nil, errors.New("团队成员配置必须是小于 128KB 的普通文件")
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		if err := f.Chmod(0o600); err != nil {
+			return nil, fmt.Errorf("团队成员配置权限过宽且无法收紧: %w", err)
+		}
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxTeamFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxTeamFile {
+		return nil, errors.New("团队成员配置超过 128KB")
+	}
+	var tf teamFile
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&tf); err != nil {
+		return nil, fmt.Errorf("团队成员配置格式错误: %w", err)
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return nil, errors.New("团队成员配置包含多余内容")
+	}
+	if tf.Schema != teamSchema {
+		return nil, fmt.Errorf("不支持的团队成员配置 schema: %d", tf.Schema)
+	}
+	if err := validateTeam(tf.Users); err != nil {
+		return nil, err
+	}
+	if tf.Users == nil {
+		return []TeamUser{}, nil
+	}
+	return tf.Users, nil
+}
+
+// SaveTeam 原子写入团队成员文件（临时文件 + fsync + rename，权限 0600）。
+func SaveTeam(path string, users []TeamUser) error {
+	if users == nil {
+		users = []TeamUser{}
+	}
+	// 在副本上校验与归一化，避免调用方内存中的切片被意外改写一半。
+	next := make([]TeamUser, len(users))
+	copy(next, users)
+	if err := validateTeam(next); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(teamFile{Schema: teamSchema, Users: next}, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("创建团队成员配置目录失败: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".team-users-*")
+	if err != nil {
+		return fmt.Errorf("写入团队成员配置失败: %w", err)
+	}
+	name := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return fmt.Errorf("设置团队成员配置权限失败: %w", err)
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		cleanup()
+		return fmt.Errorf("写入团队成员配置失败: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("落盘团队成员配置失败: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return fmt.Errorf("关闭团队成员配置失败: %w", err)
+	}
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
+		return fmt.Errorf("替换团队成员配置失败: %w", err)
+	}
+	syncDir(dir)
+	return nil
+}

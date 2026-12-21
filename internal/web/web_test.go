@@ -604,7 +604,7 @@ func TestRouteAuthMatrix(t *testing.T) {
 			if code := do(http.MethodGet, path, false, true, nil); code == http.StatusUnauthorized {
 				t.Errorf("%s 带面板凭据不应 401，实际 %d", rt.pattern, code)
 			}
-		case authAdmin:
+		case authOperator, authAdmin, authOwner:
 			if code := do(http.MethodGet, path, false, false, nil); code != http.StatusUnauthorized {
 				t.Errorf("%s 无凭据应 401，实际 %d", rt.pattern, code)
 			}

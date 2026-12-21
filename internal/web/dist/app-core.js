@@ -9,6 +9,32 @@ import { render, showLoginGate, updateUserMenu } from './app.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
+/* ---------------- 角色（多用户，v1.70.0） ----------------
+   主账号 owner：全部权限（含主账号安全与团队成员管理）
+   管理员 admin：除主账号安全与团队成员管理外的全部管理权限
+   运维 operator：只读 + 告警确认 / 静默 / 通知重试 / 维护窗口 / 人工事件
+   只读 viewer：仅只读接口（仪表盘浏览）
+   state.user.role 缺失（旧响应缓存）按 owner 处理，保持向后兼容。 */
+export const ROLE_LABELS = { owner: '主账号', admin: '管理员', operator: '运维', viewer: '只读' };
+
+export function userRole() {
+  return String((state.user && state.user.role) || 'owner');
+}
+
+export function isOwner() {
+  return userRole() === 'owner';
+}
+
+export function isAdminRole() {
+  const r = userRole();
+  return r === 'owner' || r === 'admin';
+}
+
+export function isOperatorRole() {
+  const r = userRole();
+  return r === 'owner' || r === 'admin' || r === 'operator';
+}
+
 export const state = {
   route: 'overview',
   param: null,

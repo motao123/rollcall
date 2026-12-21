@@ -271,6 +271,12 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   `cert.expiring`（证书剩余天数跌破 14 / 7 / 3 / 1 / 0 天）、`backup.failed`（自动备份失败）以 JSON POST 推送到外部自动化服务；
   请求带 `X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + "." + 请求体))` 与跨重试不变的 `X-Rollcall-Delivery` 事件 ID（可幂等去重），
   仅 2xx 视为送达，失败按 10 秒 / 1 分钟 / 5 分钟 / 15 分钟退避重试最多 5 次；管理台展示最近 60 条投递尝试，出站复用通知通道的私网策略（`-allow-private-notify`）
+- **多用户与角色（团队账号，v1.70.0）**：主账号（`admin-user.json`，保留 TOTP / Passkey / 账号资料修改）之外可再建最多 50 个团队成员
+  （`data/team-users.json`，0600），角色 `admin`（除主账号安全与成员管理外的全部管理权限）/ `operator`（只读 + 告警确认 / 静默、
+  通知重试、维护窗口、人工事件）/ `viewer`（只读）；管理台「设置 → 账号安全 → 团队成员」可新建 / 编辑 / 重置密码 / 删除，
+  管理接口 `/api/admin/users*`（仅主账号或管理令牌）；成员使用独立密码登录（PBKDF2，不支持 TOTP / Passkey），
+  改角色 / 禁用 / 重置密码 / 删除会立即使其旧会话失效；权限由服务端路由表强制（角色不足返回 403 且不会踢出登录），
+  审计日志记录操作者用户名；API 令牌不能访问主账号专属接口（防止团队管理员借管理范围令牌提升权限）
 - **多状态页（v1.68.0）**：除主页面 `/status` 外可再建最多 10 个附加公开页 `/status/<slug>`，每页独立启停、访问令牌、
   逐台可见性、公开备注、可见字段、区块、标题、公告与自定义域名；管理台「状态页 → 附加状态页」可新建 / 编辑 / 轮换令牌 / 删除，
   管理接口 `/api/admin/status-pages*`；数据接口 `/api/status/<slug>`（含 `/node/<hid>`、`/incidents`、`/stream`）按该页配置裁剪，
@@ -598,6 +604,35 @@ Agent 上报只认节点令牌。
 - 可限定路径前缀（如 `/api/overview`、`/api/nodes/n1`），把脚本/AI 令牌收窄到最少接口；
   匹配按路径段边界进行，`/api/nodes/n1` 不会放行 `/api/nodes/n10`，留空表示全部
 - 令牌通过 `Authorization: Bearer <token>` 使用；`read` 令牌访问管理写接口返回 401
+
+**多用户与角色（团队账号，v1.70.0）**：除主账号外可在「设置 → 账号安全 → 团队成员」新建最多 50 个成员账号，
+各成员用独立密码登录（只能密码，不支持 TOTP / Passkey；需要两步验证的账号继续用主账号）。成员账号保存在
+`data/team-users.json`（0600，与 `admin-user.json` 同目录，升级无需迁移），响应与日志永不下发密码哈希。
+
+| 能力 | 主账号 owner | 管理员 admin | 运维 operator | 只读 viewer |
+|---|---|---|---|---|
+| 浏览仪表盘（只读接口 `/api/overview` 等） | ✓ | ✓ | ✓ | ✓ |
+| 告警确认 / 静默、通知重试、维护窗口、人工事件（`authOperator`） | ✓ | ✓ | ✓ | ✗ |
+| 节点 / 规则 / 设置 / 备份 / 令牌 / Webhook / 心跳 / 主题等管理写操作与导出（`authAdmin`） | ✓ | ✓ | ✗ | ✗ |
+| 主账号安全（账号资料、密码、TOTP、Passkey）与团队成员管理（`authOwner`） | ✓ | ✗ | ✗ | ✗ |
+
+- 权限由服务端路由表强制：角色不足返回 `403` 与「权限不足：当前角色（…）无权执行该操作」，**不会**返回 401（不会让前端误判会话失效）
+- 会话版本号绑定成员的 `updatedAt`：改角色、禁用、重置密码或删除成员后，其已登录的旧会话立即失效
+- 管理台按角色呈现：只读 / 运维角色隐藏「状态页 / 审计 / 设置」导航（直接访问显示无权提示）；告警页确认与静默对运维开放，
+  规则编辑与「全部投递记录」仅管理员；团队管理员在设置页看不到主账号安全与团队成员区块，其余管理功能与主账号一致
+- 管理令牌 `X-Admin-Token` 等同主账号（自动化用）；**管理范围 API 令牌不能访问主账号专属接口**，
+  团队管理员即使创建了 `admin` 令牌也无法借此管理成员或修改主账号安全（防权限提升）
+- 审计日志的 `actor` 记录实际操作者用户名（如 `operator1`），不再只有单一主账号名
+
+```bash
+# 例：主账号创建一名运维成员（角色 admin / operator / viewer）
+curl -sS -X POST http://127.0.0.1:19080/api/admin/users \
+  -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"username":"operator1","email":"ops@example.com","role":"operator","password":"至少10位的初始密码"}'
+# 禁用成员（旧会话立即失效）
+curl -sS -X PUT http://127.0.0.1:19080/api/admin/users/operator1 \
+  -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' -d '{"disabled":true}'
+```
 
 #### 5.2 状态徽章 `/badge.svg`（可嵌入 README / 外站）
 
@@ -1253,6 +1288,9 @@ server {
 | GET | `/api/admin/notify/jobs` | 通知队列最近 100 条任务与累计统计 |
 | POST | `/api/admin/notify/jobs/{id}/retry` | 手动重试失败/被拦截任务（重置尝试次数） |
 | GET/PUT | `/api/admin/status-page` | 读取 / 保存公开页配置（标题、公告、展示天数、字段可见性、区块开关、区块顺序 `sections`） |
+| GET/POST | `/api/admin/users` | 列出团队成员（不含密码哈希，附 `max` / `roles`）/ 新建成员（`{username,email?,role,password}`，201；最多 50 个，仅主账号或管理令牌） |
+| PUT/DELETE | `/api/admin/users/{username}` | 更新成员（`{role?,email?,disabled?}`，未提交字段保持原值；变更立即令旧会话失效）/ 删除成员 |
+| POST | `/api/admin/users/{username}/password` | 重置成员密码（`{password}`；旧会话立即失效） |
 | GET/POST | `/api/admin/status-pages` | 列出附加公开状态页（`{pages:[{slug,config}],max}`）/ 新建（`{slug,…配置}`，201；slug 规则见 §5，最多 10 个） |
 | GET/PUT/DELETE | `/api/admin/status-pages/{slug}` | 读取 / 更新（与主页面相同的合并语义，未提交字段保持原值，slug 不可修改）/ 删除单个附加状态页 |
 | POST | `/api/admin/status-pages/{slug}/token` | 轮换该附加页的访问令牌（`?t=` 旧链接立即失效） |
@@ -1287,8 +1325,10 @@ server {
 `/api/` 下的 JSON 与 CSV 响应在客户端支持时自动 gzip 压缩：365 天曲线从约 2.5MB 降到约 300KB，慢速链路下也能正常打开。
 
 所有路由的鉴权级别集中声明在服务端路由表中（`public` / `login` / `node-token` /
-`readonly` / `admin` / `metrics`）；新增路由若漏填级别，服务端会在启动时直接失败，
-不再依赖易漏改的路径白名单。`/status.js`、`/monitor.js`、`/monitor.css` 单独登记为公开，因此公开页面始终可正常加载。
+`readonly` / `operator` / `admin` / `owner` / `metrics`）；新增路由若漏填级别，服务端会在启动时直接失败，
+不再依赖易漏改的路径白名单。其中 `operator` 覆盖 `/api/admin/alerts/`、`/api/admin/silences*`、`/api/admin/notify/jobs/{id}/retry`、
+`/api/admin/maintenance*` 与 `/api/admin/incidents*`（管理员 / 运维角色会话或管理令牌）；`owner` 覆盖 `/api/admin/account*`
+与 `/api/admin/users*`（仅主账号会话或管理令牌，不接受 API 令牌）。`/status.js`、`/monitor.js`、`/monitor.css` 单独登记为公开，因此公开页面始终可正常加载。
 公开状态页共享的静态资源（`/status.js`、`/status.css`、`/i18n.js`、`/status-ui.js`、`/tokens.css`、`/status-boot.css`、`/theme-boot.js`、`/themes/*`）
 由「资源门禁」控制：只要存在任一启用的状态页且该页令牌门槛被满足（无令牌，或请求带该页令牌）即放行，全部页面关闭时同样 404。
 
@@ -1709,7 +1749,8 @@ rollcall/
    探测结果会明确提示原因，不会静默失败
 2. 长历史依赖本地分层聚合（默认 1h 层 365 天）；更长期归档或多实例仍需外接 TSDB
 3. 单实例单进程，无水平扩展设计（40 台满环实测 RSS 约 361MB，建议 1.5–2GB 内存，容量数据见「十、容量基线」）
-4. 无多用户与权限体系（单一管理员账号 + 两种 API 令牌 scope，适合个人/小团队）
+4. 无 SSO / OIDC、自定义角色与多租户：v1.70.0 起支持主账号 + 团队成员（admin / operator / viewer 三种固定角色），
+   但成员仅支持密码登录（无 TOTP / Passkey），主账号仍只有单一账号（适合个人/小团队）
 5. Agent 自更新仅支持 Linux（Windows Agent 只采集核心指标且不支持自更新），且要求对二进制目录有写权限；控制端升级由运维执行，
    可用 `deploy/rollcall-server-upgrade.sh` 一键完成，但**不支持**远程下发升级
 6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；

@@ -248,3 +248,14 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 反向代理 | Caddy 站点块（见 `docs/operations.md` §12） | 独立子域 `demo.163.227.192.54.nip.io`（nip.io 通配解析到 IP，无需 DNS 凭据；自有域名可替换），`route { redir / /monitor 302; reverse_proxy 127.0.0.1:19081 }`；`/` 302 到控制台式视图，其余路径（`/status`、`/monitor`、`/api/status*`、静态资源）原样透传；HTTPS 由 Caddy ACME 自动签发 |
 | 种子数据 | `cmd/server/seed.go` | 15 台示例节点、24h 历史、7 个服务探测、示例告警；地区标签统一规范写法（如「中国台湾」）与公开页 i18n 词典一致 |
 | 文档 | `README.md` / `README_EN.md` 顶部在线 Demo 链接、`docs/operations.md` §12（隔离边界表 / 安装 / 复位与升级 / 公开暴露自查） | 说明 Demo 与生产的隔离维度、资源上限、每日复位、升级后需重启 demo 单元、不配置真实凭据 |
+
+## 19. v1.70.0 多用户与角色（P2-2 阶段一）
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 成员存储 | `internal/auth/team.go`（`TeamUser` / `LoadTeam` / `SaveTeam`、`RoleOwner/RoleAdmin/RoleOperator/RoleViewer`、`ValidTeamRole`、`MaxTeamUsers=50`）、`team-users.json` | 主账号仍存 `admin-user.json`（TOTP / Passkey / 资料修改全部保留）；成员存同目录 `team-users.json`（0600、拒绝符号链接/未知字段/超大文件、用户名与邮箱唯一、原子写）；`PublicInfo` / `AdminView` 永不含密码哈希；`SessionVersion` 取 `updatedAt` |
+| 认证与角色级别 | `web.go`（`authOperator` / `authOwner` 级别、`requireSessionRole` / `requireOperator` / `requireAdmin` / `requireOwner`） | `readonly`：任意角色会话；`operator`：`/api/admin/alerts/`、`/api/admin/silences*`、`/api/admin/notify/jobs/{id}/retry`、`/api/admin/maintenance*`、`/api/admin/incidents*`；`admin`：其余管理写操作与导出（含 `/api/admin/tokens*`）；`owner`：`/api/admin/account*` 与 `/api/admin/users*`，只认管理令牌或主账号会话（**不接受 API 令牌**，防止团队管理员借 admin 范围令牌提升权限）；角色不足统一 403「权限不足：当前角色（…）无权执行该操作」，不返回 401（避免前端把 403 当会话失效）|
+| 会话主体 | `auth.go`（`sessionPrincipal` / `teamMember` / `hasTeamMembers` / `authenticateTeamMember` / `finishTeamLogin`）、`audit.go` | 会话令牌按用户名 + 版本号解析：先匹配主账号（`role=owner`），再匹配团队成员（角色来自记录、禁用或版本不符即失效）；登录端点先试主账号（沿用 TOTP 流程），再按用户名/邮箱匹配成员（仅密码，禁用时仍做一次哈希校验避免时序泄漏）；`/api/auth/session` 与登录响应带 `user.role`；登出与审计主体取主体用户名（`actor=<username>`，`role=session`）|
+| 成员管理接口 | `internal/web/team.go`、`web.go routes()` | `GET/POST /api/admin/users`（列表 `{items,max,roles}`；新建 201，校验用户名/邮箱/角色/密码与唯一性，上限 50）、`PUT/DELETE /api/admin/users/{username}`（合并语义，`role/email/disabled`；变更才递增版本号）、`POST /api/admin/users/{username}/password`（重置密码并递增版本）；成员存储未配置 503、损坏 500 且拒绝覆盖原文件；所有变更先落盘成功再更新内存（copy-on-write）|
+| 管理台界面 | `dist/app-core.js`（`userRole` / `isOwner` / `isAdminRole` / `isOperatorRole` / `ROLE_LABELS`）、`dist/app.js`（用户菜单角色、按角色隐藏状态页/审计/设置导航、路由无权提示）、`dist/app-team.js`、`dist/app-settings-view.js`、`dist/app-settings-bind.js`、`dist/app-views-alerts.js` | 主账号在设置 → 账号安全看到「团队成员」区块（新建/编辑弹窗、重置密码弹窗、删除确认）；团队管理员看不到主账号安全与团队成员区块（仅保留上报签名与 API 令牌）；告警页确认/静默对运维及以上开放，规则编辑与全部投递记录仅管理员；模块清单 18 → 19 |
+| 测试 | `internal/auth/team_test.go`、`internal/web/team_test.go`、`web_test.go`（路由鉴权矩阵补新级别）、`.auth/team-ui-check.mjs` | 角色校验与文件读写/损坏/权限；管理接口 CRUD、校验、上限、503/500 降级、响应无哈希；三角色权限边界（viewer/operator/admin/owner × readonly/operator/admin/owner 路由）、同源头校验、API 令牌不能提升、审计 actor、会话失效（禁用/改角色/重置密码/删除）、邮箱登录；浏览器端到端 26 项 |

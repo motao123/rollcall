@@ -27,6 +27,7 @@ func appBundle(t *testing.T) string {
 		"dist/app-settings-agent.js",
 		"dist/app-settings-panels.js",
 		"dist/app-webhooks.js",
+		"dist/app-team.js",
 		"dist/app-statuspage.js",
 		"dist/app-audit.js",
 		"dist/app.js",

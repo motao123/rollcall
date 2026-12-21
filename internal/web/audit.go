@@ -88,8 +88,8 @@ func (s *Server) auditActor(r *http.Request) (actor, role string) {
 	if t, ok := s.matchAPIToken(r); ok {
 		return t.Name, "api-token"
 	}
-	if _, u, ok := s.sessionUserWithUser(r); ok {
-		return u.Username, "session"
+	if _, p, ok := s.sessionPrincipal(r); ok {
+		return p.Username, "session"
 	}
 	return "unknown", ""
 }

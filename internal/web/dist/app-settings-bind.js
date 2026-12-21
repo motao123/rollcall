@@ -19,10 +19,14 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   bindVantageUI();
   bindWebhookUI();
   loadUpdateHint();
-  // 事件绑定
-  $('#logoutBtn').onclick = doLogout;
-  $('#editAccountBtn').onclick = showAccountDialog;
-  $('#changePasswordBtn').onclick = showPasswordDialog;
+  // 事件绑定：账号资料 / 改密 / TOTP / Passkey 仅主账号视图渲染（团队成员看不到这些按钮），
+  // 绑定前判空，避免非主账号打开设置页时因元素缺失抛错。
+  const logoutBtn = $('#logoutBtn');
+  if (logoutBtn) logoutBtn.onclick = doLogout;
+  const editAccountBtn = $('#editAccountBtn');
+  if (editAccountBtn) editAccountBtn.onclick = showAccountDialog;
+  const changePasswordBtn = $('#changePasswordBtn');
+  if (changePasswordBtn) changePasswordBtn.onclick = showPasswordDialog;
 
   // 升级批次明细行的「接入命令」：与节点页同一弹窗（含该节点自己的令牌）。
   $$('[data-node-agent]', $('#view')).forEach((b) => {
@@ -35,14 +39,18 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     };
   });
 
-  /* ---- 两步验证 ---- */
-  $('#totpBtn').onclick = () => {
-    if (String((state.user || {}).totpEnabled) === 'true') showTOTPDisableDialog();
-    else showTOTPSetupDialog();
-  };
+  /* ---- 两步验证（仅主账号） ---- */
+  const totpBtn = $('#totpBtn');
+  if (totpBtn) {
+    totpBtn.onclick = () => {
+      if (String((state.user || {}).totpEnabled) === 'true') showTOTPDisableDialog();
+      else showTOTPSetupDialog();
+    };
+  }
 
-  /* ---- Passkey 管理（注册需浏览器 WebAuthn API + 当前密码确认） ---- */
-  $('#passkeyAddBtn').onclick = () => showPasskeyRegisterDialog();
+  /* ---- Passkey 管理（仅主账号；注册需浏览器 WebAuthn API + 当前密码确认） ---- */
+  const passkeyAddBtn = $('#passkeyAddBtn');
+  if (passkeyAddBtn) passkeyAddBtn.onclick = () => showPasskeyRegisterDialog();
   $$('[data-passkey-revoke]').forEach((b) => {
     b.onclick = () => showPasskeyRevokeDialog(b.dataset.passkeyRevoke, b.dataset.passkeyName);
   });

@@ -97,6 +97,7 @@ func (u *User) PublicInfo() map[string]any {
 	return map[string]any{
 		"username":    u.Username,
 		"email":       u.Email,
+		"role":        RoleOwner,
 		"totpEnabled": u.TOTPEnabled,
 	}
 }

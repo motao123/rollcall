@@ -216,6 +216,8 @@ func main() {
 		loginPassword = os.Getenv("ROLLCALL_ADMIN_PASSWORD")
 	}
 	userPath := filepath.Join(*dataDir, "admin-user.json")
+	// 团队成员账号（多用户）：与主账号同目录，独立文件，升级不迁移。
+	usersPath := filepath.Join(*dataDir, "team-users.json")
 	panelUser, userCreated, generatedPwd, err := auth.LoadOrCreateUser(
 		userPath,
 		loginUser, loginEmail, loginPassword, *resetAdminPassword)
@@ -513,7 +515,7 @@ func main() {
 
 	ws := web.New(st, runner, engine, web.Config{
 		AdminToken: adm, AuthUser: authUser, AuthPass: authPass,
-		User: panelUser, UserPath: userPath, Sessions: sessions, PanelLink: *panelLink,
+		User: panelUser, UserPath: userPath, UsersPath: usersPath, Sessions: sessions, PanelLink: *panelLink,
 		CNYRate: *cnyRate, Outbox: ob, TrustedProxies: trustedNets, AgentDir: *agentDir,
 		DataDir: *dataDir, SaveInterval: *saveInterval, AutoBackup: autoBackup,
 		Heartbeats: hb, Vantages: vtg, UpdateCheck: newUpdateChecker(*updateCheckFlag),

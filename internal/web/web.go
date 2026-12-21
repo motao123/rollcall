@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -45,6 +46,12 @@ type Server struct {
 	user       *auth.User
 	userPath   string
 	sessions   *auth.Sessions
+	// 团队成员账号（v1.70.0）：存 team-users.json，角色 admin / operator / viewer。
+	// team 的读写由 teamMu 保护；teamErr 非空表示启动时加载失败（拒绝覆盖写入）。
+	usersPath string
+	teamMu    sync.Mutex
+	team      []auth.TeamUser
+	teamErr   string
 	// panelLink 是「面板对外地址」：域名反代时填域名，用于告警通知里的链接
 	// 与 Agent 接入命令。可在面板里改（落盘到 settings），启动参数只是默认值。
 	panelLinkMu sync.RWMutex
@@ -150,6 +157,7 @@ type Config struct {
 	AuthPass   string
 	User       *auth.User      // 面板管理员账号；nil 时仅管理令牌可用
 	UserPath   string          // admin-user.json 路径；为空则不允许在线修改账号
+	UsersPath  string          // team-users.json 路径（团队成员账号）；为空则团队成员功能不可用
 	Sessions   *auth.Sessions  // 面板会话签名器
 	PanelLink  string          // 面板对外地址，拼进通知正文
 	CNYRate    float64         // CNY→USD 折算汇率，<=0 时使用 7.2
@@ -187,7 +195,7 @@ func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
 	}
 	srv := &Server{st: st, runner: r, engine: e,
 		adminToken: cfg.AdminToken, authUser: cfg.AuthUser, authPass: cfg.AuthPass,
-		user: cfg.User, userPath: cfg.UserPath, sessions: cfg.Sessions,
+		user: cfg.User, userPath: cfg.UserPath, usersPath: cfg.UsersPath, sessions: cfg.Sessions,
 		cnyRate: rate,
 		limiter: newAuthFailureLimiter(), outbox: cfg.Outbox,
 		tokenAudit:     newTokenReadAuditor(),
@@ -214,6 +222,16 @@ func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
 		srv.themeDir = filepath.Join(cfg.DataDir, "themes")
 	}
 	srv.loadRevokedSessions()
+	// 载入团队成员账号：损坏时记录错误并拒绝写入（避免覆盖掉可修复的原文件），
+	// 主账号登录与其余功能不受影响。
+	if srv.usersPath != "" {
+		if users, err := auth.LoadTeam(srv.usersPath); err != nil {
+			srv.teamErr = err.Error()
+			log.Printf("团队成员配置损坏（团队成员登录与成员管理不可用）: %v", err)
+		} else {
+			srv.team = users
+		}
+	}
 	// 载入已保存的通知配置并挂到告警引擎
 	if nc, err := notify.Parse(st.GetSetting("notify")); err != nil {
 		srv.notifyErr = err
@@ -258,8 +276,10 @@ const (
 	authPublic                        // 完全公开（健康检查、公开状态页）
 	authLogin                         // 登录/会话端点本身；失败限速独立分桶
 	authNodeToken                     // handler 内校验 X-Node-Token（Agent 上报）
-	authReadonly                      // 管理令牌、Basic 或面板会话（只读仪表盘）
-	authAdmin                         // 管理令牌，或面板会话 + 同源头（写操作、导出）
+	authReadonly                      // 管理令牌、Basic 或任意角色的面板会话（只读仪表盘）
+	authOperator                      // 管理令牌，或管理员/运维角色的面板会话 + 同源头（告警确认/静默、通知重试、维护窗口、人工事件）
+	authAdmin                         // 管理令牌，或管理员角色/主账号的面板会话 + 同源头（节点、规则、设置、备份、令牌等写操作与导出）
+	authOwner                         // 仅主账号：管理令牌或主账号会话（主账号安全、团队成员管理）
 	authMetrics                       // 管理令牌或面板凭据（Prometheus 抓取）
 )
 
@@ -275,8 +295,12 @@ func (l authLevel) String() string {
 		return "node-token"
 	case authReadonly:
 		return "readonly"
+	case authOperator:
+		return "operator"
 	case authAdmin:
 		return "admin"
+	case authOwner:
+		return "owner"
 	case authMetrics:
 		return "metrics"
 	default:
@@ -288,7 +312,7 @@ func (l authLevel) String() string {
 // 用于清零鉴权失败限速计数。公开页与 Agent 上报不能清零。
 func (l authLevel) protected() bool {
 	switch l {
-	case authReadonly, authAdmin, authMetrics:
+	case authReadonly, authOperator, authAdmin, authOwner, authMetrics:
 		return true
 	default:
 		return false
@@ -432,13 +456,16 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/renewals/", authAdmin, http.HandlerFunc(s.handleAdminRenewalByID)},
 		// 管理员账号资料与密码：除会话/令牌外还要求当前密码，
 		// 防止被窃取的会话直接接管账号。
-		{"/api/admin/account", authAdmin, http.HandlerFunc(s.handleAdminAccount)},
-		{"/api/admin/account/password", authAdmin, http.HandlerFunc(s.handleAdminAccountPassword)},
-		{"/api/admin/account/totp", authAdmin, http.HandlerFunc(s.handleAdminAccountTOTP)},
-		{"/api/admin/account/passkeys", authAdmin, http.HandlerFunc(s.handlePasskeyList)},
-		{"/api/admin/account/passkey/register/begin", authAdmin, http.HandlerFunc(s.handlePasskeyRegisterBegin)},
-		{"/api/admin/account/passkey/register/finish", authAdmin, http.HandlerFunc(s.handlePasskeyRegisterFinish)},
-		{"/api/admin/account/passkey/remove", authAdmin, http.HandlerFunc(s.handlePasskeyRemove)},
+		{"/api/admin/account", authOwner, http.HandlerFunc(s.handleAdminAccount)},
+		{"/api/admin/account/password", authOwner, http.HandlerFunc(s.handleAdminAccountPassword)},
+		{"/api/admin/account/totp", authOwner, http.HandlerFunc(s.handleAdminAccountTOTP)},
+		{"/api/admin/account/passkeys", authOwner, http.HandlerFunc(s.handlePasskeyList)},
+		{"/api/admin/account/passkey/register/begin", authOwner, http.HandlerFunc(s.handlePasskeyRegisterBegin)},
+		{"/api/admin/account/passkey/register/finish", authOwner, http.HandlerFunc(s.handlePasskeyRegisterFinish)},
+		{"/api/admin/account/passkey/remove", authOwner, http.HandlerFunc(s.handlePasskeyRemove)},
+		// 团队成员管理（多用户，v1.70.0）：仅主账号 / 管理令牌。
+		{"/api/admin/users", authOwner, http.HandlerFunc(s.handleAdminUsers)},
+		{"/api/admin/users/", authOwner, http.HandlerFunc(s.handleAdminUserByUsername)},
 		{"/api/admin/tokens", authAdmin, http.HandlerFunc(s.handleAdminTokens)},
 		{"/api/admin/tokens/", authAdmin, http.HandlerFunc(s.handleAdminTokenByID)},
 		{"/api/admin/backup", authAdmin, http.HandlerFunc(s.handleBackup)},
@@ -451,7 +478,7 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/backup/remote/list", authAdmin, http.HandlerFunc(s.handleBackupRemoteList)},
 		{"/api/admin/backup/remote/restore", authAdmin, http.HandlerFunc(s.handleBackupRemoteRestore)},
 		// 告警确认（POST /api/admin/alerts/{id}/ack）
-		{"/api/admin/alerts/", authAdmin, http.HandlerFunc(s.handleAdminAlertByID)},
+		{"/api/admin/alerts/", authOperator, http.HandlerFunc(s.handleAdminAlertByID)},
 		{"/api/admin/restore", authAdmin, http.HandlerFunc(s.handleRestore)},
 		{"/api/admin/audit", authAdmin, http.HandlerFunc(s.handleAdminAudit)},
 		{"/api/admin/storage", authAdmin, http.HandlerFunc(s.handleAdminStorage)},
@@ -461,8 +488,8 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/rules", authAdmin, http.HandlerFunc(s.handleAdminRules)},
 		{"/api/admin/rules/", authAdmin, http.HandlerFunc(s.handleAdminRuleByID)},
 		{"/api/admin/rule-meta", authAdmin, http.HandlerFunc(s.handleRuleMeta)},
-		{"/api/admin/silences", authAdmin, http.HandlerFunc(s.handleAdminSilences)},
-		{"/api/admin/silences/", authAdmin, http.HandlerFunc(s.handleAdminSilenceByScope)},
+		{"/api/admin/silences", authOperator, http.HandlerFunc(s.handleAdminSilences)},
+		{"/api/admin/silences/", authOperator, http.HandlerFunc(s.handleAdminSilenceByScope)},
 		// 公开状态页的展示配置、维护窗口与人工事件：
 		// 这些直接影响匿名访客看到的内容，必须是管理写操作。
 		{"/api/admin/status-page", authAdmin, http.HandlerFunc(s.handleAdminStatusPage)},
@@ -471,10 +498,10 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/status-pages", authAdmin, http.HandlerFunc(s.handleAdminStatusPages)},
 		{"/api/admin/status-pages/", authAdmin, http.HandlerFunc(s.handleAdminStatusPageBySlug)},
 		{"/api/admin/report-security", authAdmin, http.HandlerFunc(s.handleAdminReportSecurity)},
-		{"/api/admin/maintenance", authAdmin, http.HandlerFunc(s.handleAdminMaintenance)},
-		{"/api/admin/maintenance/", authAdmin, http.HandlerFunc(s.handleAdminMaintenanceByID)},
-		{"/api/admin/incidents", authAdmin, http.HandlerFunc(s.handleAdminIncidents)},
-		{"/api/admin/incidents/", authAdmin, http.HandlerFunc(s.handleAdminIncidentByID)},
+		{"/api/admin/maintenance", authOperator, http.HandlerFunc(s.handleAdminMaintenance)},
+		{"/api/admin/maintenance/", authOperator, http.HandlerFunc(s.handleAdminMaintenanceByID)},
+		{"/api/admin/incidents", authOperator, http.HandlerFunc(s.handleAdminIncidents)},
+		{"/api/admin/incidents/", authOperator, http.HandlerFunc(s.handleAdminIncidentByID)},
 		// 心跳 / 被动监测项（管理端）与公开 ping 端点（authPublic，见下方）。
 		{"/api/admin/heartbeats", authAdmin, http.HandlerFunc(s.handleAdminHeartbeats)},
 		{"/api/admin/heartbeats/", authAdmin, http.HandlerFunc(s.handleAdminHeartbeatByID)},
@@ -491,7 +518,7 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/vantage/targets", authPublic, http.HandlerFunc(s.handleVantageTargets)},
 		{"/api/vantage/report", authPublic, http.HandlerFunc(s.handleVantageReport)},
 		{"/api/admin/notify/jobs", authAdmin, http.HandlerFunc(s.handleAdminNotifyJobs)},
-		{"/api/admin/notify/jobs/", authAdmin, http.HandlerFunc(s.handleAdminNotifyJobByID)},
+		{"/api/admin/notify/jobs/", authOperator, http.HandlerFunc(s.handleAdminNotifyJobByID)},
 		// 公开心跳上报：URL 里的 token 即凭据（48 位十六进制随机数）。
 		// 不走 publicGate：它不属于公开状态页，也不依赖状态页开关。
 		{"/api/ping/", authPublic, http.HandlerFunc(s.handlePing)},
@@ -582,8 +609,12 @@ func (s *Server) guard(level authLevel, h http.Handler) http.Handler {
 		return h
 	case authReadonly:
 		return s.requireReadonly(h)
+	case authOperator:
+		return s.requireOperator(h)
 	case authAdmin:
 		return s.requireAdmin(h)
+	case authOwner:
+		return s.requireOwner(h)
 	case authMetrics:
 		return s.requireMetrics(h)
 	default:
@@ -605,25 +636,86 @@ func (s *Server) requireReadonly(h http.Handler) http.Handler {
 	})
 }
 
-// requireAdmin 保护管理写操作与导出。
+// requireSessionRole 是 authOperator / authAdmin / authOwner 的共用实现：
+// 先放行管理令牌与（可选）管理范围 API 令牌，再校验面板会话的角色与同源头。
 //
-// 管理令牌请求带自定义头，天然不受 CSRF 影响；会话请求必须额外带
+// 管理令牌请求带自定义头，天然不受 CSRF 影响；会话写操作必须额外带
 // X-Requested-With，配合 SameSite=Strict Cookie 阻断跨站表单提交。
+// 已登录但角色不足返回 403（不返回 401：前端把 401 当作会话失效会弹出登录层）。
+func (s *Server) requireSessionRole(w http.ResponseWriter, r *http.Request, allowToken bool, roles ...string) bool {
+	if s.adminOK(r) || (allowToken && s.apiTokenOK(r, true)) {
+		return true
+	}
+	_, p, ok := s.sessionPrincipal(r)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "invalid admin token")
+		return false
+	}
+	allowed := false
+	for _, role := range roles {
+		if p.Role == role {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		fail(w, http.StatusForbidden, "权限不足：当前角色（"+roleLabel(p.Role)+"）无权执行该操作")
+		return false
+	}
+	if !sessionMutationAllowed(r) {
+		fail(w, http.StatusForbidden, "missing X-Requested-With")
+		return false
+	}
+	return true
+}
+
+// roleLabel 返回角色的中文名（仅用于错误提示）。
+func roleLabel(role string) string {
+	switch role {
+	case auth.RoleOwner:
+		return "主账号"
+	case auth.RoleAdmin:
+		return "管理员"
+	case auth.RoleOperator:
+		return "运维"
+	case auth.RoleViewer:
+		return "只读"
+	}
+	return "未知"
+}
+
+// requireAdmin 保护管理写操作与导出：管理令牌、管理范围 API 令牌，
+// 或主账号 / 管理员角色的面板会话。
 func (s *Server) requireAdmin(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.adminOK(r) || s.apiTokenOK(r, true) {
-			h.ServeHTTP(w, r)
+		if !s.requireSessionRole(w, r, true, auth.RoleOwner, auth.RoleAdmin) {
 			return
 		}
-		if s.sessionOK(r) {
-			if sessionMutationAllowed(r) {
-				h.ServeHTTP(w, r)
-				return
-			}
-			fail(w, http.StatusForbidden, "missing X-Requested-With")
+		h.ServeHTTP(w, r)
+	})
+}
+
+// requireOperator 保护日常运维操作（告警确认/静默、通知重试、维护窗口、人工事件）：
+// 管理令牌、管理范围 API 令牌，或主账号 / 管理员 / 运维角色的面板会话。
+func (s *Server) requireOperator(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.requireSessionRole(w, r, true, auth.RoleOwner, auth.RoleAdmin, auth.RoleOperator) {
 			return
 		}
-		fail(w, http.StatusUnauthorized, "invalid admin token")
+		h.ServeHTTP(w, r)
+	})
+}
+
+// requireOwner 保护主账号安全与团队成员管理：
+// 只认管理令牌（X-Admin-Token / Basic 管理令牌）或主账号会话。
+// 不接受 API 令牌：管理员角色可以创建管理范围 API 令牌，
+// 若 API 令牌能调用这里，团队管理员就能借令牌绕过主账号边界（权限提升）。
+func (s *Server) requireOwner(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.requireSessionRole(w, r, false, auth.RoleOwner) {
+			return
+		}
+		h.ServeHTTP(w, r)
 	})
 }
 

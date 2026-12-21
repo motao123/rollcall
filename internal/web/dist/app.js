@@ -3,7 +3,7 @@
  * 原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, VALID_RANGES, api, bindChartHover, clearSearch, clientErrorLog, copyText, esc, markOffline, markReconnecting, markSynced, setBusy, state, withBusy } from './app-core.js';
+import { $, $$, ROLE_LABELS, VALID_RANGES, api, bindChartHover, clearSearch, clientErrorLog, copyText, esc, isAdminRole, markOffline, markReconnecting, markSynced, setBusy, state, userRole, withBusy } from './app-core.js';
 import { enhanceTables } from './app-tables.js';
 import { LS_THEME, LS_THEME_LEGACY, adminApi, field, formData, lsGet, lsSet, openToastHistory, selectField, serverTheme, setServerTheme, toast, toastClock, toastLog } from './app-admin.js';
 import { patchLive, viewNodes, viewOverview } from './app-views-overview.js';
@@ -21,6 +21,18 @@ let liveStream = null;
 
 // 管理台 UI 巡检桥：tools/ui-check.mjs 通过它调用内部函数做断言，不参与业务逻辑。
 window.__rcTestHooks = Object.freeze({ setBusy, toast, openToastHistory });
+
+// 仅管理员 / 主账号可见的路由（状态页配置、审计日志、设置）；运维与只读角色隐藏入口并拒绝渲染。
+const ADMIN_ONLY_ROUTES = ['statuspage', 'audit', 'settings'];
+
+// applyRoleNav 按当前角色显隐导航项（侧栏与移动端「更多」浮层共用路由集合）。
+function applyRoleNav() {
+  const admin = isAdminRole();
+  $$('.nav-item, .nav-more-item').forEach((a) => {
+    const r = a.dataset.route || a.dataset.moreRoute;
+    if (ADMIN_ONLY_ROUTES.indexOf(r) >= 0) a.style.display = admin ? '' : 'none';
+  });
+}
 
 /* ---------------- 路由 ---------------- */
 
@@ -415,7 +427,10 @@ export async function render() {
 
   $('#view').setAttribute('aria-busy', 'true');
   try {
-    if (route === 'nodes' && param) {
+    if (meta && ADMIN_ONLY_ROUTES.indexOf(route) >= 0 && !isAdminRole()) {
+      // 服务端同样会以 403 拒绝（角色不足）：这里只做界面提示，避免整页报错。
+      $('#view').innerHTML = `<div class="panel panel-pad"><div class="empty">当前角色（${esc(ROLE_LABELS[userRole()] || userRole())}）无权访问「${esc(meta.title)}」页面；该页面需要管理员或主账号权限。</div></div>`;
+    } else if (route === 'nodes' && param) {
       $('#pageTitle').textContent = '节点详情';
       $('#pageSub').textContent = '历史趋势与系统信息';
       setActiveNav('nodes');
@@ -533,7 +548,8 @@ export function updateUserMenu() {
   const popName = $('#userPopName');
   if (popName) popName.textContent = name;
   const popEmail = $('#userPopEmail');
-  if (popEmail) popEmail.textContent = u.email || '未设置邮箱';
+  if (popEmail) popEmail.textContent = (ROLE_LABELS[userRole()] || userRole()) + ' · ' + (u.email || '未设置邮箱');
+  applyRoleNav();
 }
 
 function closeUserPop() {

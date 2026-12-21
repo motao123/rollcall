@@ -3,6 +3,17 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，P2-2 阶段一：多用户与角色——团队成员账号、权限分级与成员管理）
+
+- **团队成员账号（最多 50 个）**：主账号仍保存在 `admin-user.json`（TOTP / Passkey / 账号资料修改全部保留）；新增 `data/team-users.json`（0600，原子写，拒绝符号链接 / 未知字段 / 超大文件，用户名与邮箱唯一），每个成员有独立 PBKDF2 密码哈希与会话版本号。成员只支持密码登录（无 TOTP / Passkey）；`/api/admin/account*` 与 `/api/admin/users*` 一律不可被成员访问。
+- **角色与权限边界（服务端路由表强制）**：`admin`（除主账号安全与成员管理外的全部管理权限）、`operator`（只读 + 告警确认/静默、通知重试、维护窗口、人工事件）、`viewer`（只读）。路由表新增 `authOperator`（`/api/admin/alerts/`、`/api/admin/silences*`、`/api/admin/notify/jobs/{id}/retry`、`/api/admin/maintenance*`、`/api/admin/incidents*`）与 `authOwner`（`/api/admin/account*`、`/api/admin/users*`，只认管理令牌或主账号会话，**不接受 API 令牌**，防止团队管理员借管理范围令牌提升权限）；角色不足返回 `403` 与「权限不足：当前角色（…）无权执行该操作」（不返回 401，不会让前端误判会话失效）；同一写操作的 `X-Requested-With` 同源头校验保持不变。
+- **会话与审计**：`sessionPrincipal` 按用户名 + 版本号解析主账号或团队成员会话；改角色、禁用、重置密码、删除成员都会递增版本号使其旧会话立即失效；禁用账号即使密码正确也按凭据错误处理（仍执行一次哈希校验避免时序泄漏）。`/api/auth/session` 与登录响应新增 `user.role`；登出与审计主体改为主体重解析，审计日志 `actor` 记录成员用户名（`role` 仍为 `session`）。
+- **成员管理接口**（`authOwner`）：`GET/POST /api/admin/users`（列表 `{items,max:50,roles}`；新建 201，校验用户名 / 邮箱 / 角色 / 密码与唯一性）、`PUT/DELETE /api/admin/users/{username}`（`{role?,email?,disabled?}` 合并语义，变更才递增版本号）、`POST /api/admin/users/{username}/password`（重置密码）。成员存储未配置 503、损坏 500 且拒绝覆盖原文件；所有变更先落盘成功再更新内存。
+- **管理台界面**：新增原生 ES 模块 `dist/app-team.js`（设置 → 账号安全 → 团队成员：列表、新建 / 编辑弹窗、重置密码弹窗、删除确认）；`app-core.js` 新增角色辅助（`userRole` / `isOwner` / `isAdminRole` / `isOperatorRole` / `ROLE_LABELS`），用户菜单显示角色；只读 / 运维角色隐藏「状态页 / 审计 / 设置」导航，直接访问显示无权提示；团队管理员在设置页看不到主账号安全与团队成员区块（保留上报签名与 API 令牌）；告警页确认 / 静默对运维及以上开放，规则编辑与「全部投递记录」仅管理员；模块清单 18 → 19。
+- **测试**：`internal/auth/team_test.go`（角色校验、文件读写/权限/损坏/上限、响应无哈希）、`internal/web/team_test.go`（管理接口 CRUD、校验分支、上限、503/500 降级、三角色 × 四级路由权限矩阵、同源头校验、API 令牌不能访问 owner 接口、审计 actor、禁用/改角色/重置密码/删除后的会话失效、邮箱登录）、`web_test.go` 路由鉴权矩阵补 `operator` / `owner` 级别；浏览器端到端 26 项（主账号成员面板 CRUD、禁用/重置密码、三种角色登录后的导航/路由/接口边界、团队管理员设置页、清理）、`ui-check` 62/62。
+- **文档同步**：`README.md`（功能清单、账号安全段「多用户与角色」与权限矩阵、管理 API 表、鉴权级别说明、已知限制）、`README_EN.md`（对比表 / 功能清单 / 限制）、`docs/architecture.md`（§19）、`docs/comparison-2026-12-20.md` 落地记录（P2-2 第一批）。
+- 未含：OAuth / OIDC（SSO）与自定义角色、成员级 TOTP / Passkey（阶段二）；只读 / 运维角色在主视图（节点、服务、台账）里的写按钮仍显示，点击由服务端返回 403 提示。
+
 ### v1.69.0（2026-12-21，在线 Demo 托管：独立演示实例与公网 Demo）
 
 - **新增 `deploy/rollcall-demo.service`**：与生产共用二进制、独立进程与回环端口（`-demo -addr 127.0.0.1:19081`），种子数据使用临时数据目录（不写 `/opt/rollcall/data`、不发起真实探测、不接受 Agent 上报）；`MemoryMax=384M`、`CPUQuota=50%`、`TasksMax=128`、`LimitNOFILE=4096` 限制公开实例的资源占用；`RuntimeMaxSec=24h` + `Restart=always` 每日自动终止重建实现演示状态复位；管理员账号为启动时随机密码（仅输出到 journal，不存在默认演示凭据）。

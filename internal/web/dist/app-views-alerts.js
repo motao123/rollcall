@@ -2,14 +2,17 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, api, clock, emptyForSearch, emptyStateHTML, esc, matchesSearch, sectionActions, setBusy, state, withBusy } from './app-core.js';
+import { $, $$, api, clock, emptyForSearch, emptyStateHTML, esc, isAdminRole, isOperatorRole, matchesSearch, sectionActions, setBusy, state, withBusy } from './app-core.js';
 import { kpi } from './app-ui.js';
 import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
 import { setAlertBadge } from './app-views-overview.js';
 import { modalConfirm, openDialog, openNotifyJobsDialog } from './app-statuspage.js';
 
 export async function viewAlerts() {
-  const canManage = state.authenticated;
+  // 角色分层：规则编辑 / 删除与「全部投递记录」是管理动作（管理员 / 主账号）；
+  // 告警确认、静默是运维动作（运维 / 管理员 / 主账号）；只读角色只能查看。
+  const canManage = isAdminRole();
+  const canOperate = isOperatorRole();
   // 告警历史改为服务端分页（/api/v1/alerts）：存储保留 500 条，而老接口
   // /api/alerts 只给最近 200 条，更早的记录在界面上完全不可达。
   // 检索词一并交给服务端，这样 total 与翻页在"全量"上计算，
@@ -126,7 +129,7 @@ export async function viewAlerts() {
               <div class="alert-msg">${esc(a.message)}</div>
               <div class="alert-time">${clock(a.startedAt)} 开始${a.resolvedAt ? ` · ${clock(a.resolvedAt)} 恢复` : ''}${acked ? ` · ${clock(a.ackedAt)} 已确认${a.ackNote ? '（' + esc(a.ackNote) + '）' : ''}` : ''}</div>
             </div>
-            ${active && !acked && canManage
+            ${active && !acked && canOperate
               ? `<div class="alert-act"><button class="btn tiny" type="button" data-ack-alert="${esc(a.id)}" title="确认后不再重复提醒与未确认升级">确认</button></div>`
               : ''}
           </div>`;
@@ -150,10 +153,10 @@ export async function viewAlerts() {
         <span class="badge ${globalSil ? 'warn' : 'ok'}">${globalSil ? '全局静默 ' + esc(silLabel(globalSil)) : '全局通知正常'}</span>
         <span class="section-meta">队列：待投递 ${nq.pending || 0} · 已送达 ${nq.sent || 0} · 失败 ${nq.failed || 0} · 重试 ${nq.retries || 0}</span>
         <span class="section-meta">${nq.lastSuccess ? '最近成功 ' + clock(nq.lastSuccess) : '尚无成功记录'}</span>
-        ${canManage ? `<div data-s="margin-left:auto;display:flex;gap:8px">
-          <button class="btn tiny" id="notifyJobsAllBtn" title="分页查看全部投递记录（队列最多保留 2000 条）">全部投递记录</button>
-          <button class="btn tiny" id="globalSilenceBtn">${globalSil ? '调整全局静默' : '全局静默'}</button>
-          ${globalSil ? '<button class="btn tiny danger" id="globalUnsilenceBtn">取消静默</button>' : ''}
+        ${(canManage || canOperate) ? `<div data-s="margin-left:auto;display:flex;gap:8px">
+          ${canManage ? '<button class="btn tiny" id="notifyJobsAllBtn" title="分页查看全部投递记录（队列最多保留 2000 条）">全部投递记录</button>' : ''}
+          ${canOperate ? `<button class="btn tiny" id="globalSilenceBtn">${globalSil ? '调整全局静默' : '全局静默'}</button>
+          ${globalSil ? '<button class="btn tiny danger" id="globalUnsilenceBtn">取消静默</button>' : ''}` : ''}
         </div>` : ''}
       </div>
     </section>`;
@@ -161,7 +164,7 @@ export async function viewAlerts() {
   // ---- 事件绑定 ----
   $$('[data-rule-toggle]').forEach((el) => {
     el.onchange = async () => {
-      if (!canManage) { toast('当前会话没有管理权限', 'err'); el.checked = !el.checked; return; }
+      if (!canManage) { toast('当前角色无权修改告警规则（需要管理员或主账号）', 'err'); el.checked = !el.checked; return; }
       try {
         await adminApi('/api/admin/rules/' + el.dataset.ruleToggle, {
           method: 'PUT', body: JSON.stringify({ enabled: el.checked }),
@@ -176,7 +179,7 @@ export async function viewAlerts() {
 
   $$('[data-rule-del]').forEach((b) => {
     b.onclick = async () => {
-      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      if (!canManage) { toast('当前角色无权修改告警规则（需要管理员或主账号）', 'err'); return; }
       if (!(await modalConfirm('删除告警规则', '确认删除该规则？其进行中的告警会一并关闭。',
         { danger: true, okText: '删除' }))) return;
       try {
@@ -188,21 +191,21 @@ export async function viewAlerts() {
 
   $$('[data-rule-edit]').forEach((b) => {
     b.onclick = () => {
-      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      if (!canManage) { toast('当前角色无权修改告警规则（需要管理员或主账号）', 'err'); return; }
       const r = (rules || []).find((x) => x.id === b.dataset.ruleEdit);
       if (r) openRuleDialog(r, meta, nodes);
     };
   });
 
   $('#addRuleBtn').onclick = () => {
-    if (!canManage) { toast('请先在「设置」页配置管理令牌', 'err'); return; }
+    if (!canManage) { toast('当前角色无权创建 / 编辑告警规则（需要管理员或主账号）', 'err'); return; }
     openRuleDialog(null, meta, nodes);
   };
 
   const ruleTplBtn = $('#ruleTplBtn');
   if (ruleTplBtn) {
     ruleTplBtn.onclick = () => {
-      if (!canManage) { toast('请先在「设置」页配置管理令牌', 'err'); return; }
+      if (!canManage) { toast('当前角色无权创建 / 编辑告警规则（需要管理员或主账号）', 'err'); return; }
       openRuleTemplateDialog(meta, rules);
     };
   }
@@ -212,14 +215,14 @@ export async function viewAlerts() {
   const globalSilenceBtn = $('#globalSilenceBtn');
   if (globalSilenceBtn) {
     globalSilenceBtn.onclick = () => {
-      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      if (!canOperate) { toast('当前角色无权设置静默（需要运维或管理员）', 'err'); return; }
       openSilenceDialog('global', '全局通知', globalSil);
     };
   }
   const globalUnsilenceBtn = $('#globalUnsilenceBtn');
   if (globalUnsilenceBtn) {
     globalUnsilenceBtn.onclick = async () => {
-      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      if (!canOperate) { toast('当前角色无权取消静默（需要运维或管理员）', 'err'); return; }
       try {
         await adminApi('/api/admin/silences/global', { method: 'DELETE' });
         toast('全局静默已取消');
@@ -229,7 +232,7 @@ export async function viewAlerts() {
   }
   $$('[data-rule-silence]').forEach((b) => {
     b.onclick = () => {
-      if (!canManage) { toast('当前会话没有管理权限', 'err'); return; }
+      if (!canOperate) { toast('当前角色无权设置静默（需要运维或管理员）', 'err'); return; }
       const r = (rules || []).find((x) => x.id === b.dataset.ruleSilence);
       if (r) openSilenceDialog(r.id, r.name, silenceMap[r.id]);
     };

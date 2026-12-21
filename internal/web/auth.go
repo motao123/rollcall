@@ -35,10 +35,17 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if sess, u, ok := s.sessionUserWithUser(r); ok {
+	if sess, p, ok := s.sessionPrincipal(r); ok {
+		info := map[string]any{}
+		switch {
+		case p.Owner != nil:
+			info = p.Owner.PublicInfo()
+		case p.Member != nil:
+			info = p.Member.PublicInfo()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": true,
-			"user":          u.PublicInfo(),
+			"user":          info,
 			"expiresAt":     sess.Expires.Unix(),
 			"serverVersion": version.Version,
 		})
@@ -55,7 +62,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	u := s.currentUser()
-	if u == nil || s.sessions == nil {
+	if s.sessions == nil || (u == nil && !s.hasTeamMembers()) {
 		fail(w, http.StatusServiceUnavailable, "面板登录未启用")
 		return
 	}
@@ -83,7 +90,13 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}
-	if !u.Authenticate(in.Identifier, in.Password) {
+	if u == nil || !u.Authenticate(in.Identifier, in.Password) {
+		// 团队成员（存 team-users.json）：只有密码，无 TOTP / Passkey；
+		// 密码正确且未禁用即登录，会话版本绑定其 UpdatedAt。
+		if m, ok := s.authenticateTeamMember(in.Identifier, in.Password); ok {
+			s.finishTeamLogin(w, r, m)
+			return
+		}
 		s.auditAuth(r, "auth.login_failed", auditName(in.Identifier), "login", http.StatusUnauthorized, "invalid credentials")
 		fail(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
@@ -179,8 +192,8 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// 先取出用户名再吊销：吊销后同一请求的会话校验会立即失效。
 	actor := ""
-	if _, u, ok := s.sessionUserWithUser(r); ok {
-		actor = u.Username
+	if _, p, ok := s.sessionPrincipal(r); ok {
+		actor = p.Username
 	}
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" && s.sessions != nil {
 		// 只有验签通过的令牌才值得写入吊销表，避免未认证请求把表撑大。
@@ -261,38 +274,121 @@ func (s *Server) sessionRevoked(token string) bool {
 	return ok
 }
 
-func (s *Server) sessionUser(r *http.Request) (sess authSession, ok bool) {
-	sess, _, ok = s.sessionUserWithUser(r)
-	return sess, ok
+func (s *Server) sessionOK(r *http.Request) bool {
+	_, _, ok := s.sessionPrincipal(r)
+	return ok
 }
 
-// sessionUserWithUser 同时返回校验通过的账号快照，
-// 避免调用方再取一次指针时读到刚被替换的新账号。
-func (s *Server) sessionUserWithUser(r *http.Request) (sess authSession, u *auth.User, ok bool) {
-	u = s.currentUser()
-	if u == nil || s.sessions == nil {
-		return authSession{}, nil, false
+// sessionPrincipal 是会话校验通过的账号主体（主账号或团队成员）。
+type sessionPrincipal struct {
+	Username string
+	// Role 取值 auth.RoleOwner / RoleAdmin / RoleOperator / RoleViewer。
+	Role string
+	// Owner 仅主账号非 nil；Member 仅团队成员非 nil。
+	Owner  *auth.User
+	Member *auth.TeamUser
+}
+
+// sessionPrincipal 解析并校验会话 Cookie：验签、吊销列表、账号存在性与版本号。
+// 主账号（admin-user.json）与团队成员（team-users.json）都可能持有有效会话；
+// 用户名大小写不敏感，版本号不一致（改密 / 改角色 / 禁用）即失效。
+func (s *Server) sessionPrincipal(r *http.Request) (authSession, sessionPrincipal, bool) {
+	if s.sessions == nil {
+		return authSession{}, sessionPrincipal{}, false
 	}
 	c, err := r.Cookie(sessionCookieName)
 	if err != nil || c.Value == "" {
-		return authSession{}, nil, false
+		return authSession{}, sessionPrincipal{}, false
 	}
 	got, ok := s.sessions.Verify(c.Value)
 	if !ok {
-		return authSession{}, nil, false
-	}
-	if !strings.EqualFold(got.Username, u.Username) || got.Version != u.SessionVersion() {
-		return authSession{}, nil, false
+		return authSession{}, sessionPrincipal{}, false
 	}
 	if s.sessionRevoked(c.Value) {
-		return authSession{}, nil, false
+		return authSession{}, sessionPrincipal{}, false
 	}
-	return authSession{Username: got.Username, Expires: got.Expires}, u, true
+	if owner := s.currentUser(); owner != nil &&
+		strings.EqualFold(got.Username, owner.Username) && got.Version == owner.SessionVersion() {
+		return authSession{Username: got.Username, Expires: got.Expires},
+			sessionPrincipal{Username: owner.Username, Role: auth.RoleOwner, Owner: owner}, true
+	}
+	if m, ok := s.teamMember(got.Username); ok {
+		if m.Disabled || got.Version != m.SessionVersion() {
+			return authSession{}, sessionPrincipal{}, false
+		}
+		mc := m
+		return authSession{Username: got.Username, Expires: got.Expires},
+			sessionPrincipal{Username: m.Username, Role: m.Role, Member: &mc}, true
+	}
+	return authSession{}, sessionPrincipal{}, false
 }
 
-func (s *Server) sessionOK(r *http.Request) bool {
-	_, ok := s.sessionUser(r)
-	return ok
+// teamMember 按用户名（大小写不敏感）查找团队成员快照。
+func (s *Server) teamMember(username string) (auth.TeamUser, bool) {
+	s.teamMu.Lock()
+	defer s.teamMu.Unlock()
+	for i := range s.team {
+		if strings.EqualFold(s.team[i].Username, username) {
+			return s.team[i], true
+		}
+	}
+	return auth.TeamUser{}, false
+}
+
+// hasTeamMembers 报告是否存在团队成员账号。
+func (s *Server) hasTeamMembers() bool {
+	s.teamMu.Lock()
+	defer s.teamMu.Unlock()
+	return len(s.team) > 0
+}
+
+// authenticateTeamMember 校验团队成员的用户名（或邮箱）+ 密码。
+// 账号存在但已禁用时仍执行一次哈希校验：响应时间不区分「不存在 / 已禁用 / 密码错误」。
+func (s *Server) authenticateTeamMember(identifier, password string) (auth.TeamUser, bool) {
+	identifier = strings.TrimSpace(identifier)
+	s.teamMu.Lock()
+	var found auth.TeamUser
+	ok := false
+	for i := range s.team {
+		m := &s.team[i]
+		if strings.EqualFold(identifier, m.Username) ||
+			(m.Email != "" && strings.EqualFold(identifier, m.Email)) {
+			found = *m
+			ok = true
+			break
+		}
+	}
+	s.teamMu.Unlock()
+	if !ok {
+		return auth.TeamUser{}, false
+	}
+	pass := auth.VerifyPassword(found.PasswordHash, password)
+	if !pass || found.Disabled {
+		return auth.TeamUser{}, false
+	}
+	return found, true
+}
+
+// finishTeamLogin 为团队成员签发会话并返回登录结果（与主账号登录同样的限速清零、
+// 审计与登录通知，但不清理首启密码文件、不做 TOTP）。
+func (s *Server) finishTeamLogin(w http.ResponseWriter, r *http.Request, m auth.TeamUser) {
+	token, exp, err := s.sessions.Issue(m.Username, m.SessionVersion())
+	if err != nil {
+		log.Printf("签发面板会话失败: %v", err)
+		fail(w, http.StatusInternalServerError, "登录失败，请稍后再试")
+		return
+	}
+	s.setSessionCookie(w, r, token, exp)
+	ip := clientIP(r, s.trustedProxies)
+	s.limiter.resetIP(ip)
+	s.auditAuth(r, "auth.login", m.Username, "session", http.StatusOK, "")
+	log.Printf("面板登录成功 user=%s role=%s ip=%s", m.Username, m.Role, ip)
+	s.notifyLogin(m.Username, ip, "password")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"authenticated": true,
+		"user":          m.PublicInfo(),
+		"expiresAt":     exp.Unix(),
+	})
 }
 
 type authSession struct {

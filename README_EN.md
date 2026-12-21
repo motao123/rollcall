@@ -32,7 +32,7 @@ Rollcall combines the **service probing and alerting** of Nezha with the **singl
 | Web terminal / remote commands | — (by design) | ✅ | ✅ | ✗ | ✗ |
 | Asset ledger, renewals, cost, traffic quota | ✅ | ✗ | ✗ | ✗ | ✗ |
 | Public status page + themes | ✅ | ◐ | ◐ | ✗ | ✅ |
-| Multi-user / OAuth | ✗ (single admin + scoped tokens) | ✅ | ✅ | ✅ | ✅ |
+| Multi-user / OAuth | ◐ (team accounts: admin / operator / viewer roles; no OAuth/OIDC) | ✅ | ✅ | ✅ | ✅ |
 | Third-party runtime dependencies | **none** | many | several | several | many |
 
 ## Features
@@ -44,6 +44,7 @@ Rollcall combines the **service probing and alerting** of Nezha with the **singl
 - **Passive heartbeat monitoring** — a push URL per heartbeat item (`GET/POST /api/ping/<token>`), alerting when reports go missing.
 - **Multi-vantage probes** — a separate `rollcall-vantage` worker pulls probe targets with its own token and reports results from another network, so you can distinguish "the target is down" from "the control plane's network is down".
 - **Event webhooks** — subscribe external endpoints (Settings → Event Subscriptions) to `node.status`, `service.status`, `cert.expiring` and `backup.failed`. Each event is a JSON POST of `{id,type,ts,data}`, signed with HMAC-SHA256 over `timestamp + "." + body` in `X-Rollcall-Signature` / `X-Rollcall-Timestamp`; the same `X-Rollcall-Delivery` event ID is reused across retries so receivers can de-duplicate. Deliveries require a 2xx response (no redirects, 10 s timeout) and retry with backoff (10 s / 1 m / 5 m / 15 m, up to 5 attempts); the panel keeps the latest 60 attempts and offers a synchronous test button. Outbound targets share the notification SSRF policy (`-allow-private-notify` permits loopback/private networks).
+- **Team accounts and roles** — besides the owner account (`admin-user.json`, with TOTP and Passkey), up to 50 team members (`data/team-users.json`, mode 0600) can be created under Settings → Account → Team members. Roles: `admin` (everything except owner security and team management), `operator` (read-only plus alert acknowledge/silence, notify retry, maintenance windows and manual incidents) and `viewer` (read-only dashboard). Members sign in with their own password (PBKDF2; no TOTP/Passkey) and changing a role, disabling, resetting a password or deleting the member invalidates their sessions immediately. Permissions are enforced by the router (`403` on insufficient role, never `401`), the audit log records the acting username, and admin-scoped API tokens cannot reach owner-only endpoints.
 - **Asset ledger** — provider, region, price, renewal date, traffic quota and billing cycle for each node, with rollups across the fleet.
 - **Backups** — optional encrypted automatic backups, offsite sync to WebDAV or S3-compatible storage (SigV4 implemented with the standard library), and one-click download/restore from the panel.
 - **Automation** — scoped API tokens (read-only / admin, path prefixes, expiry), a versioned `/api/v1` with server-side pagination that covers every read-only resource (alerts, alert archive, nodes, node detail & series, services, rules, overview, trends, live state, assets, renewals, node/service comparison, notify jobs and audit), a public OpenAPI 3.0.3 document (`/api/v1/openapi.json`) kept in sync with the router by tests, Prometheus `/metrics`, CSV exports, and a read-only MCP stdio server for AI tooling.
@@ -170,7 +171,7 @@ Install the agent on the node with the generated command, then verify the node s
 - **Upgrades** — server upgrades use the release binaries with the one-click `deploy/rollcall-server-upgrade.sh` (SHA-256 check, health probe, automatic rollback, optional Ed25519 release signature verification); the agent supports signed self-update with rollback on Linux. See [`docs/operations.md`](docs/operations.md) (Chinese).
 - **Security** — see [`SECURITY.md`](SECURITY.md) for the vulnerability reporting process and design boundaries. Highlights: strict CSP without `unsafe-inline`, HttpOnly + SameSite=Strict sessions with TOTP and Passkey (WebAuthn ES256 implemented with the standard library), scoped API tokens, SSRF guards for probes/notifications/offsite, signed updates.
 - **Known limitations**
-  - Single admin account (plus two API-token scopes); no multi-user roles or OAuth yet.
+  - One owner account plus team accounts with three fixed roles (admin / operator / viewer); team members use password login only (no TOTP/Passkey) and there is no OAuth/OIDC or custom-role support yet.
   - Single process, single instance, JSON snapshot storage; tested capacity is up to ~40 nodes on 1 vCPU / 1.5–2 GB RAM, ~100 nodes around 1.25 GB RSS.
   - No web terminal, remote command execution, scheduled tasks or remote-triggered upgrades — these are excluded by design.
   - Both public pages (`/status` and `/monitor`) support English; the admin UI and API error/notification texts are currently Simplified Chinese only (localization in progress).
