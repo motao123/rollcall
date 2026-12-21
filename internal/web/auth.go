@@ -91,10 +91,10 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u == nil || !u.Authenticate(in.Identifier, in.Password) {
-		// 团队成员（存 team-users.json）：只有密码，无 TOTP / Passkey；
-		// 密码正确且未禁用即登录，会话版本绑定其 UpdatedAt。
+		// 团队成员（存 team-users.json）：密码登录（可选 TOTP 两步验证，v1.72.0）；
+		// 无 Passkey。会话版本绑定其 UpdatedAt。
 		if m, ok := s.authenticateTeamMember(in.Identifier, in.Password); ok {
-			s.finishTeamLogin(w, r, m)
+			s.finishTeamLogin(w, r, m, in.TOTP)
 			return
 		}
 		s.auditAuth(r, "auth.login_failed", auditName(in.Identifier), "login", http.StatusUnauthorized, "invalid credentials")
@@ -370,8 +370,56 @@ func (s *Server) authenticateTeamMember(identifier, password string) (auth.TeamU
 }
 
 // finishTeamLogin 为团队成员签发会话并返回登录结果（与主账号登录同样的限速清零、
-// 审计与登录通知，但不清理首启密码文件、不做 TOTP）。
-func (s *Server) finishTeamLogin(w http.ResponseWriter, r *http.Request, m auth.TeamUser) {
+// 审计与登录通知；不清理首启密码文件）。
+//
+// 成员启用了 TOTP 两步验证时，密码通过后还必须校验 6 位动态码（v1.72.0）：
+// 缺少动态码返回 401 {totpRequired:true}（前端据此切到验证码输入步骤），
+// 动态码错误 401，同一时间步被重放 401 并写失败审计。时间步消费在 teamMu 内
+// 原子完成，与停用 / 改密 / 改角色互斥。SSO（OIDC）登录不经过这里。
+func (s *Server) finishTeamLogin(w http.ResponseWriter, r *http.Request, m auth.TeamUser, totp string) {
+	if m.TOTPEnabled {
+		code := strings.TrimSpace(totp)
+		if code == "" {
+			s.auditAuth(r, "auth.login_failed", m.Username, "login", http.StatusUnauthorized, "totp required")
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error": "请输入动态验证码", "totpRequired": true,
+			})
+			return
+		}
+		step, ok := auth.VerifyTOTPStep(m.TOTPSecret, code, time.Now())
+		if !ok {
+			s.auditAuth(r, "auth.login_failed", m.Username, "login", http.StatusUnauthorized, "invalid totp")
+			fail(w, http.StatusUnauthorized, "动态验证码错误")
+			return
+		}
+		s.teamMu.Lock()
+		idx := s.indexTeamLocked(m.Username)
+		if idx < 0 || s.team[idx].Disabled {
+			s.teamMu.Unlock()
+			s.auditAuth(r, "auth.login_failed", m.Username, "login", http.StatusUnauthorized, "member unavailable")
+			fail(w, http.StatusUnauthorized, "用户名或密码错误")
+			return
+		}
+		cur := s.team[idx]
+		// 密钥与校验时不一致（并发停用或重新绑定）或时间步已消费 → 视为重放。
+		if !cur.TOTPEnabled || cur.TOTPSecret != m.TOTPSecret || step <= cur.LastTOTPStep {
+			s.teamMu.Unlock()
+			s.auditAuth(r, "auth.login_failed", m.Username, "login", http.StatusUnauthorized, "totp replayed")
+			fail(w, http.StatusUnauthorized, auth.ErrTOTPReplayed.Error())
+			return
+		}
+		nextUser := cur
+		nextUser.LastTOTPStep = step
+		if err := s.saveTeamMemberLocked(idx, nextUser); err != nil {
+			s.teamMu.Unlock()
+			log.Printf("保存团队成员 TOTP 时间步失败: %v", err)
+			fail(w, http.StatusInternalServerError, "登录失败，请稍后再试")
+			return
+		}
+		m = nextUser
+		s.teamMu.Unlock()
+	}
 	token, exp, err := s.sessions.Issue(m.Username, m.SessionVersion())
 	if err != nil {
 		log.Printf("签发面板会话失败: %v", err)
@@ -383,7 +431,11 @@ func (s *Server) finishTeamLogin(w http.ResponseWriter, r *http.Request, m auth.
 	s.limiter.resetIP(ip)
 	s.auditAuth(r, "auth.login", m.Username, "session", http.StatusOK, "")
 	log.Printf("面板登录成功 user=%s role=%s ip=%s", m.Username, m.Role, ip)
-	s.notifyLogin(m.Username, ip, "password")
+	method := "密码"
+	if m.TOTPEnabled {
+		method = "密码 + 动态验证码"
+	}
+	s.notifyLogin(m.Username, ip, method)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
 		"user":          m.PublicInfo(),

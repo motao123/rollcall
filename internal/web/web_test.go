@@ -614,6 +614,17 @@ func TestRouteAuthMatrix(t *testing.T) {
 			if code := do(http.MethodGet, path, true, false, nil); code == http.StatusUnauthorized {
 				t.Errorf("%s 带管理令牌不应 401，实际 %d", rt.pattern, code)
 			}
+		case authSelf:
+			// 仅面板会话可用：匿名、面板 Basic 凭据、管理令牌都不是成员会话，一律 401。
+			if code := do(http.MethodGet, path, false, false, nil); code != http.StatusUnauthorized {
+				t.Errorf("%s 无凭据应 401，实际 %d", rt.pattern, code)
+			}
+			if code := do(http.MethodGet, path, false, true, nil); code != http.StatusUnauthorized {
+				t.Errorf("%s 面板 Basic 凭据不应通过，实际 %d", rt.pattern, code)
+			}
+			if code := do(http.MethodGet, path, true, false, nil); code != http.StatusUnauthorized {
+				t.Errorf("%s 管理令牌不应通过，实际 %d", rt.pattern, code)
+			}
 		case authMetrics:
 			if code := do(http.MethodGet, path, false, false, nil); code != http.StatusUnauthorized {
 				t.Errorf("%s 无凭据应 401，实际 %d", rt.pattern, code)

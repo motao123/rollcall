@@ -274,13 +274,18 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - **多用户与角色（团队账号，v1.70.0）**：主账号（`admin-user.json`，保留 TOTP / Passkey / 账号资料修改）之外可再建最多 50 个团队成员
   （`data/team-users.json`，0600），角色 `admin`（除主账号安全与成员管理外的全部管理权限）/ `operator`（只读 + 告警确认 / 静默、
   通知重试、维护窗口、人工事件）/ `viewer`（只读）；管理台「设置 → 账号安全 → 团队成员」可新建 / 编辑 / 重置密码 / 删除，
-  管理接口 `/api/admin/users*`（仅主账号或管理令牌）；成员使用独立密码登录（PBKDF2，不支持 TOTP / Passkey），
+  管理接口 `/api/admin/users*`（仅主账号或管理令牌）；成员使用独立密码登录（PBKDF2，可在「我的账号」自助启用 TOTP 两步验证，不支持 Passkey），
   改角色 / 禁用 / 重置密码 / 删除会立即使其旧会话失效；权限由服务端路由表强制（角色不足返回 403 且不会踢出登录），
   审计日志记录操作者用户名；API 令牌不能访问主账号专属接口（防止团队管理员借管理范围令牌提升权限）
 - **单点登录（OIDC / SSO，v1.71.0）**：设置 → 账号安全 → 单点登录可接入任意标准 OpenID Connect 提供方（Keycloak / Authentik / Dex / Okta 等），
   登录页出现 SSO 按钮（文案可配置），走授权码 + PKCE（S256）流程；ID Token 支持 RS* / PS* / ES* 验签（拒绝 none 与 HS*）并校验 iss / aud / exp / nonce；
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
+- **成员两步验证与角色化主视图（v1.72.0）**：团队成员（admin / operator / viewer）可在用户菜单「我的账号」（`#/account`）自助启用 / 停用
+  TOTP 两步验证（当前密码 + 6 位动态码确认，停用需消费动态码；`POST /api/admin/me/totp` 为新增 `authSelf` 级别：只接受面板会话 + 同源头，
+  管理令牌与 API 令牌不可用）；启用后密码登录需额外动态码（缺码返回 `totpRequired`，同一时间步防重放），OIDC / SSO 登录不受影响；
+  主账号团队成员列表显示 `2FA` 徽标。只读 / 运维角色在概览、节点、节点详情、服务、告警、台账、节点对比里不再渲染管理写按钮
+  （接入节点、批量操作、编辑 / 删除、接入令牌、流量校正、续费登记、规则开关与编辑、收藏等仅管理员 / 主账号可见），运维保留告警确认与静默
 - **多状态页（v1.68.0）**：除主页面 `/status` 外可再建最多 10 个附加公开页 `/status/<slug>`，每页独立启停、访问令牌、
   逐台可见性、公开备注、可见字段、区块、标题、公告与自定义域名；管理台「状态页 → 附加状态页」可新建 / 编辑 / 轮换令牌 / 删除，
   管理接口 `/api/admin/status-pages*`；数据接口 `/api/status/<slug>`（含 `/node/<hid>`、`/incidents`、`/stream`）按该页配置裁剪，
@@ -610,7 +615,7 @@ Agent 上报只认节点令牌。
 - 令牌通过 `Authorization: Bearer <token>` 使用；`read` 令牌访问管理写接口返回 401
 
 **多用户与角色（团队账号，v1.70.0）**：除主账号外可在「设置 → 账号安全 → 团队成员」新建最多 50 个成员账号，
-各成员用独立密码登录（只能密码，不支持 TOTP / Passkey；需要两步验证的账号继续用主账号）。成员账号保存在
+各成员用独立密码登录（可在用户菜单「我的账号」自助启用 TOTP 两步验证，不支持 Passkey）。成员账号保存在
 `data/team-users.json`（0600，与 `admin-user.json` 同目录，升级无需迁移），响应与日志永不下发密码哈希。
 
 | 能力 | 主账号 owner | 管理员 admin | 运维 operator | 只读 viewer |
@@ -624,6 +629,12 @@ Agent 上报只认节点令牌。
 - 会话版本号绑定成员的 `updatedAt`：改角色、禁用、重置密码或删除成员后，其已登录的旧会话立即失效
 - 管理台按角色呈现：只读 / 运维角色隐藏「状态页 / 审计 / 设置」导航（直接访问显示无权提示）；告警页确认与静默对运维开放，
   规则编辑与「全部投递记录」仅管理员；团队管理员在设置页看不到主账号安全与团队成员区块，其余管理功能与主账号一致
+- 主视图写按钮按角色隐藏（v1.72.0）：概览 / 节点列表 / 节点详情 / 服务 / 告警 / 台账 / 节点对比里只读与运维角色不再看到接入节点、Nezha 迁移、
+  批量操作、编辑 / 删除、接入令牌、流量校正、续费登记、规则开关与编辑、收藏等管理控件（运维保留告警确认与静默）；服务端仍按路由表强制 403
+- 成员两步验证（v1.72.0）：成员可在用户菜单「我的账号」（`#/account`）自助启用 / 停用 TOTP；启用后密码登录需输入 6 位动态码
+  （同一时间步防重放，重放返回「动态验证码已使用」），OIDC / SSO 登录不经过面板动态码；`POST /api/admin/me/totp`
+  （`{action:"setup"|"enable"|"disable", currentPassword, code?}`）为 `authSelf` 级别，只接受面板会话 + `X-Requested-With`，
+  不接受管理令牌与 API 令牌；启用 / 停用不改会话版本（不会把当前浏览器踢下线）
 - 管理令牌 `X-Admin-Token` 等同主账号（自动化用）；**管理范围 API 令牌不能访问主账号专属接口**，
   团队管理员即使创建了 `admin` 令牌也无法借此管理成员或修改主账号安全（防权限提升）
 - 审计日志的 `actor` 记录实际操作者用户名（如 `operator1`），不再只有单一主账号名
@@ -654,7 +665,7 @@ curl -sS -X PUT http://127.0.0.1:19080/api/admin/users/operator1 \
 - **安全**：配置读写与连通性测试 `/api/admin/oidc*` 为 `authOwner`（仅主账号会话或管理令牌，API 令牌不可访问）；
   Client Secret 永不下发前端（只返回 `clientSecretSet`），保存时留空保持原值；出站请求走 `netguard`，默认拒绝回环 / 私网，
   复用 `-allow-private-notify` 放行（自建 IdP 在同一内网时使用）
-- 主账号的 TOTP / Passkey / 密码登录与成员密码登录都不受影响；成员仍不支持 TOTP / Passkey（需要两步验证继续用主账号）
+- 主账号的 TOTP / Passkey / 密码登录与成员密码登录都不受影响；成员已支持 TOTP 两步验证（v1.72.0，在「我的账号」自助管理），仍不支持 Passkey
 
 ```bash
 # 例：启用指向 Keycloak 的 SSO（issuer / clientId / clientSecret 换成自己的）
@@ -1358,10 +1369,11 @@ server {
 `/api/` 下的 JSON 与 CSV 响应在客户端支持时自动 gzip 压缩：365 天曲线从约 2.5MB 降到约 300KB，慢速链路下也能正常打开。
 
 所有路由的鉴权级别集中声明在服务端路由表中（`public` / `login` / `node-token` /
-`readonly` / `operator` / `admin` / `owner` / `metrics`）；新增路由若漏填级别，服务端会在启动时直接失败，
+`readonly` / `operator` / `admin` / `owner` / `self` / `metrics`）；新增路由若漏填级别，服务端会在启动时直接失败，
 不再依赖易漏改的路径白名单。其中 `operator` 覆盖 `/api/admin/alerts/`、`/api/admin/silences*`、`/api/admin/notify/jobs/{id}/retry`、
 `/api/admin/maintenance*` 与 `/api/admin/incidents*`（管理员 / 运维角色会话或管理令牌）；`owner` 覆盖 `/api/admin/account*`
-、`/api/admin/users*` 与 `/api/admin/oidc*`（仅主账号会话或管理令牌，不接受 API 令牌）。`/status.js`、`/monitor.js`、`/monitor.css` 单独登记为公开，因此公开页面始终可正常加载。
+、`/api/admin/users*` 与 `/api/admin/oidc*`（仅主账号会话或管理令牌，不接受 API 令牌）；`self` 覆盖
+`/api/admin/me/totp`（仅有效面板会话 + 同源头，不接受管理令牌、Basic 与 API 令牌）。`/status.js`、`/monitor.js`、`/monitor.css` 单独登记为公开，因此公开页面始终可正常加载。
 公开状态页共享的静态资源（`/status.js`、`/status.css`、`/i18n.js`、`/status-ui.js`、`/tokens.css`、`/status-boot.css`、`/theme-boot.js`、`/themes/*`）
 由「资源门禁」控制：只要存在任一启用的状态页且该页令牌门槛被满足（无令牌，或请求带该页令牌）即放行，全部页面关闭时同样 404。
 
@@ -1372,6 +1384,7 @@ server {
 | POST | `/api/auth/login` | `{"identifier":"用户名或邮箱","password":"..."}`；成功写入 HttpOnly 会话 Cookie |
 | GET | `/api/auth/session` | 返回 `{authenticated,user?,expiresAt?}`；未登录也是 200 |
 | POST | `/api/auth/logout` | 清除会话 Cookie（幂等） |
+| POST | `/api/admin/me/totp` | 团队成员自助两步验证（`authSelf`，仅面板会话 + 同源头）：`{action:"setup"\|"enable"\|"disable", currentPassword, code?}`；setup 返回 `secret` / `otpauth`，enable / disable 返回 `{ok, totpEnabled, user}` |
 | GET | `/api/auth/oidc/status` | 登录层探测 SSO 是否启用与按钮文案 `{enabled,label}` |
 | GET | `/api/auth/oidc/login` | 302 到提供方授权端点（未启用 404；生成 state / nonce / PKCE 并设置短时 state Cookie） |
 | GET | `/api/auth/oidc/callback` | 提供方回调：校验 state → 换取令牌 → 校验 id_token → 映射账号 → 写会话 Cookie → 302 回 `/`；失败 302 到 `/?oidc=error&code=<原因>` |
@@ -1723,7 +1736,7 @@ rollcall/
 │       └── dist/            go:embed 前端产物
 │           ├── index.html   管理后台外壳
 │           ├── tokens.css   三端共享设计令牌（颜色 / 字体栈 / 圆角 / 动效，v1.59.0）
-│           ├── app.js       管理台入口模块 + 其余 17 个原生 ES 模块（零打包）
+│           ├── app.js       管理台入口模块 + 其余 18 个原生 ES 模块（零打包）
 │           ├── style.css    管理后台样式
 │           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
 │           ├── i18n.js      公开页（/status 与 /monitor）中/英多语言运行时（中文原文作词典 key，~388 条）
@@ -1786,8 +1799,8 @@ rollcall/
 2. 长历史依赖本地分层聚合（默认 1h 层 365 天）；更长期归档或多实例仍需外接 TSDB
 3. 单实例单进程，无水平扩展设计（40 台满环实测 RSS 约 361MB，建议 1.5–2GB 内存，容量数据见「十、容量基线」）
 4. 无自定义角色、多租户与 SAML：v1.70.0 起支持主账号 + 团队成员（admin / operator / viewer 三种固定角色），
-   v1.71.0 起支持 OIDC / SSO 单点登录（外部身份提供方；SAML 未支持），但成员仍仅支持密码（或 SSO）登录，无 TOTP / Passkey，
-   主账号仍只有单一账号（适合个人/小团队）
+   v1.71.0 起支持 OIDC / SSO 单点登录（外部身份提供方；SAML 未支持），v1.72.0 起成员可自助启用 TOTP 两步验证（仍不支持 Passkey，
+   主账号仍只有单一账号，适合个人/小团队）
 5. Agent 自更新仅支持 Linux（Windows Agent 只采集核心指标且不支持自更新），且要求对二进制目录有写权限；控制端升级由运维执行，
    可用 `deploy/rollcall-server-upgrade.sh` 一键完成，但**不支持**远程下发升级
 6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；

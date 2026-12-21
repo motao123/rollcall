@@ -127,7 +127,7 @@ export async function viewSettings() {
       <td class="strong">${esc(m.username)}${m.source === 'oidc' ? ' <span class="badge mute" title="通过 SSO 绑定或自动开通">SSO</span>' : ''}</td>
       <td>${esc(m.email || '—')}</td>
       <td><span class="badge ${m.role === 'admin' ? 'warn' : m.role === 'operator' ? 'ok' : 'mute'}">${esc(TEAM_ROLE_LABELS[m.role] || m.role)}</span></td>
-      <td>${m.disabled ? '<span class="badge mute">已禁用</span>' : '<span class="badge ok">启用</span>'}</td>
+      <td>${m.disabled ? '<span class="badge mute">已禁用</span>' : '<span class="badge ok">启用</span>'}${m.totpEnabled ? ' <span class="badge ok" title="该成员已启用两步验证（TOTP）">2FA</span>' : ''}</td>
       <td class="mono" data-s="font-size:11.5px">${esc(clock(m.createdAt))}</td>
       <td class="num"><div class="row-actions">
         <button class="btn tiny" type="button" data-team-edit="${esc(m.username)}">编辑</button>

@@ -65,6 +65,12 @@ type TeamUser struct {
 	Source string `json:"source,omitempty"`
 	// Subject 是 OIDC 提供方的主体标识（sub），用于把 SSO 身份固定绑定到该成员。
 	Subject string `json:"subject,omitempty"`
+	// TOTPSecret / TOTPEnabled / LastTOTPStep 是团队成员的两步验证状态（v1.72.0）：
+	// 密码登录时若 TOTPEnabled 为 true 必须额外校验 6 位动态码；SSO 登录不经过这里。
+	// 未确认的密钥也允许保存（TOTPEnabled 仍为 false，不影响登录），与主账号语义一致。
+	TOTPSecret   string `json:"totpSecret,omitempty"`
+	TOTPEnabled  bool   `json:"totpEnabled,omitempty"`
+	LastTOTPStep int64  `json:"lastTotpStep,omitempty"`
 }
 
 // SessionVersion 与主账号 User.SessionVersion 同一语义。
@@ -75,14 +81,13 @@ func (u *TeamUser) SessionVersion() int64 {
 	return u.UpdatedAt
 }
 
-// PublicInfo 返回可安全下发给登录者本人的字段（永不包含密码哈希）。
-// totpEnabled 恒为 false：团队成员不支持 TOTP/Passkey，字段保持与主账号同形。
+// PublicInfo 返回可安全下发给登录者本人的字段（永不包含密码哈希与 TOTP 密钥）。
 func (u *TeamUser) PublicInfo() map[string]any {
 	return map[string]any{
 		"username":    u.Username,
 		"email":       u.Email,
 		"role":        u.Role,
-		"totpEnabled": false,
+		"totpEnabled": u.TOTPEnabled,
 		"source":      u.Source,
 	}
 }
@@ -90,13 +95,14 @@ func (u *TeamUser) PublicInfo() map[string]any {
 // AdminView 返回管理列表里的成员字段（含禁用状态与时间戳，仍不含哈希）。
 func (u *TeamUser) AdminView() map[string]any {
 	return map[string]any{
-		"username":  u.Username,
-		"email":     u.Email,
-		"role":      u.Role,
-		"disabled":  u.Disabled,
-		"createdAt": u.CreatedAt,
-		"updatedAt": u.UpdatedAt,
-		"source":    u.Source,
+		"username":    u.Username,
+		"email":       u.Email,
+		"role":        u.Role,
+		"disabled":    u.Disabled,
+		"createdAt":   u.CreatedAt,
+		"updatedAt":   u.UpdatedAt,
+		"source":      u.Source,
+		"totpEnabled": u.TOTPEnabled,
 	}
 }
 
@@ -132,6 +138,19 @@ func (u *TeamUser) validate() error {
 		}
 	default:
 		return errors.New("团队成员来源无效（仅允许空或 oidc）")
+	}
+	u.TOTPSecret = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(u.TOTPSecret), " ", ""))
+	if u.TOTPEnabled {
+		if _, err := decodeTOTPSecret(u.TOTPSecret); err != nil {
+			return errors.New("团队成员已启用 TOTP 但密钥无效")
+		}
+	} else if u.TOTPSecret != "" {
+		if _, err := decodeTOTPSecret(u.TOTPSecret); err != nil {
+			return errors.New("团队成员 TOTP 密钥格式无效（至少 128 位）")
+		}
+	}
+	if u.LastTOTPStep < 0 {
+		return errors.New("团队成员 TOTP 时间步无效")
 	}
 	return nil
 }

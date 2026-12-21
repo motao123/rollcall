@@ -15,6 +15,7 @@ import { showAgentConfig, showImportResult } from './app-settings-agent.js';
 import { viewSettings } from './app-settings-view.js';
 import { closeTopDialog, dialogStack, enhanceDialog, openDialog, trapDialogFocus, viewStatusPage } from './app-statuspage.js';
 import { viewAudit } from './app-audit.js';
+import { viewMyAccount } from './app-my.js';
 
 // SSE 长连接的 EventSource 实例（原在 app-settings.js；ES 模块导入绑定只读，故归位到入口模块）
 let liveStream = null;
@@ -46,6 +47,7 @@ const ROUTES = {
   statuspage: { title: '状态页', sub: '公开页 /status 的展示、维护窗口与事件', fn: viewStatusPage },
   audit: { title: '审计日志', sub: '管理操作、登录与导出记录', fn: viewAudit, search: '搜索操作人 / 路径 / IP…' },
   settings: { title: '设置', sub: '节点、探测与通知配置', fn: viewSettings },
+  account: { title: '我的账号', sub: '账号信息与两步验证', fn: viewMyAccount, search: '' },
 };
 
 export function bindNodeClicks() {

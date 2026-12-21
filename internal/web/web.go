@@ -292,6 +292,7 @@ const (
 	authOperator                      // 管理令牌，或管理员/运维角色的面板会话 + 同源头（告警确认/静默、通知重试、维护窗口、人工事件）
 	authAdmin                         // 管理令牌，或管理员角色/主账号的面板会话 + 同源头（节点、规则、设置、备份、令牌等写操作与导出）
 	authOwner                         // 仅主账号：管理令牌或主账号会话（主账号安全、团队成员管理）
+	authSelf                          // 仅面板会话（主账号或任意角色成员）+ 同源头，不接受管理令牌 / API 令牌（成员自助管理两步验证）
 	authMetrics                       // 管理令牌或面板凭据（Prometheus 抓取）
 )
 
@@ -313,6 +314,8 @@ func (l authLevel) String() string {
 		return "admin"
 	case authOwner:
 		return "owner"
+	case authSelf:
+		return "self"
 	case authMetrics:
 		return "metrics"
 	default:
@@ -324,7 +327,7 @@ func (l authLevel) String() string {
 // 用于清零鉴权失败限速计数。公开页与 Agent 上报不能清零。
 func (l authLevel) protected() bool {
 	switch l {
-	case authReadonly, authOperator, authAdmin, authOwner, authMetrics:
+	case authReadonly, authOperator, authAdmin, authOwner, authSelf, authMetrics:
 		return true
 	default:
 		return false
@@ -476,6 +479,8 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/account", authOwner, http.HandlerFunc(s.handleAdminAccount)},
 		{"/api/admin/account/password", authOwner, http.HandlerFunc(s.handleAdminAccountPassword)},
 		{"/api/admin/account/totp", authOwner, http.HandlerFunc(s.handleAdminAccountTOTP)},
+		// 团队成员自助两步验证（任意角色面板会话 + 同源头；不接受管理令牌 / API 令牌）。
+		{"/api/admin/me/totp", authSelf, http.HandlerFunc(s.handleMyTOTP)},
 		{"/api/admin/account/passkeys", authOwner, http.HandlerFunc(s.handlePasskeyList)},
 		{"/api/admin/account/passkey/register/begin", authOwner, http.HandlerFunc(s.handlePasskeyRegisterBegin)},
 		{"/api/admin/account/passkey/register/finish", authOwner, http.HandlerFunc(s.handlePasskeyRegisterFinish)},
@@ -635,6 +640,8 @@ func (s *Server) guard(level authLevel, h http.Handler) http.Handler {
 		return s.requireAdmin(h)
 	case authOwner:
 		return s.requireOwner(h)
+	case authSelf:
+		return s.requireSessionOnly(h)
 	case authMetrics:
 		return s.requireMetrics(h)
 	default:
@@ -720,6 +727,23 @@ func (s *Server) requireAdmin(h http.Handler) http.Handler {
 func (s *Server) requireOperator(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.requireSessionRole(w, r, true, auth.RoleOwner, auth.RoleAdmin, auth.RoleOperator) {
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// requireSessionOnly 保护成员自助接口（如本人两步验证）：只接受有效面板会话
+// （主账号或任意角色成员），写操作要求同源头请求头。管理令牌与 API 令牌代表
+// 自动化而不是某个成员本人，因此一律不通过（未带会话即 401）。
+func (s *Server) requireSessionOnly(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := s.sessionPrincipal(r); !ok {
+			fail(w, http.StatusUnauthorized, "请先登录面板")
+			return
+		}
+		if !sessionMutationAllowed(r) {
+			fail(w, http.StatusForbidden, "missing X-Requested-With")
 			return
 		}
 		h.ServeHTTP(w, r)

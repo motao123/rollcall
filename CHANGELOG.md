@@ -3,6 +3,17 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，P2-2 阶段二第二批：团队成员两步验证 TOTP 与主视图角色化呈现）
+
+- **团队成员两步验证（TOTP）**：`auth.TeamUser` 新增 `totpSecret` / `totpEnabled` / `lastTotpStep`（omitempty，`team-users.json` 兼容既有格式）；`validate` 归一化并校验密钥（base32 ≥128 位），`PublicInfo` 的 `totpEnabled` 反映真实状态、`AdminView` 增加 `totpEnabled`，两者永不下发密钥与哈希。
+- **成员自助接口与鉴权级别**：新增 `authSelf`（`self`）鉴权级别与 `requireSessionOnly` 守卫——只接受有效面板会话 + `X-Requested-With`，管理令牌、Basic 凭据与 API 令牌一律 401；`POST /api/admin/me/totp`（`{action:"setup"|"enable"|"disable", currentPassword, code?}`）：每步验证当前密码，`setup` 生成密钥返回 `secret` / `otpauth`，`enable` 校验动态码，`disable` 校验并消费动态码后清空状态；不修改 `updatedAt`（不踢当前会话）；主账号调用返回 400 引导到账号安全页。
+- **成员密码登录**：`finishTeamLogin` 在成员启用 TOTP 时缺码返回 401 `{error, totpRequired:true}`（前端复用登录层验证码步骤），错码 401，时间步在 `teamMu` 内与密钥一致性一起原子校验并落盘消费，重放 401 并写失败审计；登录通知方法记为「密码 + 动态验证码」；OIDC / SSO 登录不经过面板动态码。
+- **「我的账号」页面（新模块 `dist/app-my.js`）**：用户菜单新增「我的账号」入口（`#/account`），所有登录角色可访问——成员查看账号信息与角色，并自助启用（当前密码 → 生成密钥 → 动态码确认）/ 停用（当前密码 + 动态码）TOTP；主账号页面引导至 `设置 → 账号安全`；模块总数 18 → 19。
+- **主视图角色化呈现**：只读与运维角色不再看到管理写按钮——概览隐藏「接入节点」与行内编辑 / 接入 / 升级入口；节点列表隐藏接入 / Nezha 迁移 / 批量操作条 / 勾选列 / 操作列（升级徽标改为不可点）；节点详情隐藏编辑资产 / 接入令牌 / 资产编辑 / 流量校正与配额设置；服务隐藏新增探测与操作列；台账隐藏续费登记 / 行操作 / 删除续费 / 操作列，节点对比星标改为只读；告警隐藏规则模板 / 新增 / 开关 / 编辑 / 删除（运维保留静默与确认）；主账号团队成员列表对启用 TOTP 的成员显示 `2FA` 徽标。
+- **测试**：`internal/auth/team_totp_test.go`（字段校验、归一化、脱敏、持久化往返）；`internal/web/team_totp_test.go`（权限边界、setup / enable / disable、错误码与重放、上一步码与当前步码、邮箱登录、改角色后仍要求动态码、viewer 可启用、OIDC 绕过 TOTP）；`web_test.go` 路由鉴权矩阵补 `self` 级别；浏览器端到端 30 项与 `tools/ui-check.mjs` 62/62。
+- **文档同步**：`README.md`（功能清单、权限与角色呈现、§5 SSO 说明、自助端点表、鉴权级别、项目结构、已知限制）、`README_EN.md`、`docs/architecture.md`（模块计数 + §21）、`docs/comparison-2026-12-20.md` 落地记录（P2-2 第三批）。
+- 未含：自定义角色、SAML、成员级 Passkey 与多租户（仍属后续阶段）。
+
 ### v1.71.0（2026-12-21，OIDC / SSO 单点登录：发现文档与 JWKS 验签、授权码 + PKCE、自动开通与 SSO 面板）
 
 - **新增 `internal/oidc` 协议包（仅标准库）**：`NormalizeIssuer` / `ValidateEndpointURL`（仅 HTTPS，回环地址允许 HTTP 调试）、`Discover`（issuer 一致性与端点校验）、`FetchJWKS` / `ParseJWKS`（RSA ≥2048、EC P-256/384/521，跳过 `use=enc` 与未知 `kty`）、`VerifyIDToken`（支持 RS/PS/ES 256/384/512，拒绝 `none` 与 `HS*`；校验签名、iss、aud、exp（60 秒偏差）、nbf、nonce、sub；未知 kid 返回 `ErrUnknownKey` 供刷新 JWKS 重试）、`NewPKCE`（S256）。

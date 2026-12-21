@@ -2,7 +2,7 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, api, emptyForSearch, emptyStateHTML, esc, matchesSearch, sectionActions, setBusy, sparkline, state, withBusy } from './app-core.js';
+import { $, $$, api, emptyForSearch, emptyStateHTML, esc, isAdminRole, matchesSearch, sectionActions, setBusy, sparkline, state, withBusy } from './app-core.js';
 import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
 import { modalConfirm, openDialog } from './app-statuspage.js';
 
@@ -86,6 +86,8 @@ function serviceCompareGroupHTML(g) {
 }
 
 export async function viewServices() {
+  // 角色分层：新增 / 编辑 / 停用 / 删除 / 立即检测均为管理动作（管理员 / 主账号）。
+  const canManage = isAdminRole();
   const [svcs, nodes, svcCompare, vantages] = await Promise.all([
     api('/api/services'),
     api('/api/nodes').catch(() => []),
@@ -99,12 +101,12 @@ export async function viewServices() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">服务探测</h2>
-        ${sectionActions(`${list.length}/${svcs.length} 个目标 · 由服务端主动探测`, '<button class="btn sm primary" id="svcAdd">＋ 新增探测</button>')}
+        ${sectionActions(`${list.length}/${svcs.length} 个目标 · 由服务端主动探测`, canManage ? '<button class="btn sm primary" id="svcAdd">＋ 新增探测</button>' : '')}
       </div>
       <div class="table-wrap"><table class="services-table" data-page-size="10">
         <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th>
           <th class="num" title="最近一次探测的往返延迟">延迟</th><th class="num" title="ICMP 探测的丢包率与延迟抖动">丢包 / 抖动</th><th class="num" title="HTTPS 目标的证书剩余天数">证书</th><th class="num" title="最近 24 小时探测成功率">24 小时可用率</th><th>最近 2 小时</th>
-          <th title="由独立部署的多视角探测 worker 从其他网络位置上报的结果（与左侧「状态」列的服务端视角不同）">外部视角</th><th class="num">操作</th></tr></thead>
+          <th title="由独立部署的多视角探测 worker 从其他网络位置上报的结果（与左侧「状态」列的服务端视角不同）">外部视角</th>${canManage ? '<th class="num">操作</th>' : ''}</tr></thead>
         <tbody>${list.map((s) => {
           const spark = (s.spark || []).slice(-120).map((p) => p[1]);
           const up = s.uptime || 0;
@@ -132,21 +134,22 @@ export async function viewServices() {
             <td class="num"><span class="badge ${up >= 99 ? 'ok' : up >= 95 ? 'warn' : 'crit'}">${up.toFixed(1)}%</span></td>
             <td class="spark-cell"><div class="spark-box">${sparkline(spark, s.ok ? 'var(--ok)' : 'var(--crit)', 22)}</div></td>
             <td>${vCell}</td>
-            <td class="num"><div class="row-actions">
+            ${canManage ? `<td class="num"><div class="row-actions">
               <button class="btn tiny" data-svc-test="${esc(s.id)}">检测</button>
               <button class="btn tiny" data-svc-edit="${esc(s.id)}">编辑</button>
               <button class="btn tiny" data-svc-toggle="${esc(s.id)}">${enabled ? '停用' : '启用'}</button>
               <button class="btn tiny danger" data-svc-del="${esc(s.id)}">删除</button>
-            </div></td>
+            </div></td>` : ''}
           </tr>`;
-        }).join('') || `<tr><td colspan="11" class="cell-empty">${state.search
+        }).join('') || `<tr><td colspan="${canManage ? 11 : 10}" class="cell-empty">${state.search
           ? emptyForSearch('服务')
           : emptyStateHTML('还没有探测目标', { hint: '添加 HTTP / TCP / DNS / ICMP 目标后，系统会按间隔主动探测可用性、延迟与证书到期。' })}</td></tr>`}</tbody>
       </table></div>
     </section>
     ${serviceCompareSection(svcCompare)}`;
 
-  $('#svcAdd').onclick = () => openServiceDialog(null, nodes);
+  const svcAddBtn = $('#svcAdd');
+  if (svcAddBtn) svcAddBtn.onclick = () => openServiceDialog(null, nodes);
   $$('[data-svc-test]').forEach((b) => {
     b.onclick = () => {
       const svc = svcs.find((x) => x.id === b.dataset.svcTest);

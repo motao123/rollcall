@@ -2,7 +2,7 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, ALERT_PAGE_SIZE, TRAFFIC_MODES, ago, api, areaChart, bytes, dur, emptyForSearch, emptyStateHTML, esc, fixed, flagEmoji, hasNodeData, matchesSearch, nodeState, osBadge, pct, rate, sectionActions, sparkline, state } from './app-core.js';
+import { $, $$, ALERT_PAGE_SIZE, TRAFFIC_MODES, ago, api, areaChart, bytes, dur, emptyForSearch, emptyStateHTML, esc, fixed, flagEmoji, hasNodeData, isAdminRole, matchesSearch, nodeState, osBadge, pct, rate, sectionActions, sparkline, state } from './app-core.js';
 import { kpi, nodeCard, tbar } from './app-ui.js';
 import { adminApi, field, selectField, toast } from './app-admin.js';
 import { showAgentConfig, showNodeUpgrade } from './app-settings-agent.js';
@@ -132,7 +132,9 @@ function nodesRowCells(n) {
   const flag = flagEmoji(n.country);
   const osLabel = osBadge(n.host?.os);
   return `<td data-cell="state"><span class="dot ${st.tone}"></span> <span class="state-text">${st.text}</span></td>
-            <td class="strong" data-cell="name">${esc(n.name)}${n.agentOutdated ? ` <span class="badge warn badge-click" data-node-upgrade="${esc(n.id)}" title="Agent ${esc(n.agentVersion || '')} 低于控制端 ${esc(state.serverVersion || '')} —— 点击获取该机器的升级命令">可升级</span>` : ''}</td>
+            <td class="strong" data-cell="name">${esc(n.name)}${n.agentOutdated ? (isAdminRole()
+              ? ` <span class="badge warn badge-click" data-node-upgrade="${esc(n.id)}" title="Agent ${esc(n.agentVersion || '')} 低于控制端 ${esc(state.serverVersion || '')} —— 点击获取该机器的升级命令">可升级</span>`
+              : ` <span class="badge warn" title="Agent ${esc(n.agentVersion || '')} 低于控制端 ${esc(state.serverVersion || '')}">可升级</span>`) : ''}</td>
             <td data-cell="provider">${esc(n.provider || '—')}</td>
             <td data-cell="region">${flag ? `<span title="${esc(n.country)}">${flag}</span> ` : ''}${esc(n.region || '—')}</td>
             <td class="os-cell" data-cell="os">${osLabel ? `<span class="os-badge" title="${esc(n.host?.os || '')}">${osLabel}</span>` : ''}${esc(n.host?.os || '—')}</td>
@@ -332,6 +334,8 @@ export async function viewOverview() {
   state.livePending = false;
   setAlertBadge(ov.activeAlert || 0);
 
+  // 角色分层（v1.72.0）：接入节点等写操作仅管理员 / 主账号可见；只读与运维角色只读浏览。
+  const canManage = isAdminRole();
   const providerRows = overviewGroups(nodes);
   const lists = providerRows.flatMap((r) => r.ns);
   const alerting = nodes.filter((n) => n.alerts > 0);
@@ -371,7 +375,7 @@ export async function viewOverview() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">节点状态</h2>
-        ${sectionActions(`${lists.length} 台 · 按服务商分组`, '<button class="btn sm primary" id="wizBtn">＋ 接入节点</button>')}
+        ${sectionActions(`${lists.length} 台 · 按服务商分组`, canManage ? '<button class="btn sm primary" id="wizBtn">＋ 接入节点</button>' : '')}
       </div>
       <div class="prov-strip">${provChipsHTML(providerRows)}</div>
       <div class="table-wrap"><table class="node-table" data-page-size="10">
@@ -430,6 +434,8 @@ export async function viewNodes() {
   }
   const nodes = state.data.nodes || await api('/api/nodes');
   state.data.nodes = nodes;
+  // 角色分层：节点接入 / Nezha 迁移 / 批量操作 / 行内编辑与接入仅管理员 / 主账号可见。
+  const canManage = isAdminRole();
   const providers = [...new Set(nodes.map((n) => n.provider).filter(Boolean))].sort();
   const groups = [...new Set(nodes.map((n) => n.group).filter(Boolean))].sort();
   const f = state.nodeFilter;
@@ -468,7 +474,7 @@ export async function viewNodes() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">全部节点</h2>
-        ${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length} 台</span>`, '<button class="btn sm" id="nezhaBtn" type="button">⇩ 从 Nezha 迁移</button><button class="btn sm primary" id="wizBtn2">＋ 接入节点</button>')}
+        ${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length} 台</span>`, canManage ? '<button class="btn sm" id="nezhaBtn" type="button">⇩ 从 Nezha 迁移</button><button class="btn sm primary" id="wizBtn2">＋ 接入节点</button>' : '')}
       </div>
       <div class="filter-bar">
         <select id="filterProvider" aria-label="按服务商筛选">${opt('', '全部服务商', f.provider)}${providers.map((p) => opt(p, p, f.provider)).join('')}</select>
@@ -483,9 +489,9 @@ export async function viewNodes() {
       </div>
       ${viewMode === 'cards'
         ? `<div class="node-grid">${shownCards.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}${hiddenCards ? `<div class="node-cards-more" data-s="grid-column:1/-1"><button class="btn sm" id="nodeCardsMore" type="button">显示更多（剩余 ${hiddenCards} 台）</button></div>` : ''}</div>
-           <p class="field-hint" data-s="margin-top:8px">批量操作请切换到表格视图</p>`
+           ${canManage ? '<p class="field-hint" data-s="margin-top:8px">批量操作请切换到表格视图</p>' : ''}`
         : `
-      <div id="batchBar" hidden class="batch-bar">
+      ${canManage ? `<div id="batchBar" hidden class="batch-bar">
         <span data-s="font-size:12px;color:var(--fg-2)">已选 <b id="batchCount" class="mono">0</b> 台</span>
         <span data-s="flex:1"></span>
         <button class="btn tiny" data-batch="group">改分组</button>
@@ -500,23 +506,23 @@ export async function viewNodes() {
         <button class="btn tiny" data-batch="tags">改标签</button>
         <button class="btn tiny" data-batch="upgrade">加入升级清单</button>
         <button class="btn tiny danger" data-batch="delete">删除</button>
-      </div>
+      </div>` : ''}
       <div class="table-wrap"><table class="nodes-table" data-page-size="10">
         <thead><tr>
-          <th class="col-check"><input type="checkbox" id="selAll" aria-label="全选"></th>
+          ${canManage ? '<th class="col-check"><input type="checkbox" id="selAll" aria-label="全选"></th>' : ''}
           <th title="在线 / 离线：15 分钟无上报判为离线">状态</th><th>节点</th><th>服务商</th><th title="机房所在地区">位置</th><th title="操作系统与内核">系统</th>
           <th class="num" title="当前 CPU 使用率">CPU</th><th class="num" title="当前内存使用率">内存</th><th class="num" title="磁盘空间使用率">磁盘</th>
-          <th class="num" title="1 / 5 / 15 分钟平均负载">负载</th><th class="num" title="自上次开机起的运行时长">运行时长</th><th class="num" title="实时网速与计费周期用量">流量</th><th class="num">操作</th>
+          <th class="num" title="1 / 5 / 15 分钟平均负载">负载</th><th class="num" title="自上次开机起的运行时长">运行时长</th><th class="num" title="实时网速与计费周期用量">流量</th>${canManage ? '<th class="num">操作</th>' : ''}
         </tr></thead>
         <tbody>${list.map((n) => `<tr class="row-click" data-node="${esc(n.id)}">
-            <td><input type="checkbox" class="row-sel" data-id="${esc(n.id)}" aria-label="选择 ${esc(n.name)}"></td>
+            ${canManage ? `<td><input type="checkbox" class="row-sel" data-id="${esc(n.id)}" aria-label="选择 ${esc(n.name)}"></td>` : ''}
             ${nodesRowCells(n)}
-            <td class="num"><div class="row-actions">
+            ${canManage ? `<td class="num"><div class="row-actions">
               ${n.agentOutdated ? `<button class="btn tiny primary" data-node-upgrade="${esc(n.id)}" title="获取该机器的 Agent 升级命令">升级</button>` : ''}
               <button class="btn tiny" data-node-edit="${esc(n.id)}">编辑</button>
               <button class="btn tiny" data-node-agent="${esc(n.id)}">接入</button>
-            </div></td>
-          </tr>`).join('') || `<tr><td colspan="13" class="cell-empty">${emptyNodes}</td></tr>`}</tbody>
+            </div></td>` : ''}
+          </tr>`).join('') || `<tr><td colspan="${canManage ? 13 : 11}" class="cell-empty">${emptyNodes}</td></tr>`}</tbody>
       </table></div>`}
     </section>`;
   bindNodeClicks();

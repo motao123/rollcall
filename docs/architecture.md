@@ -82,7 +82,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 | 文件 | 作用 | 加载方 |
 |---|---|---|
-| `index.html` + `app-*.js`（18 个） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 17 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
+| `index.html` + `app-*.js`（19 个） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 18 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
 | `status.js` + `status-ui.js` + `ep-shim.js` + `i18n.js` | 公开状态页 | `/status`（自研轻量运行时 13KB：响应式 + vnode/就地 patch；`ep-shim.js` 为纯函数组件，无 Vue；`i18n.js` 为公开页多语言运行时） |
 | `monitor-panel/index.html` → `dist/monitor.{html,css,js}` | 控制台式监控页 | `/monitor`；唯一源在 `monitor-panel/`，改动后必须重跑 `node monitor-panel/build.mjs`；与 `/status` 共用 `i18n.js` 词典与语言切换 |
 | `tokens.css` | 三端共享设计令牌：色板 / 字体栈 / 圆角 / 动效曲线（v1.59.0 唯一来源） | 管理台、`/status`、`/monitor` 均先加载 |
@@ -107,7 +107,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
 | 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；三端引用共享令牌且外壳加载 tokens.css；校验文档断言数、版本号、Go 版本、入口脚本标签、模块导入目标、import/export 契约、顶层重名、模块卫生（无未使用导入、无死导出）与状态页英文词典覆盖率/占位符（共 37 项） |
-| JS 静态检查 | `npm ci && npm run lint:js`（ESLint 10 + globals，devDependency）/ CI `test` | 管理台 18 个原生 ES 模块与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则聚焦逻辑错误与模块卫生：`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`；不启用风格类规则；公开页经典脚本（`status.js` 等依赖 `tr()` 全局）暂不在配置内；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入 |
+| JS 静态检查 | `npm ci && npm run lint:js`（ESLint 10 + globals，devDependency）/ CI `test` | 管理台 19 个原生 ES 模块与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则聚焦逻辑错误与模块卫生：`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`；不启用风格类规则；公开页经典脚本（`status.js` 等依赖 `tr()` 全局）暂不在配置内；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入 |
 | 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级、窄屏滚动提示与卡片分块、共享令牌、Toast 队列与消息记录、命令面板与运行诊断、表头吸顶与边缘渐隐、公开页窄屏折叠（共 64 条断言，示例数据按情形命中 62–64 条，全部通过） |
 | 配色 | `node tools/check-contrast.mjs` | 解析 tokens.css 深浅色板 + style.css 别名做 WCAG 对比度（fail=0） |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
@@ -272,3 +272,15 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 团队模型 | `internal/auth/team.go` | `TeamUser` 新增 `source`（空或 `oidc`）与 `subject`（`source=oidc` 时必填 ≤256），`AdminView` / `PublicInfo` 下发 `source`（无哈希）；`team-users.json` 既有格式兼容（omitempty） |
 | 出站安全 | `newOIDCHTTPClient`、Config `OIDCAllowPrivate`（main 传入 `*allowPrivateNotify`） | 固定 10 秒超时、`CheckRedirect` 返回 `http.ErrUseLastResponse`（不跟随重定向）、拨号走 `netguard.Policy.DialContext`（默认拒绝回环 / 私网，复用 `-allow-private-notify`）；发现文档 / JWKS / 令牌响应读取上限 1MB |
 | 登录层与管理台 | `dist/app.js`（`#gateSSO` 按钮 + `/api/auth/oidc/status` 探测 + `?oidc=error` 中文提示与地址栏清理）、`dist/app-settings-view.js`（`ssoSectionHTML`）、`dist/app-team.js`（`bindSSOUI`）、`dist/style.css`（`.login-passkey-btn[hidden]{display:none!important}` 同时修正 Passkey 按钮在未注册时的隐藏） | 设置 → 账号安全 → 单点登录区块：Issuer / Client ID / Client Secret（只显示已保存占位与清除勾选）/ 按钮文案 / Scopes / 邮箱域名 / 自动开通与默认角色 / 启用开关 / 回调地址提示 / 测试连接 / 保存；团队成员列表对 SSO 成员显示 `SSO` 徽标 |
+
+## 21. v1.72.0 团队成员两步验证（TOTP）与主视图角色化呈现
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 团队模型 | `internal/auth/team.go`（`TeamUser` 新增 `totpSecret` / `totpEnabled` / `lastTotpStep`，omitempty）、`team_totp_test.go` | 未确认密钥允许保存；`validate` 归一化密钥并校验 base32 ≥128 位、已启用必须有有效密钥、时间步非负；`PublicInfo` 的 `totpEnabled` 反映真实状态，`AdminView` 增加 `totpEnabled`（永不含密钥 / 哈希）；`team-users.json` 向后兼容 |
+| 鉴权级别 | `internal/web/web.go`（`authSelf` 级别、`requireSessionOnly`） | `authSelf`（`self`）只接受有效面板会话（主账号或任意角色成员）+ `X-Requested-With`；管理令牌、Basic 凭据与 API 令牌一律 401；路由 `/api/admin/me/totp` 登记为该级别；`web_test.go` 鉴权矩阵同步 |
+| 自助接口 | `internal/web/team_totp.go`（`handleMyTOTP`、`saveTeamMemberLocked`） | `POST /api/admin/me/totp`：每步都验证当前密码；`setup` 生成密钥返回 `secret` / `otpauth`（不启用）；`enable` 校验动态码后启用；`disable` 校验并消费动态码后清空密钥与时间步；不修改 `updatedAt`（不踢当前会话）；主账号调用返回 400 提示走账号安全页；响应只含 `PublicInfo`（无密钥） |
+| 成员密码登录 | `internal/web/auth.go`（`finishTeamLogin(w,r,m,totp)`） | 成员 `TOTPEnabled` 时：缺码返回 401 `{error, totpRequired:true}`（前端复用登录层的验证码步骤）；错码 401；在 `teamMu` 内原子校验密钥一致性与 `step > lastTotpStep` 后落盘消费，重放 401 并写失败审计；登录通知按是否启用 TOTP 记为「密码 + 动态验证码」；OIDC / SSO 登录不经过该路径（外部 IdP 认证） |
+| 我的账号页面 | `internal/web/dist/app-my.js`（新模块）、`app.js` 路由 `account`、`index.html` 用户菜单「我的账号」、`frontend_src_test.go` 清单 | 所有登录角色可访问 `#/account`：成员查看账号信息与角色、自助启用（当前密码 → 生成密钥 → 动态码确认）/ 停用（当前密码 + 动态码）TOTP；主账号显示引导按钮跳转 `设置 → 账号安全`；模块总数 18 → 19（`app.js` + 其余 18 个） |
+| 主视图角色化 | `app-views-overview.js`、`app-views-detail.js`、`app-views-services.js`、`app-views-assets.js`、`app-views-alerts.js`、`app-settings-view.js` | 概览：隐藏「接入节点」、行内编辑 / 接入 / 升级入口；节点列表：隐藏接入 / Nezha 迁移 / 批量操作条 / 勾选列 / 操作列（升级徽标对非管理员改为不可点）；节点详情：隐藏编辑资产 / 接入令牌 / 资产编辑 / 流量校正与配额设置；服务：隐藏新增探测与操作列；台账：隐藏续费登记 / 行操作 / 删除续费 / 操作列，节点对比星标改为只读；告警：隐藏规则模板 / 新增 / 开关 / 编辑 / 删除（运维保留静默与确认）；主账号团队成员列表对启用 TOTP 的成员显示 `2FA` 徽标 |
+| 测试 | `internal/web/team_totp_test.go`、`internal/auth/team_totp_test.go`、`.auth/v172-ui-check.mjs` | 权限边界（匿名 / 管理令牌 / API 令牌 401、主账号 400、缺同源头 403）、错误密码 403、setup/enable/disable、密码登录缺码 / 错码 / 上一步码成功 / 重放拒绝 / 当前步码成功、邮箱登录、改角色后旧会话失效且仍要求动态码、viewer 角色可自助启用、OIDC 登录绕过 TOTP；浏览器端到端 30 项（只读 / 运维 / 主账号三视角按钮显隐、我的账号、TOTP 启用与登录、390px 无溢出、清理）与 `ui-check` 62/62 |

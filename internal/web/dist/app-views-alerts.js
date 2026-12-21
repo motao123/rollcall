@@ -73,10 +73,10 @@ export async function viewAlerts() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">告警规则</h2>
-        ${sectionActions(`${filteredRules.length}/${rulesAll.length} 条 · 阈值、持续时间与级别均可调整`, '<button class="btn sm" id="ruleTplBtn">规则模板</button> <button class="btn sm primary" id="addRuleBtn">＋ 新增规则</button>')}
+        ${sectionActions(`${filteredRules.length}/${rulesAll.length} 条 · 阈值、持续时间与级别均可调整`, canManage ? '<button class="btn sm" id="ruleTplBtn">规则模板</button> <button class="btn sm primary" id="addRuleBtn">＋ 新增规则</button>' : '')}
       </div>
       <div class="table-wrap"><table class="alerts-table" data-page-size="10">
-        <thead><tr><th>规则</th><th>条件</th><th class="num">持续</th><th>级别</th><th class="num">启用</th><th class="num">操作</th></tr></thead>
+        <thead><tr><th>规则</th><th>条件</th><th class="num">持续</th><th>级别</th><th class="num">启用</th>${(canManage || canOperate) ? '<th class="num">操作</th>' : ''}</tr></thead>
         <tbody>${filteredRules.map((r) => {
           const m = metricMap[r.metric];
           const unit = m ? m.unit : '';
@@ -91,15 +91,17 @@ export async function viewAlerts() {
             <td class="num">${durText(r.duration)}</td>
             <td><span class="badge ${r.severity === 'critical' ? 'crit' : r.severity === 'warn' ? 'warn' : 'mute'}">${sevLabel[r.severity] || r.severity}</span></td>
             <td class="num">
-              <label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? ' checked' : ''}><span></span></label>
+              ${canManage
+                ? `<label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? ' checked' : ''}><span></span></label>`
+                : `<span class="badge ${r.enabled ? 'ok' : 'mute'}">${r.enabled ? '启用' : '停用'}</span>`}
             </td>
-            <td class="num" data-s="white-space:nowrap">
-              <button class="btn tiny" data-rule-silence="${esc(r.id)}">${sil ? '静默设置' : '静默'}</button>
-              <button class="btn tiny" data-rule-edit="${esc(r.id)}">编辑</button>
-              <button class="btn tiny danger" data-rule-del="${esc(r.id)}">删除</button>
-            </td>
+            ${(canManage || canOperate) ? `<td class="num" data-s="white-space:nowrap">
+              ${canOperate ? `<button class="btn tiny" data-rule-silence="${esc(r.id)}">${sil ? '静默设置' : '静默'}</button>` : ''}
+              ${canManage ? `<button class="btn tiny" data-rule-edit="${esc(r.id)}">编辑</button>
+              <button class="btn tiny danger" data-rule-del="${esc(r.id)}">删除</button>` : ''}
+            </td>` : ''}
           </tr>`;
-        }).join('') || `<tr><td colspan="6" class="cell-empty">${state.search ? emptyForSearch('规则') : emptyStateHTML('还没有告警规则', { hint: '点击右上角「规则模板」选择常用规则，或「＋ 新增规则」自定义阈值与级别。' })}</td></tr>`}</tbody>
+        }).join('') || `<tr><td colspan="${(canManage || canOperate) ? 6 : 5}" class="cell-empty">${state.search ? emptyForSearch('规则') : emptyStateHTML('还没有告警规则', { hint: canManage ? '点击右上角「规则模板」选择常用规则，或「＋ 新增规则」自定义阈值与级别。' : '尚未配置告警规则，请联系管理员配置。' })}</td></tr>`}</tbody>
       </table></div>
     </section>
 
@@ -197,10 +199,13 @@ export async function viewAlerts() {
     };
   });
 
-  $('#addRuleBtn').onclick = () => {
-    if (!canManage) { toast('当前角色无权创建 / 编辑告警规则（需要管理员或主账号）', 'err'); return; }
-    openRuleDialog(null, meta, nodes);
-  };
+  const addRuleBtn = $('#addRuleBtn');
+  if (addRuleBtn) {
+    addRuleBtn.onclick = () => {
+      if (!canManage) { toast('当前角色无权创建 / 编辑告警规则（需要管理员或主账号）', 'err'); return; }
+      openRuleDialog(null, meta, nodes);
+    };
+  }
 
   const ruleTplBtn = $('#ruleTplBtn');
   if (ruleTplBtn) {

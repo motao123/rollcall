@@ -2,12 +2,14 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, api, bytes, emptyForSearch, emptyStateHTML, esc, localDate, matchesSearch, nodeState, rate, sectionActions, state, withBusy } from './app-core.js';
+import { $, $$, api, bytes, emptyForSearch, emptyStateHTML, esc, isAdminRole, localDate, matchesSearch, nodeState, rate, sectionActions, state, withBusy } from './app-core.js';
 import { kpi, tbar } from './app-ui.js';
 import { adminApi, field, formData, selectField, toast } from './app-admin.js';
 import { editNodeById, modalConfirm, openDialog } from './app-statuspage.js';
 
 export async function viewAssets() {
+  // 角色分层：续费登记 / 删除与资产编辑均为管理动作（管理员 / 主账号）。
+  const canManage = isAdminRole();
   const [d, renewals] = await Promise.all([
     api('/api/assets'),
     api('/api/renewals').catch(() => []),
@@ -55,7 +57,7 @@ export async function viewAssets() {
           ? `<div class="renew-item renew-paid">
               <span class="renew-date mono">${esc(e.date.slice(8))}</span>
               <span class="renew-name">${esc(e.node)}<span class="renew-note">续费 ${e.currency === 'CNY' ? '¥' : '$'}${e.amount}</span></span>
-              <button class="icon-btn renew-del" data-del-renew="${esc(e.id)}" title="删除续费记录">×</button>
+              ${canManage ? `<button class="icon-btn renew-del" data-del-renew="${esc(e.id)}" title="删除续费记录">×</button>` : ''}
             </div>`
           : `<div class="renew-item">
               <span class="renew-date mono">${esc(e.date.slice(8))}</span>
@@ -79,7 +81,7 @@ export async function viewAssets() {
       </div>
       <div class="table-wrap"><table class="assets-table" data-page-size="10">
         <thead><tr><th>节点</th><th>服务商</th><th>位置</th><th>系统</th>
-          <th>到期日</th><th class="num" title="距到期剩余天数">剩余</th><th class="num" title="年付折算的续费价格">续费</th><th class="num" title="周期价格按月摊销">月摊</th><th class="num" title="按剩余天数折算的未消耗价值">剩余价值</th><th class="num">操作</th></tr></thead>
+          <th>到期日</th><th class="num" title="距到期剩余天数">剩余</th><th class="num" title="年付折算的续费价格">续费</th><th class="num" title="周期价格按月摊销">月摊</th><th class="num" title="按剩余天数折算的未消耗价值">剩余价值</th>${canManage ? '<th class="num">操作</th>' : ''}</tr></thead>
         <tbody>${rows.map((r) => {
           const d2 = r.days;
           const cls = !d2 ? 'mute' : d2 <= 7 ? 'crit' : d2 <= 30 ? 'warn' : 'ok';
@@ -93,12 +95,12 @@ export async function viewAssets() {
             <td class="num mono">${r.price ? (r.currency === 'CNY' ? '¥' : '$') + r.price : '—'}</td>
             <td class="num mono">$${(r.monthly || 0).toFixed(1)}</td>
             <td class="num mono">${r.remaining ? '$' + r.remaining.toFixed(1) : '—'}</td>
-            <td class="num row-actions">
+            ${canManage ? `<td class="num row-actions">
               <button class="btn tiny" data-asset-renew="${esc(r.id)}">续费</button>
               <button class="btn tiny" data-asset-edit="${esc(r.id)}">编辑</button>
-            </td>
+            </td>` : ''}
           </tr>`;
-        }).join('') || `<tr><td colspan="10" class="cell-empty">${state.search
+        }).join('') || `<tr><td colspan="${canManage ? 10 : 9}" class="cell-empty">${state.search
           ? emptyForSearch('资产')
           : rowsAll.length
             ? emptyStateHTML('没有匹配的资产', { hint: '检索会匹配节点名、服务商与到期日；换个关键词再试。' })
@@ -108,7 +110,7 @@ export async function viewAssets() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">续费日历</h2>
-        ${sectionActions('未来 12 个月 · 到期日与续费记录', '<button class="btn sm primary" id="addRenewBtn">＋ 登记续费</button>')}
+        ${sectionActions('未来 12 个月 · 到期日与续费记录', canManage ? '<button class="btn sm primary" id="addRenewBtn">＋ 登记续费</button>' : '')}
       </div>
       <div class="renew-grid">${monthHTML}</div>
     </section>`;
@@ -145,7 +147,8 @@ export async function viewAssets() {
     };
   };
 
-  $('#addRenewBtn').onclick = () => openRenew('');
+  const addRenewBtn = $('#addRenewBtn');
+  if (addRenewBtn) addRenewBtn.onclick = () => openRenew('');
   $$('[data-asset-renew]').forEach((b) => {
     b.onclick = () => openRenew(b.dataset.assetRenew);
   });
@@ -186,6 +189,7 @@ export async function viewCompare() {
   const rowsAll = d.nodes || [];
   const rows = rowsAll.filter((n) => matchesSearch([n.name, n.group, n.region, n.country, n.state]));
   const sum = d.summary || {};
+  const canManage = isAdminRole();
   const groups = [...new Set(nodes.map((n) => n.group).filter(Boolean))].sort();
 
   const groupRows = (sum.groups || []).map((g) => `<tr>
@@ -206,7 +210,9 @@ export async function viewCompare() {
     const st = nodeState({ state: n.state, online: n.state === 'online', alerts: 0 });
     const days = n.expireAt ? Math.ceil((new Date(n.expireAt + 'T00:00:00') - Date.now()) / 86400000) : null;
     return `<tr class="row-click" data-node="${esc(n.id)}">
-      <td><button class="fav-btn ${n.favorite ? 'on' : ''}" data-fav-node="${esc(n.id)}" data-fav="${n.favorite ? '1' : '0'}" title="${n.favorite ? '取消收藏' : '收藏'}">${n.favorite ? '★' : '☆'}</button></td>
+      <td>${canManage
+        ? `<button class="fav-btn ${n.favorite ? 'on' : ''}" data-fav-node="${esc(n.id)}" data-fav="${n.favorite ? '1' : '0'}" title="${n.favorite ? '取消收藏' : '收藏'}">${n.favorite ? '★' : '☆'}</button>`
+        : `<span class="fav-btn ${n.favorite ? 'on' : ''}" title="${n.favorite ? '已收藏' : '未收藏'}">${n.favorite ? '★' : '☆'}</span>`}</td>
       <td class="strong">${esc(n.name)}${days != null && days <= 30 ? ` <span class="badge ${days <= 7 ? 'crit' : 'warn'}">${days < 0 ? '已过期' : days + ' 天'}</span>` : ''}</td>
       <td><span class="dot ${st.tone}"></span> ${esc(st.text)}</td>
       <td>${esc(n.group || '—')}</td>
@@ -234,7 +240,7 @@ export async function viewCompare() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">节点对比</h2>
-        <span class="section-meta">共 ${rows.length}/${rowsAll.length} 台 · 点击星标收藏，点击行查看详情</span>
+        <span class="section-meta">共 ${rows.length}/${rowsAll.length} 台 · ${canManage ? '点击星标收藏，' : ''}点击行查看详情</span>
       </div>
       <div class="filter-bar compare-filter">
         <label class="field field-inline">

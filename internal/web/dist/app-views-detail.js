@@ -2,7 +2,7 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, ago, api, areaChart, bytes, clock, copyText, dur, esc, nodeState, pct, rate, state, trafficModeLabel } from './app-core.js';
+import { $, $$, ago, api, areaChart, bytes, clock, copyText, dur, esc, isAdminRole, nodeState, pct, rate, state, trafficModeLabel } from './app-core.js';
 import { adminApi, toast } from './app-admin.js';
 import { loginStateHtml, openTrafficAdjustDialog } from './app-views-overview.js';
 import { showAgentConfig } from './app-settings-agent.js';
@@ -31,6 +31,8 @@ export async function viewNodeDetail(id) {
     if (pair[2]) state.data.nodes = pair[2];
   }
   state.detailSig = JSON.stringify([detail, series]);
+  // 角色分层：编辑资产 / 接入令牌 / 流量校正与配额设置均为管理动作（管理员 / 主账号）。
+  const canManage = isAdminRole();
   const n = detail.node, host = detail.host || {};
   const pts = series.points || [];
   const resolution = series.resolution || 'raw';
@@ -205,8 +207,7 @@ export async function viewNodeDetail(id) {
         </div>
         ${resolution !== 'raw' ? `<span class="section-meta" title="长范围不返回全部原始点">${({ '1m': '已按 1 分钟桶聚合，每点为桶内均值（网络为增量）', '5m': '已按 5 分钟桶聚合，每点为桶内均值（网络为增量）', '1h': '已按 1 小时桶聚合，每点为桶内均值（网络为增量）' })[resolution] || ''}</span>` : ''}
         <button class="btn sm" id="nodeCopyBtn" type="button">复制摘要</button>
-        <button class="btn sm" id="nodeEditBtn" type="button">编辑资产</button>
-        <button class="btn sm" id="nodeAgentBtn" type="button">接入/令牌</button>
+        ${canManage ? '<button class="btn sm" id="nodeEditBtn" type="button">编辑资产</button>\n        <button class="btn sm" id="nodeAgentBtn" type="button">接入/令牌</button>' : ''}
       </div>
     </div>
 
@@ -291,7 +292,7 @@ export async function viewNodeDetail(id) {
         <div class="panel panel-pad">
           <div class="panel-head">
             <span class="panel-title">资产</span>
-            <button class="btn tiny" id="assetEditBtn" type="button">编辑</button>
+            ${canManage ? '<button class="btn tiny" id="assetEditBtn" type="button">编辑</button>' : ''}
           </div>
           <div class="info-list">
             <div class="info-row"><span class="info-k">服务商</span><span class="info-v">${esc(n.provider || '—')}</span></div>
@@ -305,10 +306,10 @@ export async function viewNodeDetail(id) {
         <div class="panel panel-pad">
           <div class="panel-head">
             <span class="panel-title">流量配额</span>
-            <div class="row-actions">
+            ${canManage ? `<div class="row-actions">
               <button class="btn tiny" id="quotaAdjustBtn" type="button" title="把本周期已用量直接改成服务商面板上的数字">校正本期</button>
               <button class="btn tiny" id="quotaEditBtn" type="button">设置</button>
-            </div>
+            </div>` : ''}
           </div>
           ${quotaBytes > 0 ? `
             <div data-s="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px">
@@ -319,7 +320,7 @@ export async function viewNodeDetail(id) {
             <div class="field-hint" data-s="margin-top:6px">已用 ${quotaPctVal.toFixed(1)}% · 口径 ${esc(trafficMode)}${traffic.cycleStart ? ' · 周期起点 ' + clock(traffic.cycleStart) : ''}</div>
             ${traffic.incomplete ? '<div class="field-hint" data-s="color:var(--warn);margin-top:4px">⚠ 本周期经历过网卡集合变更（如 WARP/多 WAN 切换），计数可能不准——用「校正本期」按服务商面板数字修正。</div>' : ''}
           ` : `
-            <div class="field-hint">未设置月度配额。可在 <a href="#/settings">设置 → 节点管理 → 编辑</a> 中填写，超过阈值时由「流量配额使用率」规则告警。</div>
+            <div class="field-hint">${canManage ? '未设置月度配额。可在 <a href="#/settings">设置 → 节点管理 → 编辑</a> 中填写，超过阈值时由「流量配额使用率」规则告警。' : '未设置月度配额。'}</div>
           `}
         </div>
 
