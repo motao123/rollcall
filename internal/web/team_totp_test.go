@@ -137,20 +137,27 @@ func TestMemberTOTPSelfServiceAndLogin(t *testing.T) {
 	if code, ck, out := memberTOTPLogin(h, "alice", teamOperPwd, wrongTOTP(setup.Secret, time.Now())); code != http.StatusUnauthorized || ck != nil || !strings.Contains(out["error"].(string), "动态验证码错误") {
 		t.Fatalf("错误动态码应 401: %d %v ck=%v", code, out, ck)
 	}
-	// 用「上一步」的码登录成功，再重放同一码被拒，然后用当前步的码再登录成功
-	prevCode, err := auth.TOTPCode(setup.Secret, time.Now().Add(-30*time.Second))
+	// 先用「当前步」的码登录成功，再重放同一码被拒，然后用「下一步」的码
+	// （校验允许 ±1 步时钟偏差，所以在当前步尚未要求等待时即可用）再登录成功。
+	// 断言不依赖墙钟恰好落在 30 秒窗口中间：无论步骤边界是否在请求之间跨过，
+	// 当前步码在 30 秒内始终落在 ±1 窗口内，下一步码在 60 秒内同样有效——
+	// 旧写法用「上一步」码，跨边界时会被挤出窗口导致偶发失败（race 下实测）。
+	firstCode, err := auth.TOTPCode(setup.Secret, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, ck, out := memberTOTPLogin(h, "alice", teamOperPwd, prevCode); code != http.StatusOK || ck == nil || out["authenticated"] != true {
-		t.Fatalf("密码 + 上一步动态码应登录成功: %d %v ck=%v", code, out, ck)
+	if code, ck, out := memberTOTPLogin(h, "alice", teamOperPwd, firstCode); code != http.StatusOK || ck == nil || out["authenticated"] != true {
+		t.Fatalf("密码 + 当前步动态码应登录成功: %d %v ck=%v", code, out, ck)
 	}
-	if code, ck, out := memberTOTPLogin(h, "alice", teamOperPwd, prevCode); code != http.StatusUnauthorized || ck != nil || !strings.Contains(out["error"].(string), "已使用") {
+	if code, ck, out := memberTOTPLogin(h, "alice", teamOperPwd, firstCode); code != http.StatusUnauthorized || ck != nil || !strings.Contains(out["error"].(string), "已使用") {
 		t.Fatalf("重放同一动态码应被拒: %d %v ck=%v", code, out, ck)
 	}
-	curCode2, _ := auth.TOTPCode(setup.Secret, time.Now())
-	if code, ck, out := memberTOTPLogin(h, "alice@example.com", teamOperPwd, curCode2); code != http.StatusOK || ck == nil {
-		t.Fatalf("邮箱 + 当前步动态码应登录成功: %d %v ck=%v", code, out, ck)
+	nextCode, err := auth.TOTPCode(setup.Secret, time.Now().Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, ck, out := memberTOTPLogin(h, "alice@example.com", teamOperPwd, nextCode); code != http.StatusOK || ck == nil {
+		t.Fatalf("邮箱 + 下一步动态码应登录成功: %d %v ck=%v", code, out, ck)
 	}
 
 	// ---- 角色变更使旧会话失效，但两步验证状态保留（下次登录仍要求动态码） ----
