@@ -236,7 +236,7 @@ func (s *Server) accountChange(w http.ResponseWriter, r *http.Request, change fu
 // accountResponse 下发更新后的账号信息；浏览器会话需换发令牌，
 // 否则版本号递增会让当前标签页在下一个请求就被登出。
 func (s *Server) accountResponse(w http.ResponseWriter, r *http.Request, u *auth.User, reissue bool) {
-	resp := map[string]any{"user": u.PublicInfo()}
+	resp := map[string]any{"user": s.userPayload(u.PublicInfo())}
 	if reissue {
 		token, exp, err := s.sessions.Issue(u.Username, u.SessionVersion())
 		if err != nil {

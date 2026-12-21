@@ -39,10 +39,25 @@ func TestTeamRolesAndValidation(t *testing.T) {
 	if good.Email != "v@example.com" {
 		t.Fatalf("邮箱应归一化为小写，实际 %q", good.Email)
 	}
+	// 自定义角色名（v1.73.0）：合法命名仅做语法校验，具体定义是否存在由 web 层判断。
+	for _, ok := range []string{"auditor", "ops-1", "read_only", "a1"} {
+		if !ValidCustomRoleName(ok) {
+			t.Fatalf("自定义角色名 %q 应合法", ok)
+		}
+	}
+	for _, bad := range []string{"", "a", "Owner", "admin", "operator", "viewer", "owner", "1abc", "has space", "x/y", "none", "oidc", "aaaaaaaaaaaaaaaaaaaaaaaaa"} {
+		if ValidCustomRoleName(bad) {
+			t.Fatalf("自定义角色名 %q 不应合法", bad)
+		}
+	}
+	custom := TeamUser{Username: "auditor1", Role: "auditor", PasswordHash: hash, CreatedAt: 1, UpdatedAt: 1}
+	if err := custom.validate(); err != nil {
+		t.Fatalf("符合命名规则的自定义角色成员应通过文件级校验: %v", err)
+	}
 	bad := []TeamUser{
 		{Username: "a", Role: RoleViewer, PasswordHash: hash},                             // 用户名过短
 		{Username: "okname", Role: RoleOwner, PasswordHash: hash},                         // owner 不可分配
-		{Username: "okname", Role: "boss", PasswordHash: hash},                            // 未知角色
+		{Username: "okname", Role: "Bad Role", PasswordHash: hash},                        // 非法角色名（含空格与大写）
 		{Username: "okname", Role: RoleViewer, PasswordHash: "plaintext"},                 // 哈希格式非法
 		{Username: "okname", Role: RoleViewer, PasswordHash: hash, Email: "not-an-email"}, // 邮箱非法
 		{Username: "okname", Role: RoleViewer, PasswordHash: hash, UpdatedAt: -1},         // 时间戳非法

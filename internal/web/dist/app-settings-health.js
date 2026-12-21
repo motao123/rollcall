@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：实例健康卡片、能力矩阵与设置页标签激活/定位
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -21,15 +22,15 @@ let healthTimer = null;
 // healthBody 渲染卡片主体。所有数值都可缺省：老服务端没有该接口时
 // 前端不应整页报错，只是不显示这块。
 export function healthBody(h) {
-  if (!h || !h.nodes) return `<div class="empty">实例状态暂时不可用</div>`;
+  if (!h || !h.nodes) return `${tr("<div class=\"empty\">实例状态暂时不可用</div>")}`;
   const s = h.save || {}, mem = h.memory || {}, rep = h.reports || {};
   const nodes = h.nodes || {}, nt = h.notify || {};
 
   const up = Number(h.uptimeSeconds) || 0;
   const upText = up >= 86400
-    ? `${Math.floor(up / 86400)} 天 ${Math.floor((up % 86400) / 3600)} 小时`
-    : up >= 3600 ? `${Math.floor(up / 3600)} 小时 ${Math.floor((up % 3600) / 60)} 分`
-      : up >= 60 ? `${Math.floor(up / 60)} 分钟` : `${Math.round(up)} 秒`;
+    ? `$${Math.floor(up / 86400)}${tr(" 天 ")}${Math.floor((up % 86400) / 3600)}${tr(" 小时")}`
+    : up >= 3600 ? `$${Math.floor(up / 3600)}${tr(" 小时 ")}${Math.floor((up % 3600) / 60)}${tr(" 分")}`
+      : up >= 60 ? `$${Math.floor(up / 60)}${tr(" 分钟")}` : `$${Math.round(up)}${tr(" 秒")}`;
 
   const expected = Number(rep.expected) || 0;
   const got = Number(rep.last60s) || 0;
@@ -56,42 +57,19 @@ export function healthBody(h) {
     <div class="health-grid">
       <div>
         <div data-s="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <span class="badge mute">${esc(h.version || 'dev')}</span>
-          <span class="badge mute">运行 ${upText}</span>
-          <span class="badge ${nodes.online === nodes.total ? 'ok' : 'warn'}">在线 ${nodes.online}/${nodes.total}</span>
-          <span class="badge mute">限速条目 ${Number(h.limiterEntries) || 0}</span>
-        </div>
-        <div class="field-hint" data-s="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px">
-          <span class="health-stat">内存（堆）：<b class="mono">${bytes(mem.heapAllocBytes)}</b></span>
-          <span class="health-stat">协程：<b class="mono">${Number(h.goroutines) || 0}</b></span>
-          <span class="health-stat">上报（60s）：<b class="mono">${got}</b> / 预期 <b class="mono">${expected}</b></span>
-          <span class="health-stat">速率：<b class="mono">${(Number(rep.perSecond) || 0).toFixed(2)}</b> 次/秒</span>
-          <span class="health-stat">通知队列：<b class="mono">${Number(nt.pending) || 0}</b> 待投递</span>
-          <span class="health-stat">已送达：<b class="mono">${Number(nt.sent) || 0}</b></span>
+          <span class="badge mute">$${esc(h.version || 'dev')}${tr("</span>\n          <span class=\"badge mute\">运行 ")}${upText}</span>
+          <span class="badge $${nodes.online === nodes.total ? 'ok' : 'warn'}${tr("\">在线 ")}${nodes.online}/$${nodes.total}${tr("</span>\n          <span class=\"badge mute\">限速条目 ")}${Number(h.limiterEntries) || 0}${tr("</span>\n        </div>\n        <div class=\"field-hint\" data-s=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px\">\n          <span class=\"health-stat\">内存（堆）：<b class=\"mono\">")}${bytes(mem.heapAllocBytes)}${tr("</b></span>\n          <span class=\"health-stat\">协程：<b class=\"mono\">")}${Number(h.goroutines) || 0}${tr("</b></span>\n          <span class=\"health-stat\">上报（60s）：<b class=\"mono\">")}${got}${tr("</b> / 预期 <b class=\"mono\">")}${expected}${tr("</b></span>\n          <span class=\"health-stat\">速率：<b class=\"mono\">")}${(Number(rep.perSecond) || 0).toFixed(2)}${tr("</b> 次/秒</span>\n          <span class=\"health-stat\">通知队列：<b class=\"mono\">")}${Number(nt.pending) || 0}${tr("</b> 待投递</span>\n          <span class=\"health-stat\">已送达：<b class=\"mono\">")}${Number(nt.sent) || 0}</b></span>
         </div>
         <div data-s="margin-top:10px">
-          <span class="badge ${reportOk ? 'ok' : 'warn'}">${reportOk ? '采集正常' : '采集可能掉队'}</span>
-          <span class="badge ${(Number(s.failures) || 0) === 0 ? 'ok' : 'crit'}">快照失败 ${Number(s.failures) || 0}</span>
-        </div>
-      </div>
-      <div>
-        <div data-s="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
-          <span class="sub-title">最近一次快照</span>
-          <span class="mono" data-s="font-size:11.5px;color:var(--fg-3)">
-            ${(Number(s.lastDurationMs) || 0).toFixed(0)} ms · ${bytes(s.bytes)}
+          <span class="badge $${reportOk ? 'ok' : 'warn'}">$${reportOk ? '采集正常' : '采集可能掉队'}</span>
+          <span class="badge $${(Number(s.failures) || 0) === 0 ? 'ok' : 'crit'}${tr("\">快照失败 ")}${Number(s.failures) || 0}${tr("</span>\n        </div>\n      </div>\n      <div>\n        <div data-s=\"display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px\">\n          <span class=\"sub-title\">最近一次快照</span>\n          <span class=\"mono\" data-s=\"font-size:11.5px;color:var(--fg-3)\">\n            ")}${(Number(s.lastDurationMs) || 0).toFixed(0)} ms · $${bytes(s.bytes)}
           </span>
         </div>
-        ${seg('深拷贝', s.copyMs, 'var(--accent)')}
-        ${seg('JSON', s.marshalMs, 'var(--accent-2)')}
-        ${seg('gzip', s.encodeMs, 'var(--ok)')}
-        ${seg('写盘', s.writeMs, 'var(--fg-3)')}
-        ${Number(s.seriesMs) > 0 ? seg('历史分片', s.seriesMs, 'var(--crit)') : ''}
-        <div class="field-hint" data-s="margin-top:8px">
-          配置与当前态每 60 秒一次，历史分片每 5 分钟一次（各自独立计费）；
-          编码与压缩都在锁外。上次成功：${Number(s.lastSuccessAgoSeconds) || 0} 秒前。
-        </div>
-      </div>
-    </div>`;
+        $${seg('深拷贝', s.copyMs, 'var(--accent)')}
+        $${seg('JSON', s.marshalMs, 'var(--accent-2)')}
+        $${seg('gzip', s.encodeMs, 'var(--ok)')}
+        $${seg('写盘', s.writeMs, 'var(--fg-3)')}
+        $${Number(s.seriesMs) > 0 ? seg('历史分片', s.seriesMs, 'var(--crit)') : ''}${tr("\n        <div class=\"field-hint\" data-s=\"margin-top:8px\">\n          配置与当前态每 60 秒一次，历史分片每 5 分钟一次（各自独立计费）；\n          编码与压缩都在锁外。上次成功：")}${Number(s.lastSuccessAgoSeconds) || 0}${tr(" 秒前。\n        </div>\n      </div>\n    </div>")}`;
 }
 
 async function refreshHealthCard() {
@@ -109,48 +87,48 @@ async function refreshHealthCard() {
 // 能力矩阵：设置页尾部的静态自述。只陈述事实、与 README 功能清单同步维护，
 // 不从接口取数——它是文档，不是状态面板；口径与竞品对照页一致（● ◐ ○ –）。
 const CAP_MATRIX = [
-  ['采集与指标', [
-    ['基础资源指标（CPU / 内存 / Swap / 磁盘 / 负载 / TCP / 进程 / 运行时长 / 网络）', 'yes', '#/nodes', '节点详情 1h–365d 时序图'],
-    ['多挂载点 / 每网卡 / 磁盘 I/O 分项采集', 'yes', '#/nodes', '节点详情可展开'],
-    ['平台范围：仅 Linux 有指标采集', 'part', '', 'Windows/macOS 可接入但无数据（占位实现）'],
-    ['SSH 登录记录（Agent 读 wtmp，只报增量）', 'part', '#/nodes', '依赖节点 sshd 实际写入 wtmp'],
-    ['GPU / 温度 / 容器级指标', 'no', '', '未采集'],
-    ['统计网卡自动过滤（bond 从属 / veth / docker / cni）', 'yes', '', '网卡集合不可手动指定'],
+  [tr("采集与指标"), [
+    [tr("基础资源指标（CPU / 内存 / Swap / 磁盘 / 负载 / TCP / 进程 / 运行时长 / 网络）"), 'yes', '#/nodes', tr("节点详情 1h–365d 时序图")],
+    [tr("多挂载点 / 每网卡 / 磁盘 I/O 分项采集"), 'yes', '#/nodes', tr("节点详情可展开")],
+    [tr("平台范围：仅 Linux 有指标采集"), 'part', '', tr("Windows/macOS 可接入但无数据（占位实现）")],
+    [tr("SSH 登录记录（Agent 读 wtmp，只报增量）"), 'part', '#/nodes', tr("依赖节点 sshd 实际写入 wtmp")],
+    [tr("GPU / 温度 / 容器级指标"), 'no', '', tr("未采集")],
+    [tr("统计网卡自动过滤（bond 从属 / veth / docker / cni）"), 'yes', '', tr("网卡集合不可手动指定")],
   ]],
-  ['服务探测', [
-    ['HTTP(S) / TCP / DNS / ICMP 四种探测', 'yes', '#/services', '异常自动置顶，同目标并排对比'],
-    ['证书到期 / 丢包率 / 抖动指标与阈值告警', 'yes', '#/alerts', '规则模板一键套用'],
-    ['探测由控制端统一发起', 'yes', '#/services', '节点侧探测刻意不做（Agent 单向边界）'],
+  [tr("服务探测"), [
+    [tr("HTTP(S) / TCP / DNS / ICMP 四种探测"), 'yes', '#/services', tr("异常自动置顶，同目标并排对比")],
+    [tr("证书到期 / 丢包率 / 抖动指标与阈值告警"), 'yes', '#/alerts', tr("规则模板一键套用")],
+    [tr("探测由控制端统一发起"), 'yes', '#/services', tr("节点侧探测刻意不做（Agent 单向边界）")],
   ]],
-  ['告警与通知', [
-    ['资源 / 离线 / 流量配额 / 到期 / 延迟 / 丢包 / 抖动规则', 'yes', '#/alerts', '逐规则静默与全局免打扰'],
-    ['10 通知通道 + 本地插件', 'yes', '#/settings', 'Outbox 持久化重试，逐通道测试'],
-    ['IP 变更 / 后台登录 / 多台离线合并通知', 'yes', '#/settings', ''],
+  [tr("告警与通知"), [
+    [tr("资源 / 离线 / 流量配额 / 到期 / 延迟 / 丢包 / 抖动规则"), 'yes', '#/alerts', tr("逐规则静默与全局免打扰")],
+    [tr("10 通知通道 + 本地插件"), 'yes', '#/settings', tr("Outbox 持久化重试，逐通道测试")],
+    [tr("IP 变更 / 后台登录 / 多台离线合并通知"), 'yes', '#/settings', ''],
   ]],
-  ['历史与容量', [
-    ['分层保留：24h 原始 / 7d 1m / 30d 5m / 365d 1h', 'yes', '#/nodes', '长范围自动聚合，不拉全量原始点'],
-    ['加密配置备份 + 自动调度', 'yes', '#/settings', 'AES-256-GCM'],
+  [tr("历史与容量"), [
+    [tr("分层保留：24h 原始 / 7d 1m / 30d 5m / 365d 1h"), 'yes', '#/nodes', tr("长范围自动聚合，不拉全量原始点")],
+    [tr("加密配置备份 + 自动调度"), 'yes', '#/settings', 'AES-256-GCM'],
   ]],
-  ['公开状态页', [
-    ['总开关 + 访问令牌 + 逐台隐藏 + 公开备注', 'yes', '#/statuspage', '默认开启；显式关闭时匿名一律 404'],
-    ['24h 色块 / 历史趋势 / 地图 / 活动流 / 维护窗口 / 事件', 'yes', '#/statuspage', '板块可拖拽排序'],
-    ['主题包（公开页皮肤）', 'part', '#/settings', '脚本与面板同源执行，安装等同授予管理员权限'],
+  [tr("公开状态页"), [
+    [tr("总开关 + 访问令牌 + 逐台隐藏 + 公开备注"), 'yes', '#/statuspage', tr("默认开启；显式关闭时匿名一律 404")],
+    [tr("24h 色块 / 历史趋势 / 地图 / 活动流 / 维护窗口 / 事件"), 'yes', '#/statuspage', tr("板块可拖拽排序")],
+    [tr("主题包（公开页皮肤）"), 'part', '#/settings', tr("脚本与面板同源执行，安装等同授予管理员权限")],
   ]],
-  ['安全', [
-    ['Agent 只读（无 os/exec、无监听端口）', 'yes', '', 'go list -deps 可验证'],
-    ['上报签名（时间戳 + nonce + HMAC-SHA256，可强制）', 'yes', '#/settings', '强制开启后未签名节点被拒绝'],
-    ['Ed25519 发行验签 + Agent 签名自更新 + 自动回滚', 'yes', '#/settings', ''],
-    ['TOTP / 登录失败限速 / 管理操作审计', 'yes', '#/audit', ''],
-    ['Passkey / 安全入口 / 多用户', 'no', '', '未提供；多用户为刻意不做'],
+  [tr("安全"), [
+    [tr("Agent 只读（无 os/exec、无监听端口）"), 'yes', '', tr("go list -deps 可验证")],
+    [tr("上报签名（时间戳 + nonce + HMAC-SHA256，可强制）"), 'yes', '#/settings', tr("强制开启后未签名节点被拒绝")],
+    [tr("Ed25519 发行验签 + Agent 签名自更新 + 自动回滚"), 'yes', '#/settings', ''],
+    [tr("TOTP / 登录失败限速 / 管理操作审计"), 'yes', '#/audit', ''],
+    [tr("Passkey / 安全入口 / 多用户"), 'no', '', tr("未提供；多用户为刻意不做")],
   ]],
-  ['接口与集成', [
-    ['作用域 API 令牌 / Prometheus /metrics / CSV 导出', 'yes', '#/settings', ''],
-    ['只读 MCP 服务器（rollcall-mcp，stdio）', 'yes', '#/settings', '7 个只读工具，scopes=read 令牌'],
+  [tr("接口与集成"), [
+    [tr("作用域 API 令牌 / Prometheus /metrics / CSV 导出"), 'yes', '#/settings', ''],
+    [tr("只读 MCP 服务器（rollcall-mcp，stdio）"), 'yes', '#/settings', tr("7 个只读工具，scopes=read 令牌")],
   ]],
-  ['部署', [
-    ['单二进制零外部依赖 / Linux 四架构', 'yes', '', 'amd64 / arm64 / arm / 386'],
-    ['Docker（Dockerfile 自行构建）', 'yes', '', 'docker build --build-arg VERSION=vX.Y.Z'],
-    ['一键升级 / 回滚（验签 + 健康检查 + 失败自动回滚）', 'yes', '', 'deploy/rollcall-server-upgrade.sh'],
+  [tr("部署"), [
+    [tr("单二进制零外部依赖 / Linux 四架构"), 'yes', '', 'amd64 / arm64 / arm / 386'],
+    [tr("Docker（Dockerfile 自行构建）"), 'yes', '', 'docker build --build-arg VERSION=vX.Y.Z'],
+    [tr("一键升级 / 回滚（验签 + 健康检查 + 失败自动回滚）"), 'yes', '', 'deploy/rollcall-server-upgrade.sh'],
   ]],
 ];
 
@@ -161,26 +139,12 @@ export function capMatrixHTML() {
       const s = sym[st] || sym.no;
       const label = link ? `<a class="row-link" href="${esc(link)}">${esc(name)}</a>` : esc(name);
       return `<tr><td class="strong">${label}</td>
-        <td class="num"><span class="cap-dot ${s[1]}" title="${st === 'yes' ? '具备' : st === 'part' ? '部分或有前提' : '未提供'}">${s[0]}</span></td>
+        <td class="num"><span class="cap-dot ${s[1]}" title="${st === 'yes' ? tr("具备") : st === 'part' ? tr("部分或有前提") : tr("未提供")}">${s[0]}</span></td>
         <td class="cap-desc">${esc(desc || '—')}</td></tr>`;
     }).join('');
     return `<tr class="cap-group"><td colspan="3">${esc(group)}</td></tr>${trs}`;
   }).join('');
-  return `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">能力矩阵</h2>
-        <span class="section-meta">静态自述 · 与 README 功能清单同步维护</span>
-      </div>
-      <div class="panel panel-pad">
-        <div class="cap-legend">
-          <span><span class="cap-dot cap-yes">●</span> 具备</span>
-          <span><span class="cap-dot cap-part">◐</span> 部分或有前提</span>
-          <span><span class="cap-dot cap-no">○</span> 未提供</span>
-        </div>
-        <div class="table-wrap"><table class="assets-table">
-          <thead><tr><th>能力</th><th class="num">状态</th><th>说明 / 去哪看</th></tr></thead>
-          <tbody>${body}</tbody>
+  return `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">能力矩阵</h2>\n        <span class=\"section-meta\">静态自述 · 与 README 功能清单同步维护</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div class=\"cap-legend\">\n          <span><span class=\"cap-dot cap-yes\">●</span> 具备</span>\n          <span><span class=\"cap-dot cap-part\">◐</span> 部分或有前提</span>\n          <span><span class=\"cap-dot cap-no\">○</span> 未提供</span>\n        </div>\n        <div class=\"table-wrap\"><table class=\"assets-table\">\n          <thead><tr><th>能力</th><th class=\"num\">状态</th><th>说明 / 去哪看</th></tr></thead>\n          <tbody>")}${body}</tbody>
         </table></div>
       </div>
     </section>`;

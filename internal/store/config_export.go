@@ -291,6 +291,10 @@ func (s *Store) ImportConfig(raw []byte) error {
 	// 导入后历史图会显示备份里的旧数据、甚至已删除节点的数据。
 	s.seriesSeq = make(map[string]uint64, len(s.series))
 	s.seriesSaved = make(map[string]uint64, len(s.series))
+	// 追加写状态同样整体重置：下一次 Save 必须重写基础分片并清掉旧日志。
+	s.seriesApplied = make(map[string]int64, len(s.series))
+	s.seriesHasBase = make(map[string]bool, len(s.series))
+	s.seriesLogRows = make(map[string]int, len(s.series))
 	for id, r := range s.series {
 		if r != nil && r.n > 0 {
 			s.seriesSeq[id] = 1

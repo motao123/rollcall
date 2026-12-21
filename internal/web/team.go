@@ -112,9 +112,11 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		s.teamMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"items": items,
-			"max":   auth.MaxTeamUsers,
-			"roles": auth.TeamRoles,
+			"items":       items,
+			"max":         auth.MaxTeamUsers,
+			"roles":       auth.TeamRoles,
+			"customRoles": s.customRoleDefs(),
+			"roleLabels":  s.roleLabelsMap(),
 		})
 
 	case http.MethodPost:
@@ -138,8 +140,8 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if !auth.ValidTeamRole(in.Role) {
-			fail(w, http.StatusBadRequest, "角色必须是 admin / operator / viewer 之一")
+		if !s.validAssignableRole(in.Role) {
+			fail(w, http.StatusBadRequest, "角色必须是 admin / operator / viewer 或已定义的自定义角色")
 			return
 		}
 		if err := auth.ValidatePassword(in.Password); err != nil {
@@ -228,8 +230,8 @@ func (s *Server) handleAdminUserByUsername(w http.ResponseWriter, r *http.Reques
 		nextUser := cur
 		if in.Role != nil {
 			nextUser.Role = strings.TrimSpace(*in.Role)
-			if !auth.ValidTeamRole(nextUser.Role) {
-				fail(w, http.StatusBadRequest, "角色必须是 admin / operator / viewer 之一")
+			if !s.validAssignableRole(nextUser.Role) {
+				fail(w, http.StatusBadRequest, "角色必须是 admin / operator / viewer 或已定义的自定义角色")
 				return
 			}
 		}

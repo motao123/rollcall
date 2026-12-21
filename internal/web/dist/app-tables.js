@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块（按原 app.js 分区行号切分；原生 ES 模块，依赖见文件头 import）
  * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
  * 原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
@@ -109,7 +110,7 @@ function updateTableScrollHint(wrap) {
     hint = document.createElement('div');
     hint.className = 'scroll-hint';
     hint.setAttribute('aria-hidden', 'true');
-    hint.textContent = '左右滑动查看全部列 →';
+    hint.textContent = tr("左右滑动查看全部列 →");
     wrap.after(hint);
     wrap.__scrollHint = hint;
     wrap.addEventListener('scroll', () => syncTableScrollHintState(wrap), { passive: true });
@@ -133,7 +134,7 @@ function bindColumnPicker(table, ths, eligible, hidden) {
   // 按钮文案用「自定义列」而不是单字「列」：单字过于简略，读者无法从按钮
   // 判断它是「选择显示哪些列」的入口（与腾讯云「自定义列」等主流命名一致）。
   // 齿轮图标 + title 进一步说明用途。
-  details.innerHTML = `<summary class="btn tiny col-picker-btn" title="选择要显示的列"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>自定义列</summary><div class="col-menu">${items}</div>`;
+  details.innerHTML = `${tr("<summary class=\"btn tiny col-picker-btn\" title=\"选择要显示的列\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><path d=\"M4 6h16M7 12h10M10 18h4\"/></svg>自定义列</summary><div class=\"col-menu\">")}${items}</div>`;
   wrap.parentNode.insertBefore(details, wrap);
   details.addEventListener('change', (e) => {
     const box = e.target.closest('input[data-col]');
@@ -189,10 +190,8 @@ function applyTablePagination(table) {
   const active = document.activeElement;
   const keepDir = active && pager.contains(active) ? active.dataset.page : '';
   pager.setAttribute('role', 'navigation');
-  pager.setAttribute('aria-label', '表格分页');
-  pager.innerHTML = `<button class="btn tiny" type="button" data-page="-1" aria-label="上一页" ${page <= 1 ? 'disabled' : ''}>上一页</button>
-    <span class="pager-info" aria-live="polite">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${rows.length} 条</span>
-    <button class="btn tiny" type="button" data-page="1" aria-label="下一页" ${page >= pages ? 'disabled' : ''}>下一页</button>`;
+  pager.setAttribute('aria-label', tr("表格分页"));
+  pager.innerHTML = `${tr("<button class=\"btn tiny\" type=\"button\" data-page=\"-1\" aria-label=\"上一页\" ")}${page <= 1 ? 'disabled' : ''}${tr(">上一页</button>\n    <span class=\"pager-info\" aria-live=\"polite\">第 <b class=\"mono\">")}${page}</b> / $${pages}${tr(" 页 · 共 ")}${rows.length}${tr(" 条</span>\n    <button class=\"btn tiny\" type=\"button\" data-page=\"1\" aria-label=\"下一页\" ")}${page >= pages ? 'disabled' : ''}${tr(">下一页</button>")}`;
   if (keepDir) {
     // 翻到首/末页后原方向按钮会变成 disabled，此时把焦点交给另一个按钮。
     const same = pager.querySelector(`button[data-page="${keepDir}"]:not([disabled])`);
@@ -209,7 +208,7 @@ export function enhanceTables() {
     w.dataset.scrollReady = '1';
     w.tabIndex = 0;
     w.setAttribute('role', 'region');
-    w.setAttribute('aria-label', '数据表格区域');
+    w.setAttribute('aria-label', tr("数据表格区域"));
   });
   const tables = $$('#view .table-wrap table');
   tables.forEach((table, idx) => {
@@ -222,13 +221,13 @@ export function enhanceTables() {
     const eligible = [];
     ths.forEach((th, i) => {
       const label = (th.innerText || '').trim();
-      if (!label || label === '操作' || label === 'Actions' || th.querySelector('input')) return;
+      if (!label || label === tr("操作") || label === 'Actions' || th.querySelector('input')) return;
       eligible.push([i, label]);
       th.classList.add('sortable');
       // 保留表头原有的说明性 title（如「在线 / 离线：15 分钟无上报判为离线」），
       // 只在其后追加排序提示，避免覆盖掉字段口径说明。
       const origTitle = (th.getAttribute('title') || '').trim();
-      th.title = origTitle ? origTitle + ' · 点击排序' : '点击排序';
+      th.title = origTitle ? origTitle + tr(" · 点击排序") : tr("点击排序");
       th.tabIndex = 0;
       th.setAttribute('aria-sort', 'none');
       th.addEventListener('click', () => toggleTableSort(table, i));

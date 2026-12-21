@@ -50,7 +50,31 @@ const (
 )
 
 // oidcConfig 是保存在 settings 键 `oidc` 的配置（ClientSecret 永不下发前端）。
+//
+// v1.73.0 起支持多租户身份源（Providers）：主配置之外可再挂最多 8 个命名 OIDC 提供方，
+// 各自拥有独立的 Issuer / ClientID / 密钥 / 默认角色 / 邮箱域名白名单与登录按钮，
+// 对应「一个面板服务多个组织/租户」的 SSO 场景。主配置保持 provider id 为空，
+// 旧端点与旧配置完全兼容。
 type oidcConfig struct {
+	Enabled        bool     `json:"enabled"`
+	Issuer         string   `json:"issuer"`
+	ClientID       string   `json:"clientId"`
+	ClientSecret   string   `json:"clientSecret,omitempty"`
+	Scopes         []string `json:"scopes,omitempty"`
+	ButtonLabel    string   `json:"buttonLabel,omitempty"`
+	AutoProvision  bool     `json:"autoProvision"`
+	DefaultRole    string   `json:"defaultRole,omitempty"`
+	AllowedDomains []string `json:"allowedDomains,omitempty"`
+	// Providers 是额外的租户级 OIDC 身份源（不属于主配置的持久化字段，不递归）。
+	Providers []oidcTenantConfig `json:"providers,omitempty"`
+	// ProviderID 仅运行时使用：当前生效的是哪个租户身份源（空 = 主配置）。
+	ProviderID string `json:"-"`
+}
+
+// oidcTenantConfig 是一个租户级 OIDC 身份源。
+type oidcTenantConfig struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name,omitempty"`
 	Enabled        bool     `json:"enabled"`
 	Issuer         string   `json:"issuer"`
 	ClientID       string   `json:"clientId"`
@@ -62,12 +86,94 @@ type oidcConfig struct {
 	AllowedDomains []string `json:"allowedDomains,omitempty"`
 }
 
+const (
+	maxOIDCTenants     = 8
+	oidcTenantIDMaxLen = 24
+)
+
+// normalizeOIDCTenantID 规整租户身份源 ID（小写字母开头，字母/数字/-/_，2–24 位，保留 default）。
+func normalizeOIDCTenantID(raw string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if len(v) < 2 || len(v) > oidcTenantIDMaxLen || v[0] < 'a' || v[0] > 'z' {
+		return ""
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '_' {
+			return ""
+		}
+	}
+	if v == "default" || v == "primary" || v == "saml" {
+		return ""
+	}
+	return v
+}
+
+// tenantConfig 返回指定租户身份源的有效配置（id 为空=主配置）。
+// ok=false 表示租户不存在、未启用或缺少必要字段（fail closed）。
+func (cfg oidcConfig) tenantConfig(id string) (oidcConfig, bool) {
+	if id == "" {
+		out := cfg
+		out.Providers = nil
+		out.ProviderID = ""
+		if !out.Enabled || strings.TrimSpace(out.Issuer) == "" || strings.TrimSpace(out.ClientID) == "" {
+			return oidcConfig{}, false
+		}
+		return out, true
+	}
+	for _, p := range cfg.Providers {
+		if p.ID != id {
+			continue
+		}
+		if !p.Enabled || strings.TrimSpace(p.Issuer) == "" || strings.TrimSpace(p.ClientID) == "" {
+			return oidcConfig{}, false
+		}
+		out := oidcConfig{
+			Enabled: true, Issuer: p.Issuer, ClientID: p.ClientID, ClientSecret: p.ClientSecret,
+			Scopes: p.Scopes, ButtonLabel: p.ButtonLabel, AutoProvision: p.AutoProvision,
+			DefaultRole: p.DefaultRole, AllowedDomains: p.AllowedDomains, ProviderID: p.ID,
+		}
+		if len(out.Scopes) == 0 {
+			out.Scopes = []string{"openid", "profile", "email"}
+		}
+		if strings.TrimSpace(out.ButtonLabel) == "" {
+			if strings.TrimSpace(p.Name) != "" {
+				out.ButtonLabel = "使用 " + strings.TrimSpace(p.Name) + " 登录"
+			} else {
+				out.ButtonLabel = oidcDefaultLabel
+			}
+		}
+		if strings.TrimSpace(out.DefaultRole) == "" {
+			out.DefaultRole = auth.RoleViewer
+		}
+		return out, true
+	}
+	return oidcConfig{}, false
+}
+
+// publicTenants 返回公开可展示的已启用身份源列表（供登录层渲染按钮）。
+func (cfg oidcConfig) publicTenants() []map[string]any {
+	out := []map[string]any{}
+	if t, ok := cfg.tenantConfig(""); ok {
+		out = append(out, map[string]any{"id": "", "label": t.ButtonLabel})
+	}
+	for _, p := range cfg.Providers {
+		if t, ok := cfg.tenantConfig(p.ID); ok {
+			out = append(out, map[string]any{"id": t.ProviderID, "label": t.ButtonLabel})
+		}
+	}
+	return out
+}
+
 // oidcLoginState 是一次进行中的 SSO 登录上下文（state → 期望的 nonce / PKCE / 回调地址）。
 type oidcLoginState struct {
 	nonce       string
 	verifier    string
 	redirectURI string
 	exp         time.Time
+	// cfg 是发起登录时解析出的生效配置快照（含具体租户身份源），
+	// 回调只能用它，不能再用管理员之后修改过的配置。
+	cfg oidcConfig
 }
 
 // oidcMetaCache 缓存提供方发现文档与 JWKS。
@@ -158,7 +264,7 @@ func normalizeOIDCScopes(in []string) ([]string, string) {
 }
 
 // normalizeOIDCConfig 归一化并校验配置；返回中文错误信息（空串表示通过）。
-func normalizeOIDCConfig(cfg *oidcConfig) string {
+func normalizeOIDCConfig(cfg *oidcConfig, validRole func(string) bool) string {
 	cfg.Issuer = strings.TrimSpace(cfg.Issuer)
 	if cfg.Issuer != "" {
 		norm, err := oidc.NormalizeIssuer(cfg.Issuer)
@@ -199,8 +305,12 @@ func normalizeOIDCConfig(cfg *oidcConfig) string {
 	if cfg.DefaultRole == "" {
 		cfg.DefaultRole = auth.RoleViewer
 	}
-	if !auth.ValidTeamRole(cfg.DefaultRole) {
-		return "默认角色必须是 admin / operator / viewer 之一"
+	okRole := auth.ValidTeamRole(cfg.DefaultRole)
+	if !okRole && validRole != nil {
+		okRole = validRole(cfg.DefaultRole)
+	}
+	if !okRole {
+		return "默认角色必须是 admin / operator / viewer 或已定义的自定义角色"
 	}
 	domains := make([]string, 0, len(cfg.AllowedDomains))
 	seen := make(map[string]bool, len(cfg.AllowedDomains))
@@ -224,6 +334,86 @@ func normalizeOIDCConfig(cfg *oidcConfig) string {
 	}
 	cfg.AllowedDomains = domains
 	return ""
+}
+
+// normalizeOIDCTenants 归一化并校验租户级 OIDC 身份源列表。
+func normalizeOIDCTenants(cfg *oidcConfig, validRole func(string) bool) string {
+	if len(cfg.Providers) > maxOIDCTenants {
+		return fmt.Sprintf("租户身份源最多 %d 个", maxOIDCTenants)
+	}
+	seen := map[string]bool{}
+	out := make([]oidcTenantConfig, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		id := normalizeOIDCTenantID(p.ID)
+		if id == "" {
+			return "租户身份源 ID 无效（2–24 位小写字母开头，仅字母/数字/-/_，保留 default/primary/saml）"
+		}
+		if seen[id] {
+			return "租户身份源 ID 重复：" + id
+		}
+		seen[id] = true
+		p.ID = id
+		p.Name = strings.TrimSpace(p.Name)
+		if len([]rune(p.Name)) > 40 {
+			return "身份源 " + id + " 的名称不能超过 40 个字符"
+		}
+		tmp := oidcConfig{
+			Enabled: p.Enabled, Issuer: p.Issuer, ClientID: p.ClientID, ClientSecret: p.ClientSecret,
+			Scopes: p.Scopes, ButtonLabel: p.ButtonLabel, AutoProvision: p.AutoProvision,
+			DefaultRole: p.DefaultRole, AllowedDomains: p.AllowedDomains,
+		}
+		if strings.TrimSpace(tmp.ButtonLabel) == "" && p.Name != "" {
+			tmp.ButtonLabel = "使用 " + p.Name + " 登录"
+		}
+		if msg := normalizeOIDCConfig(&tmp, validRole); msg != "" {
+			return "身份源 " + id + "：" + msg
+		}
+		p.Enabled = tmp.Enabled
+		p.Issuer = tmp.Issuer
+		p.ClientID = tmp.ClientID
+		p.ClientSecret = tmp.ClientSecret
+		p.Scopes = tmp.Scopes
+		p.ButtonLabel = tmp.ButtonLabel
+		p.AutoProvision = tmp.AutoProvision
+		p.DefaultRole = tmp.DefaultRole
+		p.AllowedDomains = tmp.AllowedDomains
+		out = append(out, p)
+	}
+	cfg.Providers = out
+	return ""
+}
+
+// oidcProvidersAdminView 返回租户身份源的管理视图（不包含 Client Secret 原文）。
+func (s *Server) oidcProvidersAdminView(cfg oidcConfig) []map[string]any {
+	out := make([]map[string]any, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		domains := p.AllowedDomains
+		if domains == nil {
+			domains = []string{}
+		}
+		scopes := p.Scopes
+		if len(scopes) == 0 {
+			scopes = []string{"openid", "profile", "email"}
+		}
+		label := p.ButtonLabel
+		if label == "" {
+			if p.Name != "" {
+				label = "使用 " + p.Name + " 登录"
+			} else {
+				label = oidcDefaultLabel
+			}
+		}
+		role := p.DefaultRole
+		if role == "" {
+			role = auth.RoleViewer
+		}
+		out = append(out, map[string]any{
+			"id": p.ID, "name": p.Name, "enabled": p.Enabled, "issuer": p.Issuer, "clientId": p.ClientID,
+			"clientSecretSet": p.ClientSecret != "", "scopes": scopes, "buttonLabel": label,
+			"autoProvision": p.AutoProvision, "defaultRole": role, "allowedDomains": domains,
+		})
+	}
+	return out
 }
 
 // invalidateOIDCMeta 清空提供方缓存（配置保存后调用，使新 Issuer 立即生效）。
@@ -284,8 +474,12 @@ func (s *Server) handleOIDCStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	cfg := s.oidcConfig()
-	enabled := cfg.Enabled && cfg.Issuer != "" && cfg.ClientID != ""
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled, "label": cfg.ButtonLabel})
+	tenants := cfg.publicTenants()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":   len(tenants) > 0,
+		"label":     cfg.ButtonLabel,
+		"providers": tenants,
+	})
 }
 
 // handleOIDCLogin 生成 state / nonce / PKCE，302 到提供方授权端点。
@@ -295,8 +489,10 @@ func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	cfg := s.oidcConfig()
-	if !cfg.Enabled || cfg.Issuer == "" || cfg.ClientID == "" {
+	rawCfg := s.oidcConfig()
+	providerID := strings.TrimSpace(r.URL.Query().Get("provider"))
+	cfg, cfgOK := rawCfg.tenantConfig(providerID)
+	if !cfgOK || providerID != cfg.ProviderID {
 		fail(w, http.StatusNotFound, "SSO 未启用")
 		return
 	}
@@ -337,7 +533,7 @@ func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.oidcStates[state] = oidcLoginState{
-		nonce: nonce, verifier: verifier, redirectURI: redirectURI, exp: now.Add(oidcStateTTL),
+		nonce: nonce, verifier: verifier, redirectURI: redirectURI, exp: now.Add(oidcStateTTL), cfg: cfg,
 	}
 	s.oidcMu.Unlock()
 	// state Cookie 用 SameSite=Lax：从提供方站点 302 回到 /api/auth/oidc/callback 属跨站顶层导航，
@@ -382,7 +578,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	cfg := s.oidcConfig()
-	if !cfg.Enabled || cfg.Issuer == "" || cfg.ClientID == "" {
+	if !cfg.Enabled && len(cfg.Providers) == 0 && cfg.Issuer == "" {
 		fail(w, http.StatusNotFound, "SSO 未启用")
 		return
 	}
@@ -416,6 +612,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	s.oidcMu.Unlock()
 	if !ok || time.Now().After(pending.exp) {
 		s.oidcFail(w, r, "state", "state 不存在或已过期")
+		return
+	}
+	// 使用发起登录时快照的生效配置（含租户身份源），避免管理员中途改配置导致错配。
+	cfg = pending.cfg
+	if !cfg.Enabled || cfg.Issuer == "" || cfg.ClientID == "" {
+		s.oidcFail(w, r, "provider", "登录会话对应的 SSO 身份源已失效")
 		return
 	}
 
@@ -566,21 +768,35 @@ func truncateReason(s string) string {
 // 返回用户名与失败码（空串表示成功）。失败码：domain / disabled / no_account /
 // limit / account_conflict，供登录层显示对应提示。
 func (s *Server) resolveOIDCLogin(cfg oidcConfig, claims *oidc.Claims) (username, failCode string) {
-	email := strings.ToLower(strings.TrimSpace(claims.Email))
-	verified := claims.EmailVerified
-	if len(cfg.AllowedDomains) > 0 {
-		if email == "" || !verified || !emailDomainAllowed(email, cfg.AllowedDomains) {
+	// 多租户身份源：主体键加租户前缀，避免不同 IdP 的 sub 撞车导致串号。
+	subject := claims.Subject
+	if cfg.ProviderID != "" {
+		subject = "tenant:" + cfg.ProviderID + "|" + claims.Subject
+	}
+	return s.resolveExternalLogin(auth.TeamSourceOIDC, subject, claims.Email, claims.EmailVerified,
+		oidcUsernameCandidate(claims), cfg.AutoProvision, cfg.DefaultRole, cfg.AllowedDomains)
+}
+
+// resolveExternalLogin 是 OIDC 与 SAML 共用的账号映射：已绑定主体 → 已验证邮箱 /
+// 用户名匹配成员 → 主账号邮箱匹配 → 自动开通（可选）。source 区分身份来源（oidc / saml）。
+func (s *Server) resolveExternalLogin(source, subject, rawEmail string, verified bool, cand string, autoProvision bool, defaultRole string, allowedDomains []string) (username, failCode string) {
+	email := strings.ToLower(strings.TrimSpace(rawEmail))
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		return "", "no_account"
+	}
+	if len(allowedDomains) > 0 {
+		if email == "" || !verified || !emailDomainAllowed(email, allowedDomains) {
 			return "", "domain"
 		}
 	}
-	cand := oidcUsernameCandidate(claims)
 	now := time.Now().Unix()
 
 	s.teamMu.Lock()
 	// 1) 已绑定的 OIDC 主体（Source=oidc 且 Subject=sub）。
 	idx := -1
 	for i := range s.team {
-		if s.team[i].Source == auth.TeamSourceOIDC && s.team[i].Subject == claims.Subject {
+		if s.team[i].Source == source && s.team[i].Subject == subject {
 			idx = i
 			break
 		}
@@ -607,11 +823,11 @@ func (s *Server) resolveOIDCLogin(cfg oidcConfig, claims *oidc.Claims) (username
 			return "", "disabled"
 		}
 		// 首次 SSO 登录：把 sub 绑定到该成员（不改 UpdatedAt，避免误踢已登录会话）。
-		if m.Source != auth.TeamSourceOIDC || m.Subject != claims.Subject {
+		if m.Source != source || m.Subject != subject {
 			next := make([]auth.TeamUser, len(s.team))
 			copy(next, s.team)
-			next[idx].Source = auth.TeamSourceOIDC
-			next[idx].Subject = claims.Subject
+			next[idx].Source = source
+			next[idx].Subject = subject
 			if err := auth.SaveTeam(s.usersPath, next); err != nil {
 				log.Printf("绑定 SSO 主体到成员 %s 失败: %v", m.Username, err)
 			} else {
@@ -630,13 +846,13 @@ func (s *Server) resolveOIDCLogin(cfg oidcConfig, claims *oidc.Claims) (username
 	}
 
 	// 4) 自动开通：需要邮箱与可写成员存储。
-	if !cfg.AutoProvision || email == "" || s.usersPath == "" || s.teamErr != "" {
+	if !autoProvision || email == "" || s.usersPath == "" || s.teamErr != "" {
 		return "", "no_account"
 	}
 	// 邮箱已被某个成员占用但前面没有匹配上（例如邮箱未验证）→ 视为冲突，不重复建号。
 	// 这里在锁内复查并创建，保证并发两次 SSO 登录不会各建一个账号。
-	role := cfg.DefaultRole
-	if !auth.ValidTeamRole(role) {
+	role := defaultRole
+	if !s.validAssignableRole(role) {
 		role = auth.RoleViewer
 	}
 	base := cand
@@ -678,7 +894,7 @@ func (s *Server) resolveOIDCLogin(cfg oidcConfig, claims *oidc.Claims) (username
 	uname := s.uniqueTeamUsernameLocked(base)
 	nu := auth.TeamUser{
 		Username: uname, Email: email, Role: role, PasswordHash: hash,
-		Source: auth.TeamSourceOIDC, Subject: claims.Subject,
+		Source: source, Subject: subject,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	next := make([]auth.TeamUser, 0, len(s.team)+1)
@@ -821,7 +1037,9 @@ func (s *Server) oidcAdminView(cfg oidcConfig, r *http.Request) map[string]any {
 		"defaultRole":     role,
 		"allowedDomains":  domains,
 		"redirectUri":     requestBaseURL(r) + oidcCallbackPath,
-		"roles":           auth.TeamRoles,
+		"roles":           append(append([]string(nil), auth.TeamRoles...), s.customRoleNames()...),
+		"providers":       s.oidcProvidersAdminView(cfg),
+		"maxProviders":    maxOIDCTenants,
 	}
 }
 
@@ -844,6 +1062,8 @@ func (s *Server) handleAdminOIDC(w http.ResponseWriter, r *http.Request) {
 			AutoProvision  *bool     `json:"autoProvision"`
 			DefaultRole    *string   `json:"defaultRole"`
 			AllowedDomains *[]string `json:"allowedDomains"`
+			// Providers 是租户级身份源（v1.73.0）：clientSecret 留空表示沿用同 ID 旧密钥。
+			Providers *[]oidcTenantConfig `json:"providers"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -885,7 +1105,28 @@ func (s *Server) handleAdminOIDC(w http.ResponseWriter, r *http.Request) {
 		if in.AllowedDomains != nil {
 			cfg.AllowedDomains = *in.AllowedDomains
 		}
-		if msg := normalizeOIDCConfig(&cfg); msg != "" {
+		if in.Providers != nil {
+			// 密钥合并：同 ID 旧密钥保留（前端不回显密钥，留空即不改）；新 ID 必须显式提供。
+			oldSecret := map[string]string{}
+			for _, op := range cfg.Providers {
+				oldSecret[op.ID] = op.ClientSecret
+			}
+			merged := make([]oidcTenantConfig, 0, len(*in.Providers))
+			for _, p := range *in.Providers {
+				if strings.TrimSpace(p.ClientSecret) == "" {
+					if sec, ok := oldSecret[normalizeOIDCTenantID(p.ID)]; ok {
+						p.ClientSecret = sec
+					}
+				}
+				merged = append(merged, p)
+			}
+			cfg.Providers = merged
+		}
+		if msg := normalizeOIDCConfig(&cfg, s.validAssignableRole); msg != "" {
+			fail(w, http.StatusBadRequest, msg)
+			return
+		}
+		if msg := normalizeOIDCTenants(&cfg, s.validAssignableRole); msg != "" {
 			fail(w, http.StatusBadRequest, msg)
 			return
 		}
@@ -911,14 +1152,14 @@ func (s *Server) handleAdminOIDCTest(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.oidcConfig()
 	if strings.TrimSpace(cfg.Issuer) == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "请先填写并保存 Issuer 地址"})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": localizeForWriter(w, "请先填写并保存 Issuer 地址")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	prov, jwks, err := s.oidcProvider(ctx, cfg.Issuer, true)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": localizeForWriter(w, err.Error())})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

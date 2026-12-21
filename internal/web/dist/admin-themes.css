@@ -1,0 +1,90 @@
+/* Rollcall 管理台内置主题预设（v1.73.0）
+ * 仅覆盖 tokens.css 的 --rc-* 原始色板；白名单变量的自定义值由前端通过 CSSOM 写入。
+ * 每个预设同时定义浅色与深色（data-theme="dark"）下的取值，切换深浅色时保持预设语义。
+ * 安全边界：本文件随二进制嵌入，只包含静态色值，不接收任何用户输入。 */
+
+/* 午夜：冷蓝深色，适合长时间盯屏 */
+:root[data-admin-theme="midnight"] {
+  --rc-bg: #0f1420;
+  --rc-panel: #161d2c;
+  --rc-panel-2: #1b2436;
+  --rc-line: #273248;
+  --rc-line-2: #33415c;
+  --rc-fg: #e6ebf5;
+  --rc-fg-2: #a9b4c8;
+  --rc-fg-3: #7c8aa3;
+  --rc-accent: #6ea8fe;
+  --rc-accent-2: #8ab8ff;
+  --rc-accent-soft: rgba(110, 168, 254, 0.14);
+  color-scheme: dark;
+}
+:root[data-admin-theme="midnight"][data-theme="dark"] {
+  --rc-bg: #0b0f18;
+  --rc-panel: #111724;
+  --rc-panel-2: #151d2e;
+  --rc-line: #212b3f;
+  --rc-line-2: #2c3952;
+  --rc-fg: #e9eef8;
+}
+
+/* 纸张：暖白低对比，降低白光刺激 */
+:root[data-admin-theme="paper"] {
+  --rc-bg: #f6f2e9;
+  --rc-panel: #fffdf8;
+  --rc-panel-2: #faf6ec;
+  --rc-line: #e6dfd0;
+  --rc-line-2: #d6cdb9;
+  --rc-fg: #2b2a26;
+  --rc-fg-2: #5b574d;
+  --rc-fg-3: #8a8577;
+  --rc-accent: #8a5a2b;
+  --rc-accent-2: #a06b36;
+  --rc-accent-soft: rgba(138, 90, 43, 0.1);
+}
+:root[data-admin-theme="paper"][data-theme="dark"] {
+  --rc-bg: #1e1b16;
+  --rc-panel: #26221c;
+  --rc-panel-2: #2c2720;
+  --rc-line: #3b352b;
+  --rc-line-2: #4a4337;
+  --rc-fg: #efe8da;
+  --rc-fg-2: #c2b8a4;
+  --rc-fg-3: #958b78;
+  --rc-accent: #d6a46a;
+  --rc-accent-2: #e2b47d;
+  --rc-accent-soft: rgba(214, 164, 106, 0.14);
+}
+
+/* 高对比：纯黑/纯白与高饱和强调色，适合视力辅助与强光环境 */
+:root[data-admin-theme="contrast"] {
+  --rc-bg: #ffffff;
+  --rc-panel: #ffffff;
+  --rc-panel-2: #f4f4f4;
+  --rc-line: #111111;
+  --rc-line-2: #000000;
+  --rc-fg: #000000;
+  --rc-fg-2: #1a1a1a;
+  --rc-fg-3: #333333;
+  --rc-accent: #0033cc;
+  --rc-accent-2: #002299;
+  --rc-accent-soft: rgba(0, 51, 204, 0.14);
+  --rc-ok: #006600;
+  --rc-warn: #7a3e00;
+  --rc-crit: #b00000;
+}
+:root[data-admin-theme="contrast"][data-theme="dark"] {
+  --rc-bg: #000000;
+  --rc-panel: #000000;
+  --rc-panel-2: #101010;
+  --rc-line: #ffffff;
+  --rc-line-2: #ffffff;
+  --rc-fg: #ffffff;
+  --rc-fg-2: #f0f0f0;
+  --rc-fg-3: #d8d8d8;
+  --rc-accent: #7fb2ff;
+  --rc-accent-2: #a6c8ff;
+  --rc-accent-soft: rgba(127, 178, 255, 0.2);
+  --rc-ok: #5ee08a;
+  --rc-warn: #ffc266;
+  --rc-crit: #ff7b7b;
+}

@@ -47,6 +47,13 @@ GOOS=linux GOARCH=$(3) CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags
 	-o dist/$(1)-linux-$(3) ./cmd/$(2)
 endef
 
+# $(1)=产物名  $(2)=命令目录  $(3)=架构  $(4)=目标系统（darwin / freebsd）
+# 非 Linux 目前只发布 Agent（v1.73.0 起 macOS / FreeBSD 核心采集可用）。
+define cross_build_os
+GOOS=$(4) GOARCH=$(3) CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS_CROSS)" \
+	-o dist/$(1)-$(4)-$(3) ./cmd/$(2)
+endef
+
 # 发行签名私钥路径（仅 `make sign-release` 使用；私钥绝不能提交）
 ROLLSIGN_KEY ?=
 
@@ -81,6 +88,9 @@ linux:
 	$(call cross_build,rollcall-agent,agent,arm64)
 	$(call cross_build,rollcall-agent,agent,arm)
 	$(call cross_build,rollcall-agent,agent,386)
+	$(call cross_build_os,rollcall-agent,agent,amd64,darwin)
+	$(call cross_build_os,rollcall-agent,agent,arm64,darwin)
+	$(call cross_build_os,rollcall-agent,agent,amd64,freebsd)
 	$(call cross_build,rollcall-mcp,mcp,amd64)
 	$(call cross_build,rollcall-mcp,mcp,arm64)
 	$(call cross_build,rollcall-mcp,mcp,arm)
@@ -99,7 +109,7 @@ linux:
 	$(call cross_build,rollsign,rollsign,386)
 	# 先写临时文件再原子替换：`> SHA256SUMS` 会在 sha256sum 报错（产物缺失）
 	# 之前就把上一次的校验和截断，留下一个空文件却仍然继续往下走。
-	@cd dist && sha256sum rollcall-server-linux-* rollcall-agent-linux-* rollcall-mcp-linux-* rollcall-vantage-linux-* rollcall-theme-linux-* rollsign-linux-* > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS
+	@cd dist && sha256sum rollcall-server-linux-* rollcall-agent-linux-* rollcall-agent-darwin-* rollcall-agent-freebsd-* rollcall-mcp-linux-* rollcall-vantage-linux-* rollcall-theme-linux-* rollsign-linux-* > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS
 	@ls -lh dist/
 	@cat dist/SHA256SUMS
 

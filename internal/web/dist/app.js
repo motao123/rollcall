@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块（按原 app.js 分区行号切分，浏览器按加载顺序执行）
  * 零构建链：这些文件由 go:embed 直接分发，无打包/转译步骤。
  * 原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
@@ -38,16 +39,16 @@ function applyRoleNav() {
 /* ---------------- 路由 ---------------- */
 
 const ROUTES = {
-  overview: { title: '概览', sub: '机群健康状态与关键指标', fn: viewOverview, search: '搜索节点 / 服务商…' },
-  nodes: { title: '节点', sub: '全部受监控服务器', fn: viewNodes, search: '搜索名称 / 服务商 / 地区…' },
-  compare: { title: '节点对比', sub: '跨节点指标对比与分组聚合', fn: viewCompare, search: '搜索节点 / 分组…' },
-  services: { title: '服务', sub: '网站与端口可用性探测', fn: viewServices, search: '搜索服务 / 目标…' },
-  alerts: { title: '告警', sub: '规则触发与历史记录', fn: viewAlerts, search: '搜索规则 / 节点 / 告警…' },
-  assets: { title: '台账', sub: '资产、到期与成本', fn: viewAssets, search: '搜索资产 / 服务商 / 到期日…' },
-  statuspage: { title: '状态页', sub: '公开页 /status 的展示、维护窗口与事件', fn: viewStatusPage },
-  audit: { title: '审计日志', sub: '管理操作、登录与导出记录', fn: viewAudit, search: '搜索操作人 / 路径 / IP…' },
-  settings: { title: '设置', sub: '节点、探测与通知配置', fn: viewSettings },
-  account: { title: '我的账号', sub: '账号信息与两步验证', fn: viewMyAccount, search: '' },
+  overview: { title: tr("概览"), sub: tr("机群健康状态与关键指标"), fn: viewOverview, search: tr("搜索节点 / 服务商…") },
+  nodes: { title: tr("节点"), sub: tr("全部受监控服务器"), fn: viewNodes, search: tr("搜索名称 / 服务商 / 地区…") },
+  compare: { title: tr("节点对比"), sub: tr("跨节点指标对比与分组聚合"), fn: viewCompare, search: tr("搜索节点 / 分组…") },
+  services: { title: tr("服务"), sub: tr("网站与端口可用性探测"), fn: viewServices, search: tr("搜索服务 / 目标…") },
+  alerts: { title: tr("告警"), sub: tr("规则触发与历史记录"), fn: viewAlerts, search: tr("搜索规则 / 节点 / 告警…") },
+  assets: { title: tr("台账"), sub: tr("资产、到期与成本"), fn: viewAssets, search: tr("搜索资产 / 服务商 / 到期日…") },
+  statuspage: { title: tr("状态页"), sub: tr("公开页 /status 的展示、维护窗口与事件"), fn: viewStatusPage },
+  audit: { title: tr("审计日志"), sub: tr("管理操作、登录与导出记录"), fn: viewAudit, search: tr("搜索操作人 / 路径 / IP…") },
+  settings: { title: tr("设置"), sub: tr("节点、探测与通知配置"), fn: viewSettings },
+  account: { title: tr("我的账号"), sub: tr("账号信息与两步验证"), fn: viewMyAccount, search: '' },
 };
 
 export function bindNodeClicks() {
@@ -99,65 +100,7 @@ export function showLoginGate() {
   }
   document.body.classList.add('auth-gate');
   layer.hidden = false;
-  layer.innerHTML = `
-    <div class="login-card" id="loginCard">
-      <div class="login-brand">
-        <div class="login-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15l4-6 3.5 4.5L14 9l7 8"/></svg>
-        </div>
-        <div>
-          <div class="login-brand-name">Rollcall</div>
-          <div class="login-brand-sub">Fleet Monitor</div>
-        </div>
-      </div>
-      <h1 class="login-title">登录管理控制台</h1>
-      <p class="login-sub">使用管理员账号或邮箱登录，管理节点、告警与状态页。</p>
-      <div class="login-error" id="loginError" role="alert"></div>
-      <form id="gateForm" autocomplete="on">
-        <label class="login-field">
-          <span class="login-label">用户名或邮箱</span>
-          <span class="login-input-wrap">
-            <input class="login-input" id="gateIdentifier" name="identifier" type="text"
-                   required spellcheck="false"
-                   autocomplete="username" autocapitalize="none" aria-describedby="loginError">
-          </span>
-        </label>
-        <label class="login-field">
-          <span class="login-label">密码</span>
-          <span class="login-input-wrap">
-            <input class="login-input" id="gatePassword" name="password" type="password"
-                   required autocomplete="current-password"
-                   aria-describedby="loginError">
-            <button type="button" class="login-eye" id="gateEye" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg>
-            </button>
-          </span>
-        </label>
-        <label class="login-field" id="gateTotpWrap" hidden>
-          <span class="login-label">动态验证码</span>
-          <span class="login-input-wrap">
-            <input class="login-input" id="gateTotp" name="totp" type="text"
-                   inputmode="numeric"
-                   pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"
-                   aria-describedby="loginError">
-          </span>
-        </label>
-        <button class="login-btn" id="gateSubmit" type="submit">登 录</button>
-        <button class="login-btn login-passkey-btn" id="gatePasskey" type="button" hidden
-                title="使用已注册的 Passkey（设备指纹/PIN）登录">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="3.2"/><path d="M4.5 19c.8-2.8 2.5-4.2 4.5-4.2s3.7 1.4 4.5 4.2"/><path d="M15 9h2.2M15.6 12h2.6M16.8 15h2.4M18.2 6.5h1.6" opacity=".55"/></svg>
-          使用 Passkey 登录
-        </button>
-        <a class="login-btn login-passkey-btn" id="gateSSO" href="/api/auth/oidc/login" hidden
-           title="使用单点登录（OIDC）登录">使用 SSO 登录</a>
-      </form>
-      <div class="login-foot">
-        <a href="/status" target="_blank" rel="noopener">公开状态页 ↗</a>
-        <button type="button" class="login-theme-btn" id="loginTheme" title="切换深浅色" aria-label="切换深浅色">
-          <svg id="loginThemeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>
-        </button>
-      </div>
-    </div>`;
+  layer.innerHTML = `${tr("\n    <div class=\"login-card\" id=\"loginCard\">\n      <div class=\"login-brand\">\n        <div class=\"login-mark\" aria-hidden=\"true\">\n          <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 15l4-6 3.5 4.5L14 9l7 8\"/></svg>\n        </div>\n        <div>\n          <div class=\"login-brand-name\">Rollcall</div>\n          <div class=\"login-brand-sub\">Fleet Monitor</div>\n        </div>\n      </div>\n      <h1 class=\"login-title\">登录管理控制台</h1>\n      <p class=\"login-sub\">使用管理员账号或邮箱登录，管理节点、告警与状态页。</p>\n      <div class=\"login-error\" id=\"loginError\" role=\"alert\"></div>\n      <form id=\"gateForm\" autocomplete=\"on\">\n        <label class=\"login-field\">\n          <span class=\"login-label\">用户名或邮箱</span>\n          <span class=\"login-input-wrap\">\n            <input class=\"login-input\" id=\"gateIdentifier\" name=\"identifier\" type=\"text\"\n                   required spellcheck=\"false\"\n                   autocomplete=\"username\" autocapitalize=\"none\" aria-describedby=\"loginError\">\n          </span>\n        </label>\n        <label class=\"login-field\">\n          <span class=\"login-label\">密码</span>\n          <span class=\"login-input-wrap\">\n            <input class=\"login-input\" id=\"gatePassword\" name=\"password\" type=\"password\"\n                   required autocomplete=\"current-password\"\n                   aria-describedby=\"loginError\">\n            <button type=\"button\" class=\"login-eye\" id=\"gateEye\" title=\"显示 / 隐藏密码\" aria-label=\"显示或隐藏密码\">\n              <svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z\"/><circle cx=\"12\" cy=\"12\" r=\"2.6\"/></svg>\n            </button>\n          </span>\n        </label>\n        <label class=\"login-field\" id=\"gateTotpWrap\" hidden>\n          <span class=\"login-label\">动态验证码</span>\n          <span class=\"login-input-wrap\">\n            <input class=\"login-input\" id=\"gateTotp\" name=\"totp\" type=\"text\"\n                   inputmode=\"numeric\"\n                   pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\"\n                   aria-describedby=\"loginError\">\n          </span>\n        </label>\n        <button class=\"login-btn\" id=\"gateSubmit\" type=\"submit\">登 录</button>\n        <button class=\"login-btn login-passkey-btn\" id=\"gatePasskey\" type=\"button\" hidden\n                title=\"使用已注册的 Passkey（设备指纹/PIN）登录\">\n          <svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"9\" cy=\"9\" r=\"3.2\"/><path d=\"M4.5 19c.8-2.8 2.5-4.2 4.5-4.2s3.7 1.4 4.5 4.2\"/><path d=\"M15 9h2.2M15.6 12h2.6M16.8 15h2.4M18.2 6.5h1.6\" opacity=\".55\"/></svg>\n          使用 Passkey 登录\n        </button>\n        <a class=\"login-btn login-passkey-btn\" id=\"gateSSO\" href=\"/api/auth/oidc/login\" hidden\n           title=\"使用单点登录（OIDC）登录\">使用 SSO 登录</a>\n        <a class=\"login-btn login-passkey-btn\" id=\"gateSAML\" href=\"/api/auth/saml/login\" hidden\n           title=\"使用 SAML 2.0 单点登录\">使用 SAML SSO 登录</a>\n        <div id=\"gateSSOExtra\" hidden></div>\n      </form>\n      <div class=\"login-foot\">\n        <a href=\"/status\" target=\"_blank\" rel=\"noopener\">公开状态页 ↗</a>\n        <button type=\"button\" class=\"login-theme-btn\" id=\"loginLang\" title=\"切换界面语言 / Switch language\" aria-label=\"切换界面语言\">EN</button>\n        <button type=\"button\" class=\"login-theme-btn\" id=\"loginTheme\" title=\"切换深浅色\" aria-label=\"切换深浅色\">\n          <svg id=\"loginThemeIcon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z\"/></svg>\n        </button>\n      </div>\n    </div>")}`;
 
   const userInp = layer.querySelector('#gateIdentifier');
   const passInp = layer.querySelector('#gatePassword');
@@ -204,7 +147,7 @@ export function showLoginGate() {
           body: '{}',
         });
         const options = await begin.json();
-        if (!begin.ok) throw new Error(options.error || '无法开始 Passkey 登录');
+        if (!begin.ok) throw new Error(options.error || tr("无法开始 Passkey 登录"));
         const cred = await navigator.credentials.get({
           publicKey: {
             challenge: b64urlToBytes(options.challenge),
@@ -229,24 +172,54 @@ export function showLoginGate() {
           body: JSON.stringify(finishBody),
         });
         const finData = await fin.json().catch(() => null);
-        if (!fin.ok) throw new Error((finData && finData.error) || 'Passkey 验证失败');
+        if (!fin.ok) throw new Error((finData && finData.error) || tr("Passkey 验证失败"));
         window.__closeStream && window.__closeStream();
         location.reload();
       } catch (ex) {
         pkBtn.disabled = false;
-        showErr('Passkey 登录失败：' + (ex.message || '浏览器取消或凭据无效'));
+        showErr(tr("Passkey 登录失败：") + (ex.message || tr("浏览器取消或凭据无效")));
       }
     };
   }
   // SSO 登录：仅当服务端启用 OIDC 时显示入口（按钮文案可在设置里配置）。
+  // v1.73.0：多租户身份源（providers）各自生成一个按钮；主配置（id 为空）沿用 #gateSSO。
   const ssoBtn = layer.querySelector('#gateSSO');
+  const ssoExtra = layer.querySelector('#gateSSOExtra');
   if (ssoBtn) {
     fetch('/api/auth/oidc/status', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
+        if (!j || !j.enabled) return;
+        const provs = Array.isArray(j.providers) && j.providers.length ? j.providers : [{ id: '', label: j.label || 'SSO' }];
+        for (const p of provs) {
+          const label = p.label || j.label || 'SSO';
+          if (!p.id) {
+            ssoBtn.textContent = label;
+            ssoBtn.href = '/api/auth/oidc/login';
+            ssoBtn.hidden = false;
+            continue;
+          }
+          const a = document.createElement('a');
+          a.className = 'login-btn login-passkey-btn';
+          a.href = '/api/auth/oidc/login?provider=' + encodeURIComponent(p.id);
+          a.textContent = label;
+          a.title = label;
+          if (ssoExtra) {
+            ssoExtra.hidden = false;
+            ssoExtra.appendChild(a);
+          }
+        }
+      }).catch(() => { /* 探测失败不显示入口 */ });
+  }
+  // SAML 2.0 登录入口（/api/auth/saml/status 返回启用状态与按钮文案）。
+  const samlBtn = layer.querySelector('#gateSAML');
+  if (samlBtn) {
+    fetch('/api/auth/saml/status', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
         if (j && j.enabled) {
-          if (j.label) ssoBtn.textContent = j.label;
-          ssoBtn.hidden = false;
+          if (j.label) samlBtn.textContent = j.label;
+          samlBtn.hidden = false;
         }
       }).catch(() => { /* 探测失败不显示入口 */ });
   }
@@ -272,11 +245,11 @@ export function showLoginGate() {
     const password = String(d.password || '');
     const totp = String(d.totp || '').trim();
     if (!identifier || !password) {
-      showErr('请输入用户名/邮箱和密码。');
+      showErr(tr("请输入用户名/邮箱和密码。"));
       return;
     }
     btn.disabled = true;
-    btn.innerHTML = '<span class="spin" aria-hidden="true"></span>正在登录…';
+    btn.innerHTML = tr("<span class=\"spin\" aria-hidden=\"true\"></span>正在登录…");
     err.classList.remove('show');
     try {
       const r = await fetch('/api/auth/login', {
@@ -298,59 +271,67 @@ export function showLoginGate() {
           const totpInp = layer.querySelector('#gateTotp');
           totpInp.focus();
           totpInp.select();
-          showErr((data && data.error) || '动态验证码错误。');
+          showErr((data && data.error) || tr("动态验证码错误。"));
           return;
         }
-        showErr('用户名或密码错误，请核对后重试。');
+        showErr(tr("用户名或密码错误，请核对后重试。"));
         passInp.value = '';
         passInp.focus();
         return;
       }
       if (r.status === 429) {
-        showErr('尝试次数过多，请稍后再试。');
+        showErr(tr("尝试次数过多，请稍后再试。"));
         return;
       }
       if (r.status === 503) {
-        showErr('面板登录未启用，请联系服务端管理员。');
+        showErr(tr("面板登录未启用，请联系服务端管理员。"));
         return;
       }
       if (!r.ok) {
-        showErr((data && data.error) || ('服务端返回 HTTP ' + r.status + '，请稍后再试。'));
+        showErr((data && data.error) || (tr("服务端返回 HTTP ") + r.status + tr("，请稍后再试。")));
         return;
       }
       state.authenticated = true;
       state.authRequired = false;
       state.user = (data && data.user) || { username: identifier, email: '' };
+      if (data && data.adminTheme) applyAdminTheme(data.adminTheme);
       state.data = {};
       closeLoginLayer();
       updateUserMenu();
-      toast('已登录');
+      toast(tr("已登录"));
       render();
     } catch (ex) {
-      showErr('无法连接服务端：' + ex.message);
+      showErr(tr("无法连接服务端：") + ex.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = '登 录';
+      btn.textContent = tr("登 录");
     }
   };
 
-  // 从 SSO 回调失败跳回（/?oidc=error&code=...）：在登录层显示对应提示并清理地址栏。
+  // 从 SSO 回调失败跳回（/?oidc=error&code=... 或 ?saml=error&code=...）：在登录层显示对应提示并清理地址栏。
   const oidcParams = new URLSearchParams(location.search);
-  if (oidcParams.get('oidc') === 'error') {
+  const ssoErrKind = oidcParams.get('oidc') === 'error' ? 'oidc' : (oidcParams.get('saml') === 'error' ? 'saml' : '');
+  if (ssoErrKind) {
     const SSO_ERRORS = {
-      state: 'SSO 登录状态已失效或被中断，请重新点击 SSO 登录。',
-      denied: '已在身份提供方取消授权。',
-      provider: '暂时无法连接身份提供方，请稍后重试或改用密码登录。',
-      exchange: '身份提供方返回的授权无效，请重试。',
-      token: '身份令牌校验失败，请联系主账号检查 SSO 配置。',
-      domain: '该邮箱域名不在允许登录的范围内。',
-      disabled: '该账号已被禁用，请联系主账号。',
-      no_account: '该 SSO 账号尚未开通，请联系主账号创建成员或开启自动开通。',
-      limit: '团队成员数量已达上限，无法自动开通。',
-      account_conflict: '该邮箱与现有账号冲突，无法自动开通。',
+      config: tr("身份提供方配置无效，请联系主账号检查 SSO 配置。"),
+      assertion: tr("身份断言的签名或条件校验失败，请重试或联系主账号。"),
+      replay: tr("该登录断言已被使用过，请重新发起登录。"),
+      decode: tr("身份提供方返回的响应格式无效。"),
+      form: tr("登录响应不完整，请重新发起登录。"),
+      state: tr("SSO 登录状态已失效或被中断，请重新点击 SSO 登录。"),
+      denied: tr("已在身份提供方取消授权。"),
+      provider: tr("暂时无法连接身份提供方，请稍后重试或改用密码登录。"),
+      exchange: tr("身份提供方返回的授权无效，请重试。"),
+      token: tr("身份令牌校验失败，请联系主账号检查 SSO 配置。"),
+      domain: tr("该邮箱域名不在允许登录的范围内。"),
+      disabled: tr("该账号已被禁用，请联系主账号。"),
+      no_account: tr("该 SSO 账号尚未开通，请联系主账号创建成员或开启自动开通。"),
+      limit: tr("团队成员数量已达上限，无法自动开通。"),
+      account_conflict: tr("该邮箱与现有账号冲突，无法自动开通。"),
     };
     const code = oidcParams.get('code') || '';
-    showErr(SSO_ERRORS[code] || ('SSO 登录失败（' + (code || '未知原因') + '），请重试或改用密码登录。'));
+    const fallback = (ssoErrKind === 'saml' ? tr("SAML 登录失败（") : tr("SSO 登录失败（")) + (code || tr("未知原因")) + tr("），请重试或改用密码登录。");
+    showErr(SSO_ERRORS[code] || fallback);
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (ex) { /* 隐私模式忽略 */ }
   }
   markOffline();
@@ -370,7 +351,7 @@ export async function doLogout() {
   state.data = {};
   updateUserMenu();
   closeUserPop();
-  toast('已退出登录');
+  toast(tr("已退出登录"));
   render();
 }
 
@@ -378,36 +359,31 @@ export async function doLogout() {
 // 会把 403/500/超时全部引向错误方向（还会暴露默认端口这种内部细节）。
 function renderErrorHTML(e) {
   const status = e && e.status;
-  let title = '数据加载失败';
-  let hint = '请稍后重试';
+  let title = tr("数据加载失败");
+  let hint = tr("请稍后重试");
   if (status === 403) {
-    title = '没有权限';
-    hint = '当前登录身份无权访问该数据，请重新登录或换用管理员账号';
+    title = tr("没有权限");
+    hint = tr("当前登录身份无权访问该数据，请重新登录或换用管理员账号");
   } else if (status === 404) {
-    title = '内容不存在';
-    hint = '请求的节点或资源可能已被删除，请返回上一页重试';
+    title = tr("内容不存在");
+    hint = tr("请求的节点或资源可能已被删除，请返回上一页重试");
   } else if (status >= 500) {
-    title = '服务端内部错误';
-    hint = '服务仍在运行但处理失败，请查看 rollcall-server 日志排查（HTTP ' + status + '）';
+    title = tr("服务端内部错误");
+    hint = tr("服务仍在运行但处理失败，请查看 rollcall-server 日志排查（HTTP ") + status + '）';
   } else if (status) {
-    hint = '请求未成功（HTTP ' + status + '），请稍后重试';
+    hint = tr("请求未成功（HTTP ") + status + tr("），请稍后重试");
   } else if (e && e.name === 'AbortError') {
-    title = '请求超时';
-    hint = '服务端响应过慢，请检查网络或稍后重试';
+    title = tr("请求超时");
+    hint = tr("服务端响应过慢，请检查网络或稍后重试");
   } else {
-    title = '无法连接服务端';
-    hint = '请确认服务仍在运行，且当前反向代理 / 隧道可以访问';
+    title = tr("无法连接服务端");
+    hint = tr("请确认服务仍在运行，且当前反向代理 / 隧道可以访问");
   }
   const detail = e && e.message ? `<div class="err-detail">${esc(e.message)}</div>` : '';
   return `<div class="panel error-state">
-      <div class="err-title">${esc(title)}</div>
-      <div class="err-hint">${esc(hint)}</div>
-      ${detail}
-      <div class="err-actions">
-        <button class="btn sm primary" id="errRetry" type="button">重新加载</button>
-        <button class="btn sm" id="errHome" type="button">回到概览</button>
-      </div>
-    </div>`;
+      <div class="err-title">$${esc(title)}</div>
+      <div class="err-hint">$${esc(hint)}</div>
+      $${detail}${tr("\n      <div class=\"err-actions\">\n        <button class=\"btn sm primary\" id=\"errRetry\" type=\"button\">重新加载</button>\n        <button class=\"btn sm\" id=\"errHome\" type=\"button\">回到概览</button>\n      </div>\n    </div>")}`;
 }
 
 export async function render() {
@@ -448,7 +424,7 @@ export async function render() {
   // 搜索只对支持筛选的列表页展示，避免在设置/状态页输入后毫无反应。
   const searchBox = $('.topbar .search');
   if (searchBox) {
-    searchBox.hidden = (route === 'nodes' && param) || !(meta && meta.search);
+    searchBox.hidden = !!(route === 'nodes' && param) || !(meta && meta.search);
     if (meta && meta.search) $('#searchInput').placeholder = meta.search;
   }
   const searchToggle = $('#searchToggle');
@@ -464,10 +440,10 @@ export async function render() {
   try {
     if (meta && ADMIN_ONLY_ROUTES.indexOf(route) >= 0 && !isAdminRole()) {
       // 服务端同样会以 403 拒绝（角色不足）：这里只做界面提示，避免整页报错。
-      $('#view').innerHTML = `<div class="panel panel-pad"><div class="empty">当前角色（${esc(ROLE_LABELS[userRole()] || userRole())}）无权访问「${esc(meta.title)}」页面；该页面需要管理员或主账号权限。</div></div>`;
+      $('#view').innerHTML = `${tr("<div class=\"panel panel-pad\"><div class=\"empty\">当前角色（")}${esc(ROLE_LABELS[userRole()] || userRole())}${tr("）无权访问「")}${esc(meta.title)}${tr("」页面；该页面需要管理员或主账号权限。</div></div>")}`;
     } else if (route === 'nodes' && param) {
-      $('#pageTitle').textContent = '节点详情';
-      $('#pageSub').textContent = '历史趋势与系统信息';
+      $('#pageTitle').textContent = tr("节点详情");
+      $('#pageSub').textContent = tr("历史趋势与系统信息");
       setActiveNav('nodes');
       await viewNodeDetail(param);
     } else if (meta) {
@@ -514,6 +490,24 @@ function themeMix(rgb, amount) {
 }
 
 // 只写入白名单变量；服务端从不下发 CSS 文本，这里也不拼接到 <style>。
+// ---------- 管理台主题预设 / 自定义色板（v1.73.0） ----------
+// 白名单与 backend admin_theme.go 保持一致；只写 CSSOM 变量，不拼接样式文本。
+const ADMIN_THEME_TOKENS = ['--rc-bg', '--rc-panel', '--rc-panel-2', '--rc-line', '--rc-fg', '--rc-fg-2', '--rc-fg-3', '--rc-accent', '--rc-accent-2'];
+export function applyAdminTheme(theme) {
+  if (!theme || typeof theme !== 'object') return;
+  const preset = String(theme.preset || 'default');
+  const root = document.documentElement;
+  root.dataset.adminTheme = preset;
+  for (const t of ADMIN_THEME_TOKENS) root.style.removeProperty(t);
+  if (preset === 'custom') {
+    const custom = (theme.custom && typeof theme.custom === 'object') ? theme.custom : {};
+    for (const t of ADMIN_THEME_TOKENS) {
+      const v = custom[t];
+      if (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) root.style.setProperty(t, v);
+    }
+  }
+}
+
 export function applyThemeVars(mode) {
   const root = document.documentElement;
   const t = serverTheme;
@@ -555,16 +549,16 @@ function applyTheme(t, persist = true) {
   const text = $('.sidebar-foot .btn-text');
   if (t === 'dark') {
     icon.innerHTML = '<circle cx="12" cy="12" r="4.2"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
-    if (text) text.textContent = '浅色模式';
+    if (text) text.textContent = tr("浅色模式");
   } else {
     icon.innerHTML = '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>';
-    if (text) text.textContent = '深色模式';
+    if (text) text.textContent = tr("深色模式");
   }
   const loginIcon = $('#loginThemeIcon');
   if (loginIcon) loginIcon.innerHTML = icon.innerHTML;
   const loginBtn = $('#loginTheme');
   if (loginBtn) {
-    const label = t === 'dark' ? '切换到浅色模式' : '切换到深色模式';
+    const label = t === 'dark' ? tr("切换到浅色模式") : tr("切换到深色模式");
     loginBtn.title = label;
     loginBtn.setAttribute('aria-label', label);
   }
@@ -583,7 +577,7 @@ export function updateUserMenu() {
   const popName = $('#userPopName');
   if (popName) popName.textContent = name;
   const popEmail = $('#userPopEmail');
-  if (popEmail) popEmail.textContent = (ROLE_LABELS[userRole()] || userRole()) + ' · ' + (u.email || '未设置邮箱');
+  if (popEmail) popEmail.textContent = (ROLE_LABELS[userRole()] || userRole()) + ' · ' + (u.email || tr("未设置邮箱"));
   applyRoleNav();
 }
 
@@ -606,6 +600,7 @@ async function initSession() {
     state.authenticated = !!d.authenticated;
     state.user = d.user || null;
     state.serverVersion = d.serverVersion || '';
+    applyAdminTheme(d.adminTheme || { preset: 'default', custom: {} });
   } catch (e) {
     state.authenticated = false;
     state.user = null;
@@ -671,7 +666,7 @@ async function boot() {
     };
     document.addEventListener('click', (e) => {
       const menu = $('#userMenu');
-      if (menu && !menu.contains(e.target)) closeUserPop();
+      if (menu && !menu.contains(/** @type {Node} */ (e.target))) closeUserPop();
     });
   }
   const topLogout = $('#userLogoutBtn');
@@ -727,7 +722,7 @@ async function boot() {
   }
   document.addEventListener('click', (e) => {
     if (!topbar || !topbar.classList.contains('search-open')) return;
-    if (topbar.contains(e.target)) return;
+    if (topbar.contains(/** @type {Node} */ (e.target))) return;
     setSearchOpen(false);
   });
   window.addEventListener('resize', () => { if (window.innerWidth > 720) setSearchOpen(false); });
@@ -814,7 +809,7 @@ async function boot() {
     });
     document.addEventListener('click', (e) => {
       if (moreMenu.hidden) return;
-      if (moreMenu.contains(e.target) || moreBtn.contains(e.target)) return;
+      if (moreMenu.contains(/** @type {Node} */ (e.target)) || moreBtn.contains(/** @type {Node} */ (e.target))) return;
       setMoreOpen(false);
     });
     // 竖屏转横屏/放大窗口后浮层失去意义，收起避免遮挡内容
@@ -828,7 +823,7 @@ async function boot() {
   // 手工 createElement 的弹窗（迁移、接入向导、账号编辑等）也走同一套增强
   new MutationObserver((muts) => {
     muts.forEach((m) => m.addedNodes.forEach((n) => {
-      if (n && n.nodeType === 1 && n.classList && n.classList.contains('modal-mask')) enhanceDialog(n);
+      if (n && n.nodeType === 1 && /** @type {Element} */ (n).classList && /** @type {Element} */ (n).classList.contains('modal-mask')) enhanceDialog(/** @type {Element} */ (n));
     }));
   }).observe(document.body, { childList: true });
 
@@ -1028,19 +1023,16 @@ new MutationObserver(() => {
 // openShortcutsHelp 键盘快捷键说明（按 ? 或账号菜单打开）。
 function openShortcutsHelp() {
   const rows = [
-    ['Ctrl / ⌘ + K', '打开命令面板（页面跳转与常用操作）'],
-    ['/', '聚焦顶栏搜索框（当前页面支持检索时）'],
-    ['T', '切换浅色 / 深色主题'],
-    ['R', '立即刷新当前页面数据'],
-    ['G', '回到概览'],
-    ['?', '打开本快捷键说明'],
-    ['Esc', '关闭弹窗 / 退出输入框 / 清空搜索'],
-    ['Tab', '在弹窗内循环移动焦点'],
+    ['Ctrl / ⌘ + K', tr("打开命令面板（页面跳转与常用操作）")],
+    ['/', tr("聚焦顶栏搜索框（当前页面支持检索时）")],
+    ['T', tr("切换浅色 / 深色主题")],
+    ['R', tr("立即刷新当前页面数据")],
+    ['G', tr("回到概览")],
+    ['?', tr("打开本快捷键说明")],
+    ['Esc', tr("关闭弹窗 / 退出输入框 / 清空搜索")],
+    ['Tab', tr("在弹窗内循环移动焦点")],
   ];
-  return openDialog('键盘快捷键', `
-    <p class="modal-sub">输入框获得焦点时不会触发单键快捷键；Ctrl / Cmd / Alt 组合键中只有命令面板（Ctrl/⌘ + K）会被接管，其余交给浏览器。</p>
-    <dl class="shortcut-list">${rows.map(([k, v]) => `<dt><span class="kbd">${esc(k)}</span></dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    <div class="form-actions"><button class="btn primary" type="button" data-close>知道了</button></div>`);
+  return openDialog(tr("键盘快捷键"), `${tr("\n    <p class=\"modal-sub\">输入框获得焦点时不会触发单键快捷键；Ctrl / Cmd / Alt 组合键中只有命令面板（Ctrl/⌘ + K）会被接管，其余交给浏览器。</p>\n    <dl class=\"shortcut-list\">")}${rows.map(([k, v]) => `<dt><span class="kbd">${esc(k)}</span></dt><dd>${esc(v)}</dd>`).join('')}${tr("</dl>\n    <div class=\"form-actions\"><button class=\"btn primary\" type=\"button\" data-close>知道了</button></div>")}`);
 }
 
 // buildDiagnosticsText 汇总运行诊断信息：只在当前页面生成，不自动上报任何服务器。
@@ -1048,48 +1040,41 @@ function buildDiagnosticsText() {
   const errs = (typeof clientErrorLog !== 'undefined' ? clientErrorLog : []);
   const recentErrs = errs.slice(-10).map((e) => {
     const t = typeof toastClock === 'function' ? toastClock(e.ts) : '';
-    const kind = e.kind === 'rejection' ? 'Promise 拒绝' : '脚本错误';
+    const kind = e.kind === 'rejection' ? tr("Promise 拒绝") : tr("脚本错误");
     return `- [${t}] ${kind}: ${e.message}` +
       (e.source ? ` @ ${e.source}:${e.line || 0}` : '') + (e.count > 1 ? ` ×${e.count}` : '');
   });
   const recentToasts = (typeof toastLog !== 'undefined' ? toastLog : []).slice(-8).map((t) => {
     const time = typeof toastClock === 'function' ? toastClock(t.ts) : '';
-    const kind = t.kind === 'err' ? '错误' : t.kind === 'info' ? '提示' : '完成';
+    const kind = t.kind === 'err' ? tr("错误") : t.kind === 'info' ? tr("提示") : tr("完成");
     return `- [${time}] ${kind}: ${t.msg}`;
   });
   return [
-    'Rollcall 前端诊断信息',
-    `生成时间: ${new Date().toISOString()}`,
-    `服务端版本: ${state.serverVersion || '未知'}`,
-    `页面: ${location.pathname}${location.hash}`,
-    `视口: ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio || 1}x`,
-    `浏览器: ${navigator.userAgent}`,
-    `在线: ${navigator.onLine ? '是' : '否'} · 实时通道: ${state.streamAlive ? '已连接' : '未连接'} · 连续轮询失败: ${state.liveFails || 0}`,
-    `渲染状态: ${state.rendering ? '渲染中' : '空闲'} · 弹窗数: ${document.querySelectorAll('.modal-mask').length}`,
+    tr("Rollcall 前端诊断信息"),
+    `${tr("生成时间: ")}${new Date().toISOString()}`,
+    `${tr("服务端版本: ")}${state.serverVersion || '未知'}`,
+    `${tr("页面: ")}${location.pathname}$${location.hash}`,
+    `${tr("视口: ")}${window.innerWidth}x$${window.innerHeight} @$${window.devicePixelRatio || 1}x`,
+    `${tr("浏览器: ")}${navigator.userAgent}`,
+    `${tr("在线: ")}${navigator.onLine ? '是' : '否'}${tr(" · 实时通道: ")}${state.streamAlive ? '已连接' : '未连接'}${tr(" · 连续轮询失败: ")}${state.liveFails || 0}`,
+    `${tr("渲染状态: ")}${state.rendering ? '渲染中' : '空闲'}${tr(" · 弹窗数: ")}${document.querySelectorAll('.modal-mask').length}`,
     '',
-    `最近前端错误（${recentErrs.length}）：`,
-    ...(recentErrs.length ? recentErrs : ['- 无']),
+    `${tr("最近前端错误（")}${recentErrs.length}）：`,
+    ...(recentErrs.length ? recentErrs : [tr("- 无")]),
     '',
-    `最近操作通知（${recentToasts.length}）：`,
-    ...(recentToasts.length ? recentToasts : ['- 无']),
+    `${tr("最近操作通知（")}${recentToasts.length}）：`,
+    ...(recentToasts.length ? recentToasts : [tr("- 无")]),
   ].join('\n');
 }
 
 // openDiagnosticsDialog 运行诊断弹窗：版本/连接状态/最近前端错误，一键复制。
 function openDiagnosticsDialog() {
   const text = buildDiagnosticsText();
-  const d = openDialog('运行诊断', `
-    <p class="modal-sub">汇总服务端版本、连接状态与最近的前端错误，便于排查问题或反馈缺陷；
-      诊断内容只在本页生成，不会自动上传。</p>
-    <pre class="diag-pre" id="diagText" tabindex="0">${esc(text)}</pre>
-    <div class="form-actions">
-      <button class="btn" type="button" data-close>关闭</button>
-      <button class="btn primary" type="button" id="diagCopy">复制诊断信息</button>
-    </div>`);
+  const d = openDialog(tr("运行诊断"), `${tr("\n    <p class=\"modal-sub\">汇总服务端版本、连接状态与最近的前端错误，便于排查问题或反馈缺陷；\n      诊断内容只在本页生成，不会自动上传。</p>\n    <pre class=\"diag-pre\" id=\"diagText\" tabindex=\"0\">")}${esc(text)}${tr("</pre>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n      <button class=\"btn primary\" type=\"button\" id=\"diagCopy\">复制诊断信息</button>\n    </div>")}`);
   const btn = d.querySelector('#diagCopy');
   if (btn) btn.onclick = () => withBusy(btn, async () => {
     const okCopy = await copyText(text);
-    toast(okCopy ? '诊断信息已复制到剪贴板' : '复制失败，请手动选中文本复制', okCopy ? 'ok' : 'err');
+    toast(okCopy ? tr("诊断信息已复制到剪贴板") : tr("复制失败，请手动选中文本复制"), okCopy ? 'ok' : 'err');
   });
 }
 
@@ -1099,8 +1084,8 @@ function openCommandPalette() {
   const entries = Object.keys(ROUTES).map((k) => {
     const r = ROUTES[k];
     return {
-      group: '页面',
-      label: '前往' + r.title,
+      group: tr("页面"),
+      label: tr("前往") + r.title,
       hint: r.sub || '',
       key: '',
       run: () => {
@@ -1111,38 +1096,31 @@ function openCommandPalette() {
     };
   });
   entries.push(
-    { group: '操作', label: '切换深浅色主题', hint: '当前为' + (document.documentElement.dataset.theme === 'dark' ? '深色' : '浅色') + '主题', key: 'T',
+    { group: tr("操作"), label: tr("切换深浅色主题"), hint: tr("当前为") + (document.documentElement.dataset.theme === 'dark' ? tr("深色") : tr("浅色")) + tr("主题"), key: 'T',
       run: () => { const b = $('#themeBtn'); if (b) b.click(); } },
-    { group: '操作', label: '刷新当前页面数据', hint: '重新拉取当前页接口', key: 'R',
+    { group: tr("操作"), label: tr("刷新当前页面数据"), hint: tr("重新拉取当前页接口"), key: 'R',
       run: () => { const b = $('#refreshBtn'); if (b) b.click(); } },
-    { group: '操作', label: '打开公开状态页', hint: '/status · 新标签页', key: '↗',
+    { group: tr("操作"), label: tr("打开公开状态页"), hint: tr("/status · 新标签页"), key: '↗',
       run: () => { window.open('/status', '_blank', 'noopener'); } },
-    { group: '操作', label: '打开监控面板', hint: '/monitor 大屏 · 新标签页', key: '↗',
+    { group: tr("操作"), label: tr("打开监控面板"), hint: tr("/monitor 大屏 · 新标签页"), key: '↗',
       run: () => { window.open('/monitor', '_blank', 'noopener'); } },
-    { group: '操作', label: '查看最近消息记录', hint: '本页最近 40 条操作反馈', key: '',
+    { group: tr("操作"), label: tr("查看最近消息记录"), hint: tr("本页最近 40 条操作反馈"), key: '',
       run: () => { openToastHistory(); } },
-    { group: '操作', label: '运行诊断', hint: '版本、连接状态与最近前端错误', key: '',
+    { group: tr("操作"), label: tr("运行诊断"), hint: tr("版本、连接状态与最近前端错误"), key: '',
       run: () => { openDiagnosticsDialog(); } },
-    { group: '操作', label: '键盘快捷键', hint: '查看全部单键快捷键', key: '?',
+    { group: tr("操作"), label: tr("键盘快捷键"), hint: tr("查看全部单键快捷键"), key: '?',
       run: () => { openShortcutsHelp(); } },
   );
   let filtered = entries.slice();
   let sel = 0;
-  const d = openDialog('命令面板', `
-    <div class="cmd-head">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input class="cmd-input" id="cmdInput" type="text" placeholder="搜索页面或操作…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="cmdList" aria-autocomplete="list" aria-label="搜索页面或操作">
-      <span class="kbd">Esc</span>
-    </div>
-    <div class="cmd-list" id="cmdList" role="listbox" aria-label="可用命令"></div>
-    <div class="cmd-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>`);
+  const d = openDialog(tr("命令面板"), `${tr("\n    <div class=\"cmd-head\">\n      <svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"M20 20l-3.5-3.5\"/></svg>\n      <input class=\"cmd-input\" id=\"cmdInput\" type=\"text\" placeholder=\"搜索页面或操作…\" autocomplete=\"off\" spellcheck=\"false\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"cmdList\" aria-autocomplete=\"list\" aria-label=\"搜索页面或操作\">\n      <span class=\"kbd\">Esc</span>\n    </div>\n    <div class=\"cmd-list\" id=\"cmdList\" role=\"listbox\" aria-label=\"可用命令\"></div>\n    <div class=\"cmd-foot\"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>")}`);
   const modal = d.querySelector('.modal');
   if (modal) modal.classList.add('cmd-modal');
   const input = d.querySelector('#cmdInput');
   const list = d.querySelector('#cmdList');
   const paint = () => {
     if (!filtered.length) {
-      list.innerHTML = '<div class="cmd-empty">没有匹配的页面或操作</div>';
+      list.innerHTML = tr("<div class=\"cmd-empty\">没有匹配的页面或操作</div>");
       return;
     }
     let html = '';
@@ -1171,7 +1149,7 @@ function openCommandPalette() {
     const it = filtered[i];
     if (!it) return;
     d.close();
-    try { it.run(); } catch (e) { toast('操作失败：' + e.message, 'err'); }
+    try { it.run(); } catch (e) { toast(tr("操作失败：") + e.message, 'err'); }
   };
   input.addEventListener('input', () => {
     const q = input.value.trim().toLowerCase();
@@ -1206,22 +1184,7 @@ export function showNezhaImport() {
   if (!state.authenticated) { showLoginGate(); return; }
   const d = document.createElement('div');
   d.className = 'modal-mask';
-  d.innerHTML = `<div class="modal" data-s="max-width:560px">
-    <div class="modal-title">从 Nezha 迁移</div>
-    <p class="modal-sub">填写 Nezha 主控地址与管理令牌（Nezha 后台「设置 → API 调用」里生成），
-      面板会拉取服务器清单并批量建档。重名的节点自动跳过；监控数据由 Rollcall Agent 重新采集。</p>
-    <form id="nezhaImportForm">
-      <label class="field"><span class="field-label">Nezha 主控地址</span>
-        <input name="url" type="text" placeholder="https://nezha.example.com" required></label>
-      <label class="field"><span class="field-label">管理令牌</span>
-        <input name="token" type="password" placeholder="Nezha 管理 API 令牌" required></label>
-      <p class="field-hint">令牌只用于本次拉取，不会被保存或写入日志。导入完成后到节点列表逐台点「接入」执行安装命令。</p>
-      <div class="form-actions">
-        <button class="btn" type="button" id="nezhaCancel">取消</button>
-        <button class="btn primary" type="submit" id="nezhaGo">拉取并导入</button>
-      </div>
-    </form>
-  </div>`;
+  d.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:560px\">\n    <div class=\"modal-title\">从 Nezha 迁移</div>\n    <p class=\"modal-sub\">填写 Nezha 主控地址与管理令牌（Nezha 后台「设置 → API 调用」里生成），\n      面板会拉取服务器清单并批量建档。重名的节点自动跳过；监控数据由 Rollcall Agent 重新采集。</p>\n    <form id=\"nezhaImportForm\">\n      <label class=\"field\"><span class=\"field-label\">Nezha 主控地址</span>\n        <input name=\"url\" type=\"text\" placeholder=\"https://nezha.example.com\" required></label>\n      <label class=\"field\"><span class=\"field-label\">管理令牌</span>\n        <input name=\"token\" type=\"password\" placeholder=\"Nezha 管理 API 令牌\" required></label>\n      <p class=\"field-hint\">令牌只用于本次拉取，不会被保存或写入日志。导入完成后到节点列表逐台点「接入」执行安装命令。</p>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"nezhaCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\" id=\"nezhaGo\">拉取并导入</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(d);
   const close = () => d.remove();
   d.querySelector('#nezhaCancel').onclick = close;
@@ -1230,20 +1193,20 @@ export function showNezhaImport() {
     e.preventDefault();
     const btn = d.querySelector('#nezhaGo');
     setBusy(btn, true);
-    btn.textContent = '拉取中…';
+    btn.textContent = tr("拉取中…");
     try {
       const r = await adminApi('/api/admin/nodes/import/nezha', {
         method: 'POST',
         body: JSON.stringify({ url: e.target.url.value.trim(), token: e.target.token.value }),
       });
       close();
-      toast(`已导入 ${r.created.length} 台（跳过 ${r.skipped.length}）`);
+      toast(`${tr("已导入 ")}${r.created.length}${tr(" 台（跳过 ")}${r.skipped.length}）`);
       showImportResult(r);
       viewNodes();
     } catch (err) {
       setBusy(btn, false);
-      btn.textContent = '拉取并导入';
-      toast('导入失败：' + err.message, 'err');
+      btn.textContent = tr("拉取并导入");
+      toast(tr("导入失败：") + err.message, 'err');
     }
   };
 }
@@ -1263,24 +1226,13 @@ export function showPasskeyRegisterDialog() {
     for (const c of b) bin += String.fromCharCode(c);
     return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   };
-  const d = openDialog('添加 Passkey', `
-    <p class="modal-sub">浏览器会弹出认证器（设备指纹 / 安全密钥 / PIN）。注册成功后，
-      这台设备可以直接登录面板，无需输入密码。</p>
-    <label class="field"><span class="field-label">设备别名（可选）</span>
-      <input name="pkName" type="text" maxlength="64" placeholder="例如：MacBook 触控 ID"></label>
-    <label class="field"><span class="field-label">当前密码</span>
-      <input name="pkPassword" type="password" autocomplete="current-password" required></label>
-    <p class="field-hint">Passkey 绑定当前访问的域名（RP ID），换域名后需重新注册。</p>
-    <div class="form-actions">
-      <button class="btn" type="button" data-close>取消</button>
-      <button class="btn primary" type="button" id="pkRegisterGo">开始注册</button>
-    </div>`);
+  const d = openDialog(tr("添加 Passkey"), `${tr("\n    <p class=\"modal-sub\">浏览器会弹出认证器（设备指纹 / 安全密钥 / PIN）。注册成功后，\n      这台设备可以直接登录面板，无需输入密码。</p>\n    <label class=\"field\"><span class=\"field-label\">设备别名（可选）</span>\n      <input name=\"pkName\" type=\"text\" maxlength=\"64\" placeholder=\"例如：MacBook 触控 ID\"></label>\n    <label class=\"field\"><span class=\"field-label\">当前密码</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <p class=\"field-hint\">Passkey 绑定当前访问的域名（RP ID），换域名后需重新注册。</p>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"button\" id=\"pkRegisterGo\">开始注册</button>\n    </div>")}`);
   d.querySelector('#pkRegisterGo').onclick = async () => {
     const name = d.querySelector('[name=pkName]').value.trim();
     const password = d.querySelector('[name=pkPassword]').value;
     const btn = d.querySelector('#pkRegisterGo');
     btn.disabled = true;
-    btn.textContent = '等待认证器…';
+    btn.textContent = tr("等待认证器…");
     try {
       const begin = await adminApi('/api/admin/account/passkey/register/begin', {
         method: 'POST', body: JSON.stringify({ name }),
@@ -1321,29 +1273,22 @@ export function showPasskeyRegisterDialog() {
         method: 'POST', body: JSON.stringify(finishBody),
       });
       d.close();
-      toast(`Passkey 已注册（共 ${fin.passkeys} 把）`);
+      toast(`${tr("Passkey 已注册（共 ")}${fin.passkeys}${tr(" 把）")}`);
       viewSettings();
     } catch (ex) {
       setBusy(btn, false);
-      btn.textContent = '开始注册';
+      btn.textContent = tr("开始注册");
       if (ex && /NotAllowedError/.test(ex.message || String(ex))) {
-        toast('认证器操作被取消或超时', 'err');
+        toast(tr("认证器操作被取消或超时"), 'err');
       } else {
-        toast('注册失败：' + (ex.message || ex), 'err');
+        toast(tr("注册失败：") + (ex.message || ex), 'err');
       }
     }
   };
 }
 
 export function showPasskeyRevokeDialog(credID, name) {
-  const d = openDialog('吊销 Passkey', `
-    <p class="modal-sub">吊销「${esc(name || '该凭据')}」后，对应设备将无法再用 Passkey 登录。此操作需当前密码确认。</p>
-    <label class="field"><span class="field-label">当前密码</span>
-      <input name="pkPassword" type="password" autocomplete="current-password" required></label>
-    <div class="form-actions">
-      <button class="btn" type="button" data-close>取消</button>
-      <button class="btn danger" type="button" id="pkRevokeGo">吊销</button>
-    </div>`);
+  const d = openDialog(tr("吊销 Passkey"), `${tr("\n    <p class=\"modal-sub\">吊销「")}${esc(name || '该凭据')}${tr("」后，对应设备将无法再用 Passkey 登录。此操作需当前密码确认。</p>\n    <label class=\"field\"><span class=\"field-label\">当前密码</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn danger\" type=\"button\" id=\"pkRevokeGo\">吊销</button>\n    </div>")}`);
   d.querySelector('#pkRevokeGo').onclick = async () => {
     const password = d.querySelector('[name=pkPassword]').value;
     try {
@@ -1352,10 +1297,10 @@ export function showPasskeyRevokeDialog(credID, name) {
         body: JSON.stringify({ currentPassword: password, id: credID }),
       });
       d.close();
-      toast(`已吊销（剩余 ${r.passkeys} 把）`);
+      toast(`${tr("已吊销（剩余 ")}${r.passkeys}${tr(" 把）")}`);
       viewSettings();
     } catch (ex) {
-      toast('吊销失败：' + (ex.message || ex), 'err');
+      toast(tr("吊销失败：") + (ex.message || ex), 'err');
     }
   };
 }
@@ -1366,23 +1311,13 @@ export function showAgentWizard() {
   if (!state.authenticated) { showLoginGate(); return; }
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `<div class="modal" data-s="max-width:560px">
-    <div class="modal-title">接入新节点</div>
-    <p class="modal-sub">填写台账信息并创建，随后会生成一条在目标服务器上执行的安装命令。</p>
-    <form id="wizardForm" class="form-grid">
-      ${field('名称', 'name', '', { required: true, placeholder: '例如 腾讯云-上海' })}
-      ${field('服务商', 'provider', '', { placeholder: '棉花云 / 腾讯云 …' })}
-      ${field('位置', 'region', '', { placeholder: '美国 / 香港 …' })}
-      ${field('分组', 'group', 'prod', { placeholder: 'prod / test / probe' })}
-      ${field('到期日', 'expireAt', '', { placeholder: '2027-06-01' })}
-      ${field('年付价', 'price', '', { type: 'number', placeholder: '11.00' })}
-      ${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
-      <div class="form-actions">
-        <button class="btn" type="button" id="wizCancel">取消</button>
-        <button class="btn primary" type="submit">创建并生成命令</button>
-      </div>
-    </form>
-  </div>`;
+  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:560px\">\n    <div class=\"modal-title\">接入新节点</div>\n    <p class=\"modal-sub\">填写台账信息并创建，随后会生成一条在目标服务器上执行的安装命令。</p>\n    <form id=\"wizardForm\" class=\"form-grid\">\n      ")}${field('名称', 'name', '', { required: true, placeholder: '例如 腾讯云-上海' })}
+      $${field('服务商', 'provider', '', { placeholder: '棉花云 / 腾讯云 …' })}
+      $${field('位置', 'region', '', { placeholder: '美国 / 香港 …' })}
+      $${field('分组', 'group', 'prod', { placeholder: 'prod / test / probe' })}
+      $${field('到期日', 'expireAt', '', { placeholder: '2027-06-01' })}
+      $${field('年付价', 'price', '', { type: 'number', placeholder: '11.00' })}
+      $${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"wizCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\">创建并生成命令</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
   dlg.querySelector('#wizCancel').onclick = close;
@@ -1403,7 +1338,7 @@ export function showAgentWizard() {
       if (typeof render === 'function') render();
     } catch (err) {
       setBusy(btn, false);
-      toast('创建失败：' + err.message, 'err');
+      toast(tr("创建失败：") + err.message, 'err');
     }
   };
 }

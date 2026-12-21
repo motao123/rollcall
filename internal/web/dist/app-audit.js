@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：审计日志视图
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -10,34 +11,34 @@ import { showLoginGate } from './app.js';
 /* ---------------- 审计日志 ---------------- */
 
 const AUDIT_ACTIONS = [
-  ['', '全部动作'],
-  ['auth.login', '登录成功'],
-  ['auth.login_failed', '登录失败'],
-  ['auth.logout', '退出登录'],
-  ['nodes.create', '新增节点'],
-  ['nodes.update', '编辑节点'],
-  ['nodes.delete', '删除节点'],
-  ['nodes.batch', '批量操作节点'],
-  ['agent-upgrades.create', '创建升级清单'],
-  ['agent-upgrades.delete', '删除升级清单'],
-  ['services.create', '新增服务'],
-  ['services.update', '编辑服务'],
-  ['services.delete', '删除服务'],
-  ['rules.create', '新增告警规则'],
-  ['rules.update', '编辑告警规则'],
-  ['rules.delete', '删除告警规则'],
-  ['settings.update', '修改设置'],
-  ['statuspage.update', '修改状态页'],
-  ['incidents.create', '发布事件'],
-  ['incidents.update', '更新事件进展'],
-  ['maintenance.create', '创建维护窗口'],
-  ['tokens.create', '创建令牌'],
-  ['tokens.delete', '删除令牌'],
-  ['backup.export', '导出备份'],
-  ['backup.run', '手动自动备份'],
-  ['backup.restore', '导入备份'],
-  ['export.action', '导出数据'],
-  ['notify.test', '测试通知'],
+  ['', tr("全部动作")],
+  ['auth.login', tr("登录成功")],
+  ['auth.login_failed', tr("登录失败")],
+  ['auth.logout', tr("退出登录")],
+  ['nodes.create', tr("新增节点")],
+  ['nodes.update', tr("编辑节点")],
+  ['nodes.delete', tr("删除节点")],
+  ['nodes.batch', tr("批量操作节点")],
+  ['agent-upgrades.create', tr("创建升级清单")],
+  ['agent-upgrades.delete', tr("删除升级清单")],
+  ['services.create', tr("新增服务")],
+  ['services.update', tr("编辑服务")],
+  ['services.delete', tr("删除服务")],
+  ['rules.create', tr("新增告警规则")],
+  ['rules.update', tr("编辑告警规则")],
+  ['rules.delete', tr("删除告警规则")],
+  ['settings.update', tr("修改设置")],
+  ['statuspage.update', tr("修改状态页")],
+  ['incidents.create', tr("发布事件")],
+  ['incidents.update', tr("更新事件进展")],
+  ['maintenance.create', tr("创建维护窗口")],
+  ['tokens.create', tr("创建令牌")],
+  ['tokens.delete', tr("删除令牌")],
+  ['backup.export', tr("导出备份")],
+  ['backup.run', tr("手动自动备份")],
+  ['backup.restore', tr("导入备份")],
+  ['export.action', tr("导出数据")],
+  ['notify.test', tr("测试通知")],
 ];
 
 export async function viewAudit() {
@@ -67,38 +68,26 @@ export async function viewAudit() {
     const cls = code >= 500 ? 'crit' : code >= 400 ? 'warn' : 'ok';
     return `<span class="badge ${cls}">${code || '—'}</span>`;
   };
-  const roleLabel = { session: '会话', 'api-token': 'API 令牌', 'admin-token': '管理令牌', basic: 'Basic' };
+  const roleLabel = { session: tr("会话"), 'api-token': tr("API 令牌"), 'admin-token': tr("管理令牌"), basic: 'Basic' };
   const fmtTime = (ts) => new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false });
 
   $('#view').innerHTML = `
     <div class="kpis" data-s="margin-bottom:20px">
-      ${kpi('匹配记录', total, '条', `当前筛选 · 每页 ${limit} 条`)}
-      ${kpi('内存保留', stats.count || 0, '条', '最近操作可直接检索')}
-      ${kpi('保留期', stats.retentionDays || 90, '天', '过期自动清理')}
-      ${kpi('审计文件', bytes(stats.bytes || 0), '', stats.earliest ? '最早 ' + clock(stats.earliest) : '尚无记录')}
-    </div>
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">管理操作</h2>
-        ${sectionActions('只记录元数据，不保存请求体与密码')}
+      $${kpi('匹配记录', total, '条', `当前筛选 · 每页 ${limit} 条`)}
+      $${kpi('内存保留', stats.count || 0, '条', '最近操作可直接检索')}
+      $${kpi('保留期', stats.retentionDays || 90, '天', '过期自动清理')}
+      $${kpi('审计文件', bytes(stats.bytes || 0), '', stats.earliest ? '最早 ' + clock(stats.earliest) : '尚无记录')}${tr("\n    </div>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">管理操作</h2>\n        ")}${sectionActions('只记录元数据，不保存请求体与密码')}
       </div>
       <div class="panel panel-pad" data-s="margin-bottom:12px">
         <div class="toolbar">
           <select id="auditRange">
-            ${[['24h', '最近 24 小时'], ['7d', '最近 7 天'], ['30d', '最近 30 天'], ['90d', '最近 90 天'], ['', '全部时间']]
+            $${[['24h', '最近 24 小时'], ['7d', '最近 7 天'], ['30d', '最近 30 天'], ['90d', '最近 90 天'], ['', '全部时间']]
               .map(([v, t]) => `<option value="${v}"${v === f.range ? ' selected' : ''}>${t}</option>`).join('')}
           </select>
           <select id="auditAction">
-            ${AUDIT_ACTIONS.map(([v, t]) => `<option value="${esc(v)}"${v === f.action ? ' selected' : ''}>${esc(t)}</option>`).join('')}
+            $${AUDIT_ACTIONS.map(([v, t]) => `<option value="${esc(v)}"${v === f.action ? ' selected' : ''}>${esc(t)}</option>`).join('')}
           </select>
-          <span class="section-meta">${state.search ? '关键词：' + esc(state.search) : '可在右上角搜索操作人、路径或 IP'}</span>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table class="audit-table" data-page-size="10">
-          <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>方式</th><th>方法</th><th>路径</th><th class="num">状态</th><th>IP</th></tr></thead>
-          <tbody>${entries.map((e) => `<tr>
+          <span class="section-meta">$${state.search ? '关键词：' + esc(state.search) : '可在右上角搜索操作人、路径或 IP'}${tr("</span>\n        </div>\n      </div>\n      <div class=\"table-wrap\">\n        <table class=\"audit-table\" data-page-size=\"10\">\n          <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>方式</th><th>方法</th><th>路径</th><th class=\"num\">状态</th><th>IP</th></tr></thead>\n          <tbody>")}${entries.map((e) => `<tr>
             <td class="mono" data-s="font-size:11.5px;white-space:nowrap">${esc(fmtTime(e.ts))}</td>
             <td class="strong">${esc(e.action)}${e.detail ? `<div class="field-hint">${esc(e.detail)}</div>` : ''}</td>
             <td>${esc(e.actor || '—')}</td>
@@ -114,16 +103,11 @@ export async function viewAudit() {
               : emptyStateHTML('暂无审计记录', { hint: '登录、配置修改、令牌增删与数据导出都会记录在这里。' })}</td></tr>`}</tbody>
         </table>
       </div>
-      ${pages > 1 ? `<div class="table-pager" role="navigation" aria-label="审计记录分页">
+      $${pages > 1 ? `<div class="table-pager" role="navigation" aria-label="审计记录分页">
         <button class="btn tiny" type="button" data-audit-page="-1" aria-label="上一页" ${page <= 1 ? 'disabled' : ''}>上一页</button>
         <span class="pager-info" aria-live="polite">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${total} 条</span>
         <button class="btn tiny" type="button" data-audit-page="1" aria-label="下一页" ${page >= pages ? 'disabled' : ''}>下一页</button>
-      </div>` : ''}
-      <p class="field-hint section-hint">
-        审计日志保存在数据目录的 <code>audit.jsonl</code>（权限 0600），保留 ${stats.retentionDays || 90} 天。
-        登录失败、令牌增删、配置修改与数据导出都会记录；不记录请求体，避免密码与令牌泄露。
-      </p>
-    </section>`;
+      </div>` : ''}${tr("\n      <p class=\"field-hint section-hint\">\n        审计日志保存在数据目录的 <code>audit.jsonl</code>（权限 0600），保留 ")}${stats.retentionDays || 90}${tr(" 天。\n        登录失败、令牌增删、配置修改与数据导出都会记录；不记录请求体，避免密码与令牌泄露。\n      </p>\n    </section>")}`;
 
   $('#auditRange').onchange = (e) => {
     state.auditFilters.range = e.target.value;

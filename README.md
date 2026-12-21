@@ -17,7 +17,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.72.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.73.0**（`./rollcall-server -version` 可查）。
 
 **在线 Demo**（只读种子数据，15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：
 [控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
@@ -281,6 +281,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   登录页出现 SSO 按钮（文案可配置），走授权码 + PKCE（S256）流程；ID Token 支持 RS* / PS* / ES* 验签（拒绝 none 与 HS*）并校验 iss / aud / exp / nonce；
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
+- **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、官方主题市场（`rollcall-theme search/install`）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
 - **成员两步验证与角色化主视图（v1.72.0）**：团队成员（admin / operator / viewer）可在用户菜单「我的账号」（`#/account`）自助启用 / 停用
   TOTP 两步验证（当前密码 + 6 位动态码确认，停用需消费动态码；`POST /api/admin/me/totp` 为新增 `authSelf` 级别：只接受面板会话 + 同源头，
   管理令牌与 API 令牌不可用）；启用后密码登录需额外动态码（缺码返回 `totpRequired`，同一时间步防重放），OIDC / SSO 登录不受影响；
@@ -2090,4 +2091,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.72.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.73.0）。

@@ -52,6 +52,9 @@ type Server struct {
 	teamMu    sync.Mutex
 	team      []auth.TeamUser
 	teamErr   string
+	// 自定义角色定义（v1.73.0）：settings 键 team_roles 的内存副本，rolesMu 保护。
+	rolesMu     sync.RWMutex
+	customRoles []roleDef
 	// panelLink 是「面板对外地址」：域名反代时填域名，用于告警通知里的链接
 	// 与 Agent 接入命令。可在面板里改（落盘到 settings），启动参数只是默认值。
 	panelLinkMu sync.RWMutex
@@ -96,6 +99,11 @@ type Server struct {
 	oidcStates map[string]oidcLoginState
 	oidcMetaMu sync.Mutex
 	oidcMeta   *oidcMetaCache
+
+	// SAML 2.0 SSO（v1.73.0）：进行中的登录状态与已消费断言 ID（防重放）。
+	samlMu     sync.Mutex
+	samlStates map[string]samlLoginState
+	samlReplay map[string]int64
 
 	// trustedProxies 是允许提交 X-Forwarded-For 的反向代理网段。
 	// 为空时只信任回环（见 defaultTrustedProxies）。
@@ -244,6 +252,8 @@ func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
 			srv.team = users
 		}
 	}
+	// 载入自定义角色定义（损坏时记录并忽略，成员按最小权限只读处理）。
+	srv.loadCustomRoles()
 	// 载入已保存的通知配置并挂到告警引擎
 	if nc, err := notify.Parse(st.GetSetting("notify")); err != nil {
 		srv.notifyErr = err
@@ -364,6 +374,10 @@ func (s *Server) routes(static http.Handler) []route {
 		// 监控面板：卡片/环形/列表三视图 + 内页详情。
 		// 与公开页同门槛（数据也来自同一个 /api/status），公开页关闭时一并 404。
 		{"/monitor", authPublic, s.publicGate(http.HandlerFunc(s.handleMonitorPage))},
+		// 附加状态页的按页监控面板（v1.73.0）：/monitor/<slug>，门禁在处理器内按该页校验。
+		{"/monitor/", authPublic, http.HandlerFunc(s.handleMonitorPageSlug)},
+		// 管理台内置主题预设样式表（仅静态色值，无敏感信息；管理台登录页也要能加载）。
+		{"/admin-themes.css", authPublic, static},
 		{"/monitor.css", authPublic, s.publicGate(static)},
 		{"/monitor.js", authPublic, s.publicGate(static)},
 		// 公开页的全部静态资源都必须显式登记：启用 -auth 时 "/" 受保护，
@@ -415,6 +429,10 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/auth/oidc/status", authLogin, http.HandlerFunc(s.handleOIDCStatus)},
 		{"/api/auth/oidc/login", authLogin, http.HandlerFunc(s.handleOIDCLogin)},
 		{"/api/auth/oidc/callback", authLogin, http.HandlerFunc(s.handleOIDCCallback)},
+		// SAML 2.0 SSO（v1.73.0）：状态探测、SP 发起跳转、IdP POST 回调（ACS）。
+		{"/api/auth/saml/status", authLogin, http.HandlerFunc(s.handleSAMLStatus)},
+		{"/api/auth/saml/login", authLogin, http.HandlerFunc(s.handleSAMLLogin)},
+		{"/api/auth/saml/acs", authLogin, http.HandlerFunc(s.handleSAMLACS)},
 
 		// Agent 上报：handler 内校验 X-Node-Token
 		{"/api/report", authNodeToken, http.HandlerFunc(s.handleReport)},
@@ -481,6 +499,11 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/account/totp", authOwner, http.HandlerFunc(s.handleAdminAccountTOTP)},
 		// 团队成员自助两步验证（任意角色面板会话 + 同源头；不接受管理令牌 / API 令牌）。
 		{"/api/admin/me/totp", authSelf, http.HandlerFunc(s.handleMyTOTP)},
+		// 成员级 Passkey 自助管理（v1.73.0）：任意已登录会话 + 同源头，同样不接受管理令牌 / API 令牌。
+		{"/api/admin/me/passkeys", authSelf, http.HandlerFunc(s.handleMyPasskeys)},
+		{"/api/admin/me/passkeys/register/begin", authSelf, http.HandlerFunc(s.handleMyPasskeyRegisterBegin)},
+		{"/api/admin/me/passkeys/register/finish", authSelf, http.HandlerFunc(s.handleMyPasskeyRegisterFinish)},
+		{"/api/admin/me/passkeys/remove", authSelf, http.HandlerFunc(s.handleMyPasskeyRemove)},
 		{"/api/admin/account/passkeys", authOwner, http.HandlerFunc(s.handlePasskeyList)},
 		{"/api/admin/account/passkey/register/begin", authOwner, http.HandlerFunc(s.handlePasskeyRegisterBegin)},
 		{"/api/admin/account/passkey/register/finish", authOwner, http.HandlerFunc(s.handlePasskeyRegisterFinish)},
@@ -488,9 +511,14 @@ func (s *Server) routes(static http.Handler) []route {
 		// 团队成员管理（多用户，v1.70.0）：仅主账号 / 管理令牌。
 		{"/api/admin/users", authOwner, http.HandlerFunc(s.handleAdminUsers)},
 		{"/api/admin/users/", authOwner, http.HandlerFunc(s.handleAdminUserByUsername)},
-		// 单点登录（OIDC / SSO）配置与连通性测试：同样仅主账号 / 管理令牌（authOwner）。
+		// 自定义角色定义（v1.73.0）：与团队成员管理同级（authOwner）。
+		{"/api/admin/roles", authOwner, http.HandlerFunc(s.handleAdminRoles)},
+		// 单点登录（SAML / OIDC / SSO 共用配置入口）：同样仅主账号 / 管理令牌（authOwner）。
 		{"/api/admin/oidc", authOwner, http.HandlerFunc(s.handleAdminOIDC)},
 		{"/api/admin/oidc/test", authOwner, http.HandlerFunc(s.handleAdminOIDCTest)},
+		// SAML 2.0 SSO 配置与离线自检（authOwner）。
+		{"/api/admin/saml", authOwner, http.HandlerFunc(s.handleAdminSAML)},
+		{"/api/admin/saml/test", authOwner, http.HandlerFunc(s.handleAdminSAMLTest)},
 		{"/api/admin/tokens", authAdmin, http.HandlerFunc(s.handleAdminTokens)},
 		{"/api/admin/tokens/", authAdmin, http.HandlerFunc(s.handleAdminTokenByID)},
 		{"/api/admin/backup", authAdmin, http.HandlerFunc(s.handleBackup)},
@@ -508,6 +536,9 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/admin/audit", authAdmin, http.HandlerFunc(s.handleAdminAudit)},
 		{"/api/admin/storage", authAdmin, http.HandlerFunc(s.handleAdminStorage)},
 		{"/api/admin/theme", authAdmin, http.HandlerFunc(s.handleAdminTheme)},
+		// 管理台主题预设 / 自定义色板（v1.73.0）：只接受面板会话（任意角色，authSelf）；
+		// GET 任意登录会话可读，PUT 在处理器内要求管理级。
+		{"/api/admin/admin-theme", authSelf, http.HandlerFunc(s.handleAdminThemePrefs)},
 		{"/api/admin/theme-packs", authAdmin, http.HandlerFunc(s.handleAdminThemePacks)},
 		{"/api/admin/test-notify", authAdmin, http.HandlerFunc(s.handleTestNotify)},
 		{"/api/admin/rules", authAdmin, http.HandlerFunc(s.handleAdminRules)},
@@ -624,7 +655,7 @@ func (s *Server) Handler() http.Handler {
 
 	// 自定义域名根路径：命中公开状态页白名单的 Host 访问 / 时渲染公开页（见 statusdomain.go），
 	// 放在鉴权守卫之内、mux 之前，其余请求原样交给 mux。
-	return withCommon(withGzip(s.withAuthGuard(s.withStatusDomainRoot(mux), routeOf)))
+	return withCommon(withGzip(withLang(s.withAuthGuard(s.withStatusDomainRoot(mux), routeOf))))
 }
 
 // guard 按路由表声明的级别包装 handler。
@@ -669,7 +700,7 @@ func (s *Server) requireReadonly(h http.Handler) http.Handler {
 // 管理令牌请求带自定义头，天然不受 CSRF 影响；会话写操作必须额外带
 // X-Requested-With，配合 SameSite=Strict Cookie 阻断跨站表单提交。
 // 已登录但角色不足返回 403（不返回 401：前端把 401 当作会话失效会弹出登录层）。
-func (s *Server) requireSessionRole(w http.ResponseWriter, r *http.Request, allowToken bool, roles ...string) bool {
+func (s *Server) requireSessionRole(w http.ResponseWriter, r *http.Request, allowToken bool, need authLevel) bool {
 	if s.adminOK(r) || (allowToken && s.apiTokenOK(r, true)) {
 		return true
 	}
@@ -678,15 +709,9 @@ func (s *Server) requireSessionRole(w http.ResponseWriter, r *http.Request, allo
 		fail(w, http.StatusUnauthorized, "invalid admin token")
 		return false
 	}
-	allowed := false
-	for _, role := range roles {
-		if p.Role == role {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
-		fail(w, http.StatusForbidden, "权限不足：当前角色（"+roleLabel(p.Role)+"）无权执行该操作")
+	// 自定义角色按权限折算成级别后比较：角色名不再写死为内置三种。
+	if !levelAtLeast(s.roleLevelOf(p.Role), need) {
+		fail(w, http.StatusForbidden, "权限不足：当前角色（"+s.roleLabelOf(p.Role)+"）无权执行该操作")
 		return false
 	}
 	if !sessionMutationAllowed(r) {
@@ -696,26 +721,11 @@ func (s *Server) requireSessionRole(w http.ResponseWriter, r *http.Request, allo
 	return true
 }
 
-// roleLabel 返回角色的中文名（仅用于错误提示）。
-func roleLabel(role string) string {
-	switch role {
-	case auth.RoleOwner:
-		return "主账号"
-	case auth.RoleAdmin:
-		return "管理员"
-	case auth.RoleOperator:
-		return "运维"
-	case auth.RoleViewer:
-		return "只读"
-	}
-	return "未知"
-}
-
 // requireAdmin 保护管理写操作与导出：管理令牌、管理范围 API 令牌，
 // 或主账号 / 管理员角色的面板会话。
 func (s *Server) requireAdmin(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.requireSessionRole(w, r, true, auth.RoleOwner, auth.RoleAdmin) {
+		if !s.requireSessionRole(w, r, true, authAdmin) {
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -726,7 +736,7 @@ func (s *Server) requireAdmin(h http.Handler) http.Handler {
 // 管理令牌、管理范围 API 令牌，或主账号 / 管理员 / 运维角色的面板会话。
 func (s *Server) requireOperator(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.requireSessionRole(w, r, true, auth.RoleOwner, auth.RoleAdmin, auth.RoleOperator) {
+		if !s.requireSessionRole(w, r, true, authOperator) {
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -756,7 +766,7 @@ func (s *Server) requireSessionOnly(h http.Handler) http.Handler {
 // 若 API 令牌能调用这里，团队管理员就能借令牌绕过主账号边界（权限提升）。
 func (s *Server) requireOwner(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.requireSessionRole(w, r, false, auth.RoleOwner) {
+		if !s.requireSessionRole(w, r, false, authOwner) {
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -953,5 +963,5 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
+	writeJSON(w, code, map[string]string{"error": localizeForWriter(w, msg)})
 }

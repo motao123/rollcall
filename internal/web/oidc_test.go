@@ -888,11 +888,11 @@ func TestOIDCHelpers(t *testing.T) {
 
 	// normalizeOIDCConfig
 	cfg := oidcConfig{Enabled: true}
-	if msg := normalizeOIDCConfig(&cfg); !strings.Contains(msg, "Issuer") {
+	if msg := normalizeOIDCConfig(&cfg, nil); !strings.Contains(msg, "Issuer") {
 		t.Fatalf("缺 Issuer 应报错: %q", msg)
 	}
 	cfg = oidcConfig{Issuer: "https://idp.example.com/", ClientID: "c", Scopes: []string{"openid"}, DefaultRole: "viewer", AllowedDomains: []string{"@Example.com", "example.com"}}
-	if msg := normalizeOIDCConfig(&cfg); msg != "" {
+	if msg := normalizeOIDCConfig(&cfg, nil); msg != "" {
 		t.Fatalf("合法配置应通过: %q", msg)
 	}
 	if cfg.Issuer != "https://idp.example.com" || cfg.ButtonLabel != oidcDefaultLabel || len(cfg.AllowedDomains) != 1 || cfg.AllowedDomains[0] != "example.com" {

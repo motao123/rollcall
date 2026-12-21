@@ -68,6 +68,8 @@ type Config struct {
 	// EscalateChannels 是升级提醒的目标渠道 ID；为空表示沿用规则自己的渠道。
 	EscalateMins     int      `json:"escalateMins"`
 	EscalateChannels []string `json:"escalateChannels,omitempty"`
+	// Lang 是通知文案语言："zh"（默认）或 "en"（v1.73.0）。
+	Lang string `json:"lang,omitempty"`
 }
 
 // Message 是一条待投递的通知。
@@ -279,6 +281,9 @@ func (c *Config) normalize() {
 	}
 	if c.ReportHour < 0 || c.ReportHour > 23 {
 		c.ReportHour = 9
+	}
+	if c.Lang != "en" {
+		c.Lang = "zh"
 	}
 }
 
@@ -535,6 +540,9 @@ func Send(cfg *Config, m Message) []Result {
 	if cfg == nil || !cfg.Enabled {
 		return []Result{{Channel: "all", Type: "-", OK: false, Error: "通知未启用"}}
 	}
+	// 通知文案语言（v1.73.0）：在投递边界把中文原文改写为英文；渠道路由说明等
+	// 附加文本随后拼接，不参与改写。
+	m = LocalizeMessage(m, cfg.Lang)
 	if !cfg.ShouldSend(m.Severity) {
 		return []Result{{Channel: "all", Type: "-", OK: false,
 			Error: fmt.Sprintf("严重度 %s 低于阈值 %s，已跳过", m.Severity, cfg.MinSeverity)}}
@@ -631,23 +639,33 @@ func errStr(e error) string {
 // renderWith 在默认渲染基础上应用自定义模板。
 // 模板使用 {status}/{node}/{title}/{rule}/{value}/{detail}/{severity}/{time}/{link} 占位符。
 func renderWith(cfg *Config, m Message) (subject, body string) {
-	subject, body = render(m)
+	lang := "zh"
+	if cfg != nil && cfg.Lang == "en" {
+		lang = "en"
+	}
+	subject, body = renderLang(m, lang)
 	if cfg == nil {
 		return subject, body
 	}
 	if cfg.TitleFormat != "" {
-		subject = expandTemplate(cfg.TitleFormat, m)
+		subject = expandTemplateLang(cfg.TitleFormat, m, lang)
 	}
 	if cfg.BodyFormat != "" {
-		body = expandTemplate(cfg.BodyFormat, m)
+		body = expandTemplateLang(cfg.BodyFormat, m, lang)
 	}
 	return subject, body
 }
 
-func expandTemplate(tpl string, m Message) string {
+func expandTemplateLang(tpl string, m Message, lang string) string {
 	status := "告警"
 	if m.Resolved {
 		status = "恢复"
+	}
+	if lang == "en" {
+		status = "ALERT"
+		if m.Resolved {
+			status = "RESOLVED"
+		}
 	}
 	value := ""
 	if m.Value != 0 {

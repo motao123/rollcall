@@ -123,8 +123,9 @@ func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request)
 		fail(w, http.StatusServiceUnavailable, "面板登录未启用")
 		return
 	}
-	if len(s.currentUser().Passkeys) == 0 {
-		fail(w, http.StatusNotFound, "尚未注册 Passkey，请先用密码登录后在设置中添加")
+	// 主账号或任意启用成员的 Passkey 都可用于发现式登录（v1.73.0 成员级 Passkey）。
+	if !s.anyPasskeyRegistered() {
+		fail(w, http.StatusNotFound, "尚未注册 Passkey，请先用密码登录后在设置或「我的账号」中添加")
 		return
 	}
 	rp := s.rpForRequest(r)
@@ -160,8 +161,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	u := s.currentUser()
-	if u == nil || s.sessions == nil {
+	if s.sessions == nil || (s.currentUser() == nil && !s.anyPasskeyRegistered()) {
 		fail(w, http.StatusServiceUnavailable, "面板登录未启用")
 		return
 	}
@@ -190,56 +190,106 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		fail(w, http.StatusBadRequest, "凭据 ID 无效")
 		return
 	}
-	cred, ok := u.FindPasskey(credID)
-	if !ok {
-		s.auditAuth(r, "auth.login_failed", u.Username, "login", http.StatusUnauthorized, "unknown passkey")
+	// v1.73.0：主账号与团队成员都可注册 Passkey；先查主账号再查成员（凭据 ID 全局唯一）。
+	var (
+		ownerU    *auth.User
+		memberIdx = -1
+		member    auth.TeamUser
+		cred      *auth.PasskeyCredential
+		actor     = "passkey"
+	)
+	if u := s.currentUser(); u != nil {
+		if c, ok := u.FindPasskey(credID); ok {
+			ownerU = u
+			cred = c
+			actor = u.Username
+		}
+	}
+	if cred == nil {
+		if idx, m, c, ok := s.findMemberPasskey(credID); ok {
+			memberIdx = idx
+			member = m
+			cc := c
+			cred = &cc
+			actor = m.Username
+		}
+	}
+	if cred == nil {
+		s.auditAuth(r, "auth.login_failed", "passkey", "login", http.StatusUnauthorized, "unknown passkey")
 		fail(w, http.StatusUnauthorized, "凭据未注册")
 		return
 	}
 	rp := s.rpForRequest(r)
 	challenge, ok := s.takePasskeyChallenge(in.ChallengeID, "login", rp)
 	if !ok {
-		s.auditAuth(r, "auth.login_failed", u.Username, "login", http.StatusBadRequest, "challenge expired or unknown")
+		s.auditAuth(r, "auth.login_failed", actor, "login", http.StatusBadRequest, "challenge expired or unknown")
 		fail(w, http.StatusBadRequest, "挑战已过期，请重新点击登录")
 		return
 	}
 	cdj, err := webauthn.Base64URLDecode(in.Response.ClientDataJSON)
 	if err != nil {
-		s.auditAuth(r, "auth.login_failed", u.Username, "login", http.StatusBadRequest, "bad clientDataJSON b64")
+		s.auditAuth(r, "auth.login_failed", actor, "login", http.StatusBadRequest, "bad clientDataJSON b64")
 		fail(w, http.StatusBadRequest, "clientDataJSON 编码无效")
 		return
 	}
 	authData, err := webauthn.Base64URLDecode(in.Response.AuthenticatorData)
 	if err != nil {
-		s.auditAuth(r, "auth.login_failed", u.Username, "login", http.StatusBadRequest, "bad authenticatorData b64")
+		s.auditAuth(r, "auth.login_failed", actor, "login", http.StatusBadRequest, "bad authenticatorData b64")
 		fail(w, http.StatusBadRequest, "authenticatorData 编码无效")
 		return
 	}
 	sig, err := webauthn.Base64URLDecode(in.Response.Signature)
 	if err != nil {
-		s.auditAuth(r, "auth.login_failed", u.Username, "login", http.StatusBadRequest, "bad signature b64")
+		s.auditAuth(r, "auth.login_failed", actor, "login", http.StatusBadRequest, "bad signature b64")
 		fail(w, http.StatusBadRequest, "signature 编码无效")
 		return
 	}
 	res, err := webauthn.ParseAssertionResponse(rp, challenge, cdj, authData, sig,
 		credID, cred.PublicKey, cred.SignCount)
 	if err != nil {
-		s.auditAuth(r, "auth.login_failed", u.Username, "login", http.StatusUnauthorized, "passkey assertion invalid: "+err.Error())
+		s.auditAuth(r, "auth.login_failed", actor, "login", http.StatusUnauthorized, "passkey assertion invalid: "+err.Error())
 		fail(w, http.StatusUnauthorized, "Passkey 验证失败: "+err.Error())
 		return
 	}
 
-	// 计数更新走 accountMu（与登录/账号修改互斥）。
-	s.accountMu.Lock()
-	updated, uerr := auth.UpdatePasskeyCounter(s.userPath, s.currentUser(), credID, res.SignCount, time.Now().Unix(), res.UserVerified)
-	s.accountMu.Unlock()
-	if uerr != nil {
-		// 计数更新失败不阻断登录（验证已通过），但必须留痕。
-		log.Printf("Passkey 计数更新失败: %v", uerr)
-		updated = u
+	var (
+		loginUsername string
+		loginVersion  int64
+		userInfo      map[string]any
+	)
+	if ownerU != nil {
+		// 计数更新走 accountMu（与登录/账号修改互斥）。
+		s.accountMu.Lock()
+		updated, uerr := auth.UpdatePasskeyCounter(s.userPath, s.currentUser(), credID, res.SignCount, time.Now().Unix(), res.UserVerified)
+		s.accountMu.Unlock()
+		if uerr != nil {
+			// 计数更新失败不阻断登录（验证已通过），但必须留痕。
+			log.Printf("Passkey 计数更新失败: %v", uerr)
+			updated = ownerU
+		}
+		loginUsername, loginVersion, userInfo = updated.Username, updated.SessionVersion(), updated.PublicInfo()
+	} else {
+		// 成员：被禁用的成员即使持有已注册 Passkey 也不能登录；
+		// 计数更新在 teamMu 内原子落盘，且不改 UpdatedAt（登录不应踢掉其他会话）。
+		_ = memberIdx
+		if member.Disabled {
+			s.auditAuth(r, "auth.login_failed", member.Username, "login", http.StatusUnauthorized, "member disabled")
+			fail(w, http.StatusUnauthorized, "账号已被禁用，请联系主账号")
+			return
+		}
+		updated, uerr := s.updateMemberPasskeyCounter(member.Username, credID, res.SignCount, res.UserVerified, time.Now().Unix())
+		if uerr != nil {
+			log.Printf("成员 Passkey 计数更新失败: %v", uerr)
+			updated = member
+		}
+		if updated.Disabled {
+			s.auditAuth(r, "auth.login_failed", member.Username, "login", http.StatusUnauthorized, "member disabled")
+			fail(w, http.StatusUnauthorized, "账号已被禁用，请联系主账号")
+			return
+		}
+		loginUsername, loginVersion, userInfo = updated.Username, updated.SessionVersion(), updated.PublicInfo()
 	}
-
-	token, exp, err := s.sessions.Issue(updated.Username, updated.SessionVersion())
+	token, exp, err := s.sessions.Issue(loginUsername, loginVersion)
 	if err != nil {
 		log.Printf("签发面板会话失败: %v", err)
 		fail(w, http.StatusInternalServerError, "登录失败，请稍后再试")
@@ -248,12 +298,12 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	s.setSessionCookie(w, r, token, exp)
 	ip := clientIP(r, s.trustedProxies)
 	s.limiter.resetIP(ip)
-	s.auditAuth(r, "auth.login", updated.Username, "passkey", http.StatusOK, "")
-	log.Printf("面板登录成功 user=%s ip=%s（Passkey）", updated.Username, ip)
-	s.notifyLogin(updated.Username, ip, "passkey")
+	s.auditAuth(r, "auth.login", loginUsername, "passkey", http.StatusOK, "")
+	log.Printf("面板登录成功 user=%s ip=%s（Passkey）", loginUsername, ip)
+	s.notifyLogin(loginUsername, ip, "passkey")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
-		"user":          updated.PublicInfo(),
+		"user":          s.userPayload(userInfo),
 		"expiresAt":     exp.Unix(),
 	})
 }
@@ -314,7 +364,9 @@ type passkeyRegisterFinishRequest struct {
 	ID              string `json:"id"`
 	Type            string `json:"type"`
 	CurrentPassword string `json:"currentPassword"`
-	Response        struct {
+	// TotpCode 仅在成员已启用 TOTP 时使用（成员级 Passkey 自助注册/吊销的第二因子）。
+	TotpCode string `json:"totpCode,omitempty"`
+	Response struct {
 		ClientDataJSON    string `json:"clientDataJSON"`
 		AttestationObject string `json:"attestationObject"`
 	} `json:"response"`
@@ -400,6 +452,8 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 type passkeyRemoveRequest struct {
 	CurrentPassword string `json:"currentPassword"`
 	ID              string `json:"id"`
+	// TotpCode 仅在成员已启用 TOTP 时使用（成员级 Passkey 自助吊销的第二因子）。
+	TotpCode string `json:"totpCode,omitempty"`
 }
 
 // handlePasskeyRemove 吊销一把 Passkey（需当前密码确认）。

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-21",
+  "themes": [
+    {
+      "name": "aurora-minimal",
+      "title": "极光极简",
+      "description": "冷色强调 + 更圆润的卡片，演示如何只用设计令牌与少量细节做主题",
+      "version": "1.0.0",
+      "author": "rollcall",
+      "homepage": "",
+      "sha256": "77d86f3c52407d702fa7eb8c6a8070a7fd8f9d4f90fb673501678260f48ee229",
+      "files": {
+        "theme.json": "{\n  \"name\": \"aurora-minimal\",\n  \"title\": \"极光极简\",\n  \"description\": \"冷色强调 + 更圆润的卡片，演示如何只用设计令牌与少量细节做主题\",\n  \"version\": \"1.0.0\",\n  \"author\": \"rollcall\"\n}\n",
+        "status.css": "/* 极光极简（aurora-minimal）— Rollcall 公开状态页示例主题包\n * 只改设计令牌 + 两处细节，演示主题包结构；完整说明见 docs/themes.md。\n */\nhtml[data-theme-pack=\"aurora-minimal\"] {\n  --rc-accent: #35608f;\n  --rc-accent-2: #4a7cb0;\n  --rc-accent-soft: rgba(53, 96, 143, 0.1);\n  --rc-radius: 14px;\n  --rc-radius-sm: 9px;\n}\n\nhtml[data-theme-pack=\"aurora-minimal\"][data-theme=\"dark\"] {\n  --rc-accent: #7db3e0;\n  --rc-accent-2: #9cc6ea;\n  --rc-accent-soft: rgba(125, 179, 224, 0.14);\n}\n\n/* 顶栏底部换成强调色细线 */\nhtml[data-theme-pack=\"aurora-minimal\"] .topbar {\n  border-bottom: 1px solid var(--rc-accent-soft);\n}\n",
+        "status.js": "/* 极光极简（aurora-minimal）— 示例主题脚本\n * 演示主题脚本的挂载方式：给 <html> 加标记并输出一条控制台提示。\n * 脚本与公开页同源运行（CSP 仍为 script-src 'self'），请只使用可信代码。\n */\n(function () {\n  'use strict';\n  document.documentElement.setAttribute('data-theme-pack-js', 'aurora-minimal');\n  if (window.console && console.info) console.info('[theme] aurora-minimal loaded');\n})();\n",
+        "README.md": "# 极光极简（aurora-minimal）\n\nRollcall 公开状态页示例主题包：只用设计令牌（`--rc-*`）与两处细节改出冷色强调、更圆润的卡片风格。\n\n- 安装：把本目录复制到 `<数据目录>/themes/aurora-minimal/`\n- 选择：面板「设置 → 外观主题 → 公开状态页主题包」选「极光极简」并保存\n- 校验：`rollcall-theme validate .`（或 `rollcall-theme validate examples/themes/aurora-minimal`）\n- 开发说明见仓库 [docs/themes.md](../../docs/themes.md)\n\n> 主题脚本与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。\n"
+      }
+    }
+  ]
+}

@@ -124,7 +124,7 @@ func (s *Server) handleMyTOTP(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("团队成员已启用 TOTP user=%s ip=%s", nextUser.Username, clientIP(r, s.trustedProxies))
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "totpEnabled": true, "user": nextUser.PublicInfo(),
+			"ok": true, "totpEnabled": true, "user": s.userPayload(nextUser.PublicInfo()),
 		})
 
 	case "disable":
@@ -152,7 +152,7 @@ func (s *Server) handleMyTOTP(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("团队成员已停用 TOTP user=%s ip=%s", nextUser.Username, clientIP(r, s.trustedProxies))
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "totpEnabled": false, "user": nextUser.PublicInfo(),
+			"ok": true, "totpEnabled": false, "user": s.userPayload(nextUser.PublicInfo()),
 		})
 
 	default:

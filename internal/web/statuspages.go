@@ -157,8 +157,13 @@ func (s *Server) serveStatusPageHTML(w http.ResponseWriter, r *http.Request, slu
 // handleStatusPageSlug 服务附加状态页 HTML：GET/HEAD /status/<slug>。
 // 未知 slug、未启用或令牌不符一律 404（与 /status 的门禁语义一致）。
 func (s *Server) handleStatusPageSlug(w http.ResponseWriter, r *http.Request) {
-	slug := strings.TrimPrefix(r.URL.Path, "/status/")
-	if slug == "" || strings.Contains(slug, "/") {
+	rest := strings.TrimPrefix(r.URL.Path, "/status/")
+	slug, sub, hasSub := strings.Cut(rest, "/")
+	if slug == "" {
+		publicNotFound(w, r)
+		return
+	}
+	if hasSub && sub != "badge.svg" {
 		publicNotFound(w, r)
 		return
 	}
@@ -168,6 +173,17 @@ func (s *Server) handleStatusPageSlug(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.gateStatusPage(w, r, slug, cfg) {
+		return
+	}
+	// 附加页的按页徽章：/status/<slug>/badge.svg（口径与 /badge.svg 完全一致，
+	// 只暴露该页可见节点与服务的聚合状态；隐藏集合、启停与令牌均按该页配置）。
+	if hasSub {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.handleStatusBadgePage(w, r, cfg)
 		return
 	}
 	s.serveStatusPageHTML(w, r, slug)

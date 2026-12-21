@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：状态页管理、维护/故障/升级批次与节点编辑弹窗
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -28,27 +29,13 @@ export function openNotifyJobsDialog() {
   // 与设置页 qBadge 保持一致的文案与配色；两处若不一致，同一状态在
   // 两个界面会显示成不同颜色的标签。
   const badge = {
-    pending: ['warn', '待投递'], failed: ['crit', '失败'],
-    suppressed: ['mute', '已拦截'], sent: ['ok', '已送达'],
+    pending: ['warn', tr("待投递")], failed: ['crit', tr("失败")],
+    suppressed: ['mute', tr("已拦截")], sent: ['ok', tr("已送达")],
   };
   let page = 1;
   let status = '';
 
-  const dlg = openDialog('通知投递记录', `
-    <p class="modal-sub">队列最多保留 2000 条；设置页只显示最近 100 条，这里可翻完全部并按状态筛选。</p>
-    <div class="field">
-      <span class="field-label">投递状态</span>
-      <select id="qJobStatus">
-        <option value="">全部</option>
-        <option value="pending">待投递</option>
-        <option value="failed">失败</option>
-        <option value="suppressed">已拦截</option>
-        <option value="sent">已送达</option>
-      </select>
-    </div>
-    <div id="qJobBox"><div class="empty">加载中…</div></div>
-    <div class="form-actions"><button class="btn" type="button" data-close>关闭</button></div>
-  `);
+  const dlg = openDialog(tr("通知投递记录"), `${tr("\n    <p class=\"modal-sub\">队列最多保留 2000 条；设置页只显示最近 100 条，这里可翻完全部并按状态筛选。</p>\n    <div class=\"field\">\n      <span class=\"field-label\">投递状态</span>\n      <select id=\"qJobStatus\">\n        <option value=\"\">全部</option>\n        <option value=\"pending\">待投递</option>\n        <option value=\"failed\">失败</option>\n        <option value=\"suppressed\">已拦截</option>\n        <option value=\"sent\">已送达</option>\n      </select>\n    </div>\n    <div id=\"qJobBox\"><div class=\"empty\">加载中…</div></div>\n    <div class=\"form-actions\"><button class=\"btn\" type=\"button\" data-close>关闭</button></div>\n  ")}`);
   const box = dlg.querySelector('#qJobBox');
   const sel = dlg.querySelector('#qJobStatus');
 
@@ -58,11 +45,11 @@ export function openNotifyJobsDialog() {
     return `<tr>
       <td><span class="badge ${cls}">${label}</span></td>
       <td class="strong" data-s="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.title)}">${esc(j.title)}</td>
-      <td data-s="font-size:11.5px">${esc(j.ruleName || j.ruleId || '—')}<div class="field-hint">${esc(j.nodeName || j.nodeId || '—')}${j.resolved ? ' · 恢复通知' : ''}</div></td>
+      <td data-s="font-size:11.5px">${esc(j.ruleName || j.ruleId || '—')}<div class="field-hint">${esc(j.nodeName || j.nodeId || '—')}${j.resolved ? tr(" · 恢复通知") : ''}</div></td>
       <td class="num mono">${j.attempts || 0}</td>
       <td class="mono" data-s="font-size:11.5px">${clock(j.createdAt)}</td>
       <td data-s="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.lastError || '')}">${esc(j.lastError || '—')}</td>
-      <td class="num">${canRetry ? `<button class="btn tiny" data-qjob-retry="${esc(j.id)}">重试</button>` : '<span class="state-text">—</span>'}</td>
+      <td class="num">${canRetry ? `<button class="btn tiny" data-qjob-retry="$${esc(j.id)}${tr("\">重试</button>")}` : '<span class="state-text">—</span>'}</td>
     </tr>`;
   };
 
@@ -73,7 +60,7 @@ export function openNotifyJobsDialog() {
       if (status) qs.set('status', status);
       d = await adminApi('/api/v1/admin/notify/jobs?' + qs.toString());
     } catch (e) {
-      box.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
+      box.innerHTML = `${tr("<div class=\"empty\">加载失败：")}${esc(e.message)}</div>`;
       return;
     }
     const jobs = d.items || [];
@@ -81,16 +68,10 @@ export function openNotifyJobsDialog() {
     const pages = Math.max(1, Math.ceil(total / pageSize));
     // 换筛选条件后总量可能变小：页码越界时夹回末页重取，避免停在空页。
     if (page > pages) { page = pages; return render(); }
-    box.innerHTML = `
-      <div class="table-wrap"><table class="queue-table">
-        <thead><tr><th>状态</th><th>通知</th><th>规则 / 节点</th><th class="num" title="已投递尝试次数">尝试</th><th>创建时间</th><th>最近错误</th><th class="num">操作</th></tr></thead>
-        <tbody>${jobs.map(rowHTML).join('') || `<tr><td colspan="7"><div class="empty">该状态下没有记录</div></td></tr>`}</tbody>
+    box.innerHTML = `${tr("\n      <div class=\"table-wrap\"><table class=\"queue-table\">\n        <thead><tr><th>状态</th><th>通知</th><th>规则 / 节点</th><th class=\"num\" title=\"已投递尝试次数\">尝试</th><th>创建时间</th><th>最近错误</th><th class=\"num\">操作</th></tr></thead>\n        <tbody>")}${jobs.map(rowHTML).join('') || `<tr><td colspan="7"><div class="empty">该状态下没有记录</div></td></tr>`}</tbody>
       </table></div>
       <div class="table-pager" data-s="padding:10px 0 0">
-        <button class="btn tiny" data-qp="-1" ${page <= 1 ? 'disabled' : ''}>上一页</button>
-        <span class="pager-info">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${total} 条</span>
-        <button class="btn tiny" data-qp="1" ${page >= pages ? 'disabled' : ''}>下一页</button>
-      </div>`;
+        <button class="btn tiny" data-qp="-1" $${page <= 1 ? 'disabled' : ''}${tr(">上一页</button>\n        <span class=\"pager-info\">第 <b class=\"mono\">")}${page}</b> / $${pages}${tr(" 页 · 共 ")}${total}${tr(" 条</span>\n        <button class=\"btn tiny\" data-qp=\"1\" ")}${page >= pages ? 'disabled' : ''}${tr(">下一页</button>\n      </div>")}`;
     box.querySelectorAll('[data-qp]').forEach((b) => {
       b.onclick = () => { page = Math.max(1, page + Number(b.dataset.qp)); render(); };
     });
@@ -99,10 +80,10 @@ export function openNotifyJobsDialog() {
         setBusy(b, true);
         try {
           await adminApi('/api/admin/notify/jobs/' + encodeURIComponent(b.dataset.qjobRetry) + '/retry', { method: 'POST' });
-          toast('已重新入队');
+          toast(tr("已重新入队"));
           render();
         } catch (e) {
-          toast('重试失败：' + e.message, 'err');
+          toast(tr("重试失败：") + e.message, 'err');
           setBusy(b, false);
         }
       };
@@ -217,10 +198,7 @@ export function modalConfirm(title, text, opts = {}) {
   return new Promise((resolve) => {
     let answered = false;
     const d = openDialog(title, `
-      <p class="modal-text">${esc(text)}</p>
-      <div class="form-actions">
-        <button class="btn" type="button" data-cancel>取消</button>
-        <button class="btn ${opts.danger ? 'danger' : 'primary'}" type="button" data-ok>${esc(opts.okText || '确认')}</button>
+      <p class="modal-text">$${esc(text)}${tr("</p>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-cancel>取消</button>\n        <button class=\"btn ")}${opts.danger ? 'danger' : 'primary'}" type="button" data-ok>$${esc(opts.okText || '确认')}</button>
       </div>`, () => { if (!answered) resolve(false); });
     d.querySelector('[data-ok]').onclick = () => { answered = true; d.close(); resolve(true); };
     d.querySelector('[data-cancel]').onclick = () => { answered = true; d.close(); resolve(false); };
@@ -241,18 +219,14 @@ export function modalPrompt(title, label, opts = {}) {
     ].filter(Boolean).join(' ');
     const d = openDialog(title, `
       <div class="modal-form">
-        <label class="field-label" for="modalPromptInput">${esc(label)}</label>
-        <input class="input" id="modalPromptInput" ${attrs}>
-        ${opts.hint ? `<div class="hint">${esc(opts.hint)}</div>` : ''}
-      </div>
-      <div class="form-actions">
-        <button class="btn" type="button" data-cancel>取消</button>
-        <button class="btn primary" type="button" data-ok>${esc(opts.okText || '确定')}</button>
+        <label class="field-label" for="modalPromptInput">$${esc(label)}</label>
+        <input class="input" id="modalPromptInput" $${attrs}>
+        $${opts.hint ? `<div class="hint">${esc(opts.hint)}</div>` : ''}${tr("\n      </div>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-cancel>取消</button>\n        <button class=\"btn primary\" type=\"button\" data-ok>")}${esc(opts.okText || '确定')}</button>
       </div>`, () => { if (!answered) resolve(null); });
     const input = d.querySelector('#modalPromptInput');
     const submit = () => {
       const v = input.value.trim();
-      if (!v && !opts.allowEmpty) { toast('请输入内容', 'err'); input.focus(); return; }
+      if (!v && !opts.allowEmpty) { toast(tr("请输入内容"), 'err'); input.focus(); return; }
       answered = true;
       d.close();
       resolve(v);
@@ -266,43 +240,43 @@ export function modalPrompt(title, label, opts = {}) {
 }
 
 const STATUS_VIS_ITEMS = [
-  ['metrics', 'CPU / 内存 / 磁盘使用率'],
-  ['load', '负载（1/5/15 分钟）'],
-  ['uptime', '连续运行时间'],
-  ['traffic', '实时网速与累计流量'],
-  ['procs', '进程数'],
-  ['tcpConn', 'TCP 连接数'],
-  ['swap', 'Swap 用量'],
-  ['region', '地区'],
-  ['provider', '服务商'],
-  ['tags', '节点标签（资产台账中的自由标签）'],
-  ['billing', '续费价格与币种（资产类，慎开）'],
-  ['expire', '到期日（资产类，慎开）'],
-  ['quota', '流量配额与周期用量'],
-  ['country', '国家/地区（用于「地区分布」区块）'],
-  ['hostname', '真实主机名（可用于指纹识别，慎开）'],
-  ['os', '操作系统'],
-  ['kernel', '内核版本'],
-  ['arch', 'CPU 架构'],
-  ['cpuModel', 'CPU 型号'],
-  ['cores', '核心数'],
-  ['virt', '虚拟化类型'],
+  ['metrics', tr("CPU / 内存 / 磁盘使用率")],
+  ['load', tr("负载（1/5/15 分钟）")],
+  ['uptime', tr("连续运行时间")],
+  ['traffic', tr("实时网速与累计流量")],
+  ['procs', tr("进程数")],
+  ['tcpConn', tr("TCP 连接数")],
+  ['swap', tr("Swap 用量")],
+  ['region', tr("地区")],
+  ['provider', tr("服务商")],
+  ['tags', tr("节点标签（资产台账中的自由标签）")],
+  ['billing', tr("续费价格与币种（资产类，慎开）")],
+  ['expire', tr("到期日（资产类，慎开）")],
+  ['quota', tr("流量配额与周期用量")],
+  ['country', tr("国家/地区（用于「地区分布」区块）")],
+  ['hostname', tr("真实主机名（可用于指纹识别，慎开）")],
+  ['os', tr("操作系统")],
+  ['kernel', tr("内核版本")],
+  ['arch', tr("CPU 架构")],
+  ['cpuModel', tr("CPU 型号")],
+  ['cores', tr("核心数")],
+  ['virt', tr("虚拟化类型")],
 ];
 const STATUS_BLOCK_ITEMS = [
-  ['summary', '顶部总览卡片'],
-  ['services', '服务探测区'],
-  ['incidents', '事件时间线'],
-  ['history', 'N 天可用率日柱'],
-  ['map', '地区分布（需开启「国家/地区」）'],
-  ['activity', '最近活动流'],
-  ['nodeDetail', '允许访客点进节点详情'],
+  ['summary', tr("顶部总览卡片")],
+  ['services', tr("服务探测区")],
+  ['incidents', tr("事件时间线")],
+  ['history', tr("N 天可用率日柱")],
+  ['map', tr("地区分布（需开启「国家/地区」）")],
+  ['activity', tr("最近活动流")],
+  ['nodeDetail', tr("允许访客点进节点详情")],
 ];
 
 const INC_UPDATE_LABELS = {
-  investigating: '调查中',
-  identified: '已定位',
-  monitoring: '观察中',
-  resolved: '已恢复',
+  investigating: tr("调查中"),
+  identified: tr("已定位"),
+  monitoring: tr("观察中"),
+  resolved: tr("已恢复"),
 };
 
 // collectStatusPageForm 从表单读取一份状态页配置（主页面表单与附加页弹窗共用同一套字段）：
@@ -359,68 +333,23 @@ function statusExtraFormHTML(nodes, cfg, isEdit) {
   const noteMap = cfg.publicNotes || {};
   const nodeRows = nodes.length
     ? nodes.map((n) => `<tr>
-        <td class="strong">${esc(n.name)}</td>
-        <td><input type="checkbox" data-hide-node="${esc(n.id)}" aria-label="在本页显示节点 ${esc(n.name)}" ${hiddenSet[n.id] ? '' : 'checked'}></td>
-        <td><input type="text" maxlength="120" placeholder="可选，公开可见" aria-label="${esc(n.name)} 的公开备注" data-note-node="${esc(n.id)}" value="${esc(noteMap[n.id] || '')}"></td>
+        <td class="strong">$${esc(n.name)}</td>
+        <td><input type="checkbox" data-hide-node="$${esc(n.id)}${tr("\" aria-label=\"在本页显示节点 ")}${esc(n.name)}" $${hiddenSet[n.id] ? '' : 'checked'}${tr("></td>\n        <td><input type=\"text\" maxlength=\"120\" placeholder=\"可选，公开可见\" aria-label=\"")}${esc(n.name)}${tr(" 的公开备注\" data-note-node=\"")}${esc(n.id)}" value="$${esc(noteMap[n.id] || '')}"></td>
       </tr>`).join('')
-    : '<tr><td colspan="3"><div class="empty">还没有节点</div></td></tr>';
+    : tr("<tr><td colspan=\"3\"><div class=\"empty\">还没有节点</div></td></tr>");
   const visBoxes = STATUS_VIS_ITEMS.map(([k, label]) => checkbox(label, 'vis_' + k, !!vis[k])).join('');
   const blockBoxes = STATUS_BLOCK_ITEMS.map(([k, label]) => checkbox(label, 'blk_' + k, !!blocks[k])).join('');
-  return `<form id="xpForm" class="form-stack">
-    <div class="grid-2">
-      <label class="field">
-        <span class="field-label">URL 段（slug）${isEdit ? '' : ' *'}</span>
-        <input type="text" name="xpSlug" value="${esc(cfg.slug || '')}" maxlength="32" ${isEdit ? 'readonly' : 'required'} placeholder="group-a" autocomplete="off">
-        <span class="field-hint">访问路径 ${esc('/status/')}&lt;slug&gt;；小写字母、数字与连字符，创建后不可修改</span>
-      </label>
-      ${field('页面标题', 'title', cfg.title || '', { required: true, hint: '该页浏览器标签页与页面主标题' })}
+  return `${tr("<form id=\"xpForm\" class=\"form-stack\">\n    <div class=\"grid-2\">\n      <label class=\"field\">\n        <span class=\"field-label\">URL 段（slug）")}${isEdit ? '' : ' *'}</span>
+        <input type="text" name="xpSlug" value="$${esc(cfg.slug || '')}" maxlength="32" $${isEdit ? 'readonly' : 'required'}${tr(" placeholder=\"group-a\" autocomplete=\"off\">\n        <span class=\"field-hint\">访问路径 ")}${esc('/status/')}${tr("&lt;slug&gt;；小写字母、数字与连字符，创建后不可修改</span>\n      </label>\n      ")}${field('页面标题', 'title', cfg.title || '', { required: true, hint: '该页浏览器标签页与页面主标题' })}
     </div>
     <div class="grid-2">
-      ${selectField('可用率日柱天数', 'historyDays', String(cfg.historyDays || 90),
-        [{ v: '30', t: '30 天' }, { v: '60', t: '60 天' }, { v: '90', t: '90 天' }])}
-      <div class="field">
-        <span class="field-label">访问令牌（可选）</span>
-        <div class="row-actions" data-s="gap:8px">
-          <input name="spToken" type="text" maxlength="64" value="${esc(cfg.token || '')}" placeholder="16–64 位字母 / 数字 / - / _" autocomplete="off">
-          <button type="button" class="btn sm" id="xpTokenGen">生成</button>
-        </div>
-        <p class="field-hint">本页独立门槛（Cookie 与主页面互不覆盖）；留空表示知道链接即可访问。</p>
-      </div>
-    </div>
-    <div>${checkbox('启用该状态页（关闭后该页全部路径一律 404）', 'spEnabled', !!cfg.enabled)}</div>
-    <div class="field">
-      <span class="field-label">自定义域名（可选，每行一个）</span>
-      <textarea name="spDomains" rows="2" placeholder="a.example.com">${esc((cfg.domains || []).join('\n'))}</textarea>
-      <p class="field-hint">访问该域名根路径直接显示本页；同一域名不能同时被两个状态页占用。仅写主机名，每页最多 10 个。</p>
-    </div>
-    <div class="field">
-      <span class="field-label">置顶公告</span>
-      <textarea name="annText" rows="2" placeholder="本页专属公告（可留空）">${esc(ann.text || '')}</textarea>
+      $${selectField('可用率日柱天数', 'historyDays', String(cfg.historyDays || 90),
+        [{ v: '30', t: '30 天' }, { v: '60', t: '60 天' }, { v: '90', t: '90 天' }])}${tr("\n      <div class=\"field\">\n        <span class=\"field-label\">访问令牌（可选）</span>\n        <div class=\"row-actions\" data-s=\"gap:8px\">\n          <input name=\"spToken\" type=\"text\" maxlength=\"64\" value=\"")}${esc(cfg.token || '')}${tr("\" placeholder=\"16–64 位字母 / 数字 / - / _\" autocomplete=\"off\">\n          <button type=\"button\" class=\"btn sm\" id=\"xpTokenGen\">生成</button>\n        </div>\n        <p class=\"field-hint\">本页独立门槛（Cookie 与主页面互不覆盖）；留空表示知道链接即可访问。</p>\n      </div>\n    </div>\n    <div>")}${checkbox('启用该状态页（关闭后该页全部路径一律 404）', 'spEnabled', !!cfg.enabled)}${tr("</div>\n    <div class=\"field\">\n      <span class=\"field-label\">自定义域名（可选，每行一个）</span>\n      <textarea name=\"spDomains\" rows=\"2\" placeholder=\"a.example.com\">")}${esc((cfg.domains || []).join('\n'))}${tr("</textarea>\n      <p class=\"field-hint\">访问该域名根路径直接显示本页；同一域名不能同时被两个状态页占用。仅写主机名，每页最多 10 个。</p>\n    </div>\n    <div class=\"field\">\n      <span class=\"field-label\">置顶公告</span>\n      <textarea name=\"annText\" rows=\"2\" placeholder=\"本页专属公告（可留空）\">")}${esc(ann.text || '')}</textarea>
     </div>
     <div class="grid-2">
-      ${checkbox('启用公告', 'annEnabled', !!ann.enabled)}
-      ${selectField('公告级别', 'annLevel', ann.level || 'info',
-        [{ v: 'info', t: '信息' }, { v: 'warn', t: '警告' }, { v: 'critical', t: '严重' }])}
-    </div>
-    <div>
-      <div class="field-label">逐台可见性</div>
-      <p class="field-hint">取消「对外公开」即在本页隐藏（连详情页一起 404）；公开备注只在本页显示。</p>
-      <div class="table-wrap" data-s="max-height:220px;overflow:auto"><table class="maint-table">
-        <thead><tr><th>节点</th><th data-s="width:84px">对外公开</th><th>公开备注</th></tr></thead>
-        <tbody>${nodeRows}</tbody>
-      </table></div>
-    </div>
-    <div>
-      <div class="field-label">公开字段（未勾选的字段不会出现在本页）</div>
-      <div class="check-grid">${visBoxes}</div>
-    </div>
-    <div>
-      <div class="field-label">显示区块</div>
-      <div class="check-grid">${blockBoxes}</div>
-    </div>
-    <div class="form-actions">
-      <button class="btn" type="button" data-close>取消</button>
-      <button class="btn primary" type="submit">${isEdit ? '保存修改' : '创建附加页'}</button>
+      $${checkbox('启用公告', 'annEnabled', !!ann.enabled)}
+      $${selectField('公告级别', 'annLevel', ann.level || 'info',
+        [{ v: 'info', t: '信息' }, { v: 'warn', t: '警告' }, { v: 'critical', t: '严重' }])}${tr("\n    </div>\n    <div>\n      <div class=\"field-label\">逐台可见性</div>\n      <p class=\"field-hint\">取消「对外公开」即在本页隐藏（连详情页一起 404）；公开备注只在本页显示。</p>\n      <div class=\"table-wrap\" data-s=\"max-height:220px;overflow:auto\"><table class=\"maint-table\">\n        <thead><tr><th>节点</th><th data-s=\"width:84px\">对外公开</th><th>公开备注</th></tr></thead>\n        <tbody>")}${nodeRows}${tr("</tbody>\n      </table></div>\n    </div>\n    <div>\n      <div class=\"field-label\">公开字段（未勾选的字段不会出现在本页）</div>\n      <div class=\"check-grid\">")}${visBoxes}${tr("</div>\n    </div>\n    <div>\n      <div class=\"field-label\">显示区块</div>\n      <div class=\"check-grid\">")}${blockBoxes}${tr("</div>\n    </div>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">")}${isEdit ? '保存修改' : '创建附加页'}</button>
     </div>
   </form>`;
 }
@@ -432,7 +361,7 @@ function openStatusExtraDialog({ nodes, defaults, page }) {
   const base = isEdit
     ? Object.assign({}, page.config || {}, { slug: page.slug || '' })
     : Object.assign({}, defaults || {}, { slug: '', title: '', token: '', domains: [], hiddenNodes: [], publicNotes: {}, announcement: {} });
-  const dlg = openDialog(isEdit ? `编辑附加状态页 /status/${base.slug}` : '新建附加状态页', statusExtraFormHTML(nodes, base, isEdit));
+  const dlg = openDialog(isEdit ? `${tr("编辑附加状态页 /status/")}${base.slug}` : tr("新建附加状态页"), statusExtraFormHTML(nodes, base, isEdit));
   const form = dlg.querySelector('#xpForm');
   const gen = dlg.querySelector('#xpTokenGen');
   if (gen) gen.onclick = () => { form.querySelector('[name="spToken"]').value = randomStatusToken(); };
@@ -441,26 +370,26 @@ function openStatusExtraDialog({ nodes, defaults, page }) {
     const q = (name) => form.querySelector(`[name="${name}"]`);
     const slug = String(q('xpSlug').value || '').trim().toLowerCase();
     if (!isEdit && !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(slug)) {
-      toast('slug 只能用小写字母、数字与连字符（1–32 位），首尾不能是连字符', 'err');
+      toast(tr("slug 只能用小写字母、数字与连字符（1–32 位），首尾不能是连字符"), 'err');
       q('xpSlug').focus();
       return;
     }
-    if (!String(q('title').value || '').trim()) { toast('请填写页面标题', 'err'); q('title').focus(); return; }
+    if (!String(q('title').value || '').trim()) { toast(tr("请填写页面标题"), 'err'); q('title').focus(); return; }
     const body = collectStatusPageForm(form);
     const btn = form.querySelector('button[type=submit]');
     try {
       if (isEdit) {
         await withBusy(btn, () => adminApi('/api/admin/status-pages/' + encodeURIComponent(slug), { method: 'PUT', body: JSON.stringify(body) }));
-        toast('附加状态页已更新');
+        toast(tr("附加状态页已更新"));
       } else {
         body.slug = slug;
         await withBusy(btn, () => adminApi('/api/admin/status-pages', { method: 'POST', body: JSON.stringify(body) }));
-        toast('附加状态页已创建：/status/' + slug);
+        toast(tr("附加状态页已创建：/status/") + slug);
       }
       dlg.close();
       viewStatusPage();
     } catch (err) {
-      toast('保存失败：' + err.message, 'err');
+      toast(tr("保存失败：") + err.message, 'err');
     }
   };
 }
@@ -487,11 +416,10 @@ export async function viewStatusPage() {
   const noteMap = cfg.publicNotes || {};
   const spNodeRows = nodes.length
     ? nodes.map((n) => `<tr>
-        <td class="strong">${esc(n.name)}</td>
-        <td><input type="checkbox" data-hide-node="${esc(n.id)}" aria-label="在公开页显示节点 ${esc(n.name)}" ${hiddenSet[n.id] ? '' : 'checked'}></td>
-        <td><input type="text" maxlength="120" placeholder="可选，公开可见" aria-label="${esc(n.name)} 的公开备注" data-note-node="${esc(n.id)}" value="${esc(noteMap[n.id] || '')}"></td>
+        <td class="strong">$${esc(n.name)}</td>
+        <td><input type="checkbox" data-hide-node="$${esc(n.id)}${tr("\" aria-label=\"在公开页显示节点 ")}${esc(n.name)}" $${hiddenSet[n.id] ? '' : 'checked'}${tr("></td>\n        <td><input type=\"text\" maxlength=\"120\" placeholder=\"可选，公开可见\" aria-label=\"")}${esc(n.name)}${tr(" 的公开备注\" data-note-node=\"")}${esc(n.id)}" value="$${esc(noteMap[n.id] || '')}"></td>
       </tr>`).join('')
-    : '<tr><td colspan="3"><div class="empty">还没有节点</div></td></tr>';
+    : tr("<tr><td colspan=\"3\"><div class=\"empty\">还没有节点</div></td></tr>");
 
   const visBoxes = STATUS_VIS_ITEMS.map(([k, label]) =>
     checkbox(label, 'vis_' + k, !!vis[k])).join('');
@@ -501,49 +429,43 @@ export async function viewStatusPage() {
   const nowSec = Date.now() / 1000;
   const mts = mtRes.items || [];
   const incs = incRes.items || [];
-  const sevText = { info: '信息', warn: '警告', critical: '严重' };
+  const sevText = { info: tr("信息"), warn: tr("警告"), critical: tr("严重") };
 
   const mtRows = mts.map((m) => {
     const scope = (m.nodeIds && m.nodeIds.length)
       ? m.nodeIds.map((id) => { const n = nodes.find((x) => x.id === id); return n ? n.name : id; }).join('、')
-      : '全部节点';
+      : tr("全部节点");
     const active = nowSec >= m.startAt && nowSec < m.endAt;
     const status = active
-      ? '<span class="badge ok">进行中</span>'
-      : nowSec < m.startAt ? '<span class="badge mute">未开始</span>' : '<span class="badge mute">已结束</span>';
+      ? tr("<span class=\"badge ok\">进行中</span>")
+      : nowSec < m.startAt ? tr("<span class=\"badge mute\">未开始</span>") : tr("<span class=\"badge mute\">已结束</span>");
     return `<tr>
-      <td class="strong">${esc(m.title)}${m.reason ? `<div class="cell-sub">${esc(m.reason)}</div>` : ''}</td>
-      <td>${esc(scope)}</td>
-      <td class="mono cell-compact">${esc(fullTs(m.startAt))}<br>${esc(fullTs(m.endAt))}</td>
-      <td>${status}</td>
+      <td class="strong">$${esc(m.title)}$${m.reason ? `<div class="cell-sub">${esc(m.reason)}</div>` : ''}</td>
+      <td>$${esc(scope)}</td>
+      <td class="mono cell-compact">$${esc(fullTs(m.startAt))}<br>$${esc(fullTs(m.endAt))}</td>
+      <td>$${status}</td>
       <td class="num"><div class="row-actions">
-        ${active ? `<button class="btn tiny" data-end-mt="${esc(m.id)}">结束</button>` : ''}
-        <button class="btn tiny" data-edit-mt="${esc(m.id)}">编辑</button>
-        <button class="btn tiny danger" data-del-mt="${esc(m.id)}">删除</button>
-      </div></td>
-    </tr>`;
+        $${active ? `<button class="btn tiny" data-end-mt="${esc(m.id)}">结束</button>` : ''}
+        <button class="btn tiny" data-edit-mt="$${esc(m.id)}${tr("\">编辑</button>\n        <button class=\"btn tiny danger\" data-del-mt=\"")}${esc(m.id)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
   }).join('');
 
   const incRows = incs.map((it) => {
     const scope = (it.nodeIds && it.nodeIds.length)
       ? it.nodeIds.map((id) => { const n = nodes.find((x) => x.id === id); return n ? n.name : id; }).join('、')
-      : '全局';
+      : tr("全局");
     const ongoing = !it.endAt;
     const updates = it.updates || [];
     const latest = updates.length ? updates[updates.length - 1] : null;
     return `<tr>
-      <td class="strong">${esc(it.title)}${it.body ? `<div class="cell-sub">${esc(it.body.slice(0, 60))}</div>` : ''}
-        ${latest ? `<div class="cell-sub">最新：${esc(INC_UPDATE_LABELS[latest.status] || latest.status)} · ${esc(latest.text.slice(0, 40))}</div>` : ''}</td>
-      <td><span class="badge ${it.level === 'critical' ? 'crit' : it.level === 'warn' ? 'warn' : 'mute'}">${sevText[it.level] || esc(it.level)}</span></td>
-      <td>${esc(scope)}</td>
-      <td class="mono cell-compact">${esc(fullTs(it.startAt))}${it.endAt ? '<br>→ ' + esc(fullTs(it.endAt)) : '<br><span class="text-warn">进行中</span>'}</td>
+      <td class="strong">$${esc(it.title)}$${it.body ? `<div class="cell-sub">${esc(it.body.slice(0, 60))}</div>` : ''}
+        $${latest ? `<div class="cell-sub">最新：${esc(INC_UPDATE_LABELS[latest.status] || latest.status)} · ${esc(latest.text.slice(0, 40))}</div>` : ''}</td>
+      <td><span class="badge $${it.level === 'critical' ? 'crit' : it.level === 'warn' ? 'warn' : 'mute'}">$${sevText[it.level] || esc(it.level)}</span></td>
+      <td>$${esc(scope)}</td>
+      <td class="mono cell-compact">$${esc(fullTs(it.startAt))}$${it.endAt ? '<br>→ ' + esc(fullTs(it.endAt)) : '<br><span class="text-warn">进行中</span>'}</td>
       <td class="num"><div class="row-actions">
-        <button class="btn tiny" data-update-inc="${esc(it.id)}">进展${updates.length ? ` (${updates.length})` : ''}</button>
-        ${ongoing && nowSec >= it.startAt ? `<button class="btn tiny" data-end-inc="${esc(it.id)}">结束</button>` : ''}
-        <button class="btn tiny" data-edit-inc="${esc(it.id)}">编辑</button>
-        <button class="btn tiny danger" data-del-inc="${esc(it.id)}">删除</button>
-      </div></td>
-    </tr>`;
+        <button class="btn tiny" data-update-inc="$${esc(it.id)}${tr("\">进展")}${updates.length ? ` (${updates.length})` : ''}</button>
+        $${ongoing && nowSec >= it.startAt ? `<button class="btn tiny" data-end-inc="${esc(it.id)}">结束</button>` : ''}
+        <button class="btn tiny" data-edit-inc="$${esc(it.id)}${tr("\">编辑</button>\n        <button class=\"btn tiny danger\" data-del-inc=\"")}${esc(it.id)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
   }).join('');
 
   const xpRows = xpPages.map((p) => {
@@ -551,113 +473,27 @@ export async function viewStatusPage() {
     const slug = p.slug || '';
     const tokSet = !!(c.token || '').trim();
     return `<tr>
-      <td class="strong"><a href="/status/${encodeURIComponent(slug)}" target="_blank" rel="noopener">/status/${esc(slug)} ↗</a></td>
-      <td>${esc(c.title || '服务状态')}</td>
-      <td>${c.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge mute">关闭</span>'}</td>
-      <td>${tokSet ? '<span class="badge warn">需令牌</span>' : '<span class="badge mute">公开</span>'}</td>
-      <td class="mono cell-compact">${esc((c.domains || []).join(', ') || '—')}</td>
+      <td class="strong"><a href="/status/$${encodeURIComponent(slug)}" target="_blank" rel="noopener">/status/$${esc(slug)} ↗</a></td>
+      <td>$${esc(c.title || '服务状态')}</td>
+      <td>$${c.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge mute">关闭</span>'}</td>
+      <td>$${tokSet ? '<span class="badge warn">需令牌</span>' : '<span class="badge mute">公开</span>'}</td>
+      <td class="mono cell-compact">$${esc((c.domains || []).join(', ') || '—')}</td>
       <td class="num"><div class="row-actions">
-        <button class="btn tiny" data-xp-edit="${esc(slug)}">编辑</button>
-        <button class="btn tiny" data-xp-token="${esc(slug)}">轮换令牌</button>
-        <button class="btn tiny danger" data-xp-del="${esc(slug)}">删除</button>
-      </div></td>
-    </tr>`;
+        <button class="btn tiny" data-xp-edit="$${esc(slug)}${tr("\">编辑</button>\n        <button class=\"btn tiny\" data-xp-token=\"")}${esc(slug)}${tr("\">轮换令牌</button>\n        <button class=\"btn tiny danger\" data-xp-del=\"")}${esc(slug)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
   }).join('');
 
-  $('#view').innerHTML = `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">展示配置</h2>
-        ${sectionActions('公开页 /status', '<a class="btn sm" href="/status" target="_blank" rel="noopener">打开公开页 ↗</a>')}
-      </div>
-      <form id="spForm" class="panel panel-pad form-stack">
-        <div class="field">
-          <span class="field-label">访问门槛</span>
-          <div class="grid-2">
-            ${checkbox('启用公开页（关闭后 /status 与 /api/status* 一律 404）', 'spEnabled', !!cfg.enabled)}
-            <div>
-              <span class="field-label">访问令牌（可选；留空表示知道地址即可访问）</span>
-              <div class="row-actions" data-s="gap:8px">
-                <input id="spToken" name="spToken" type="text" maxlength="64" value="${esc(cfg.token || '')}"
-                  placeholder="16–64 位字母 / 数字 / - / _">
-                <button type="button" class="btn sm" id="spTokenGen">生成</button>
-              </div>
-              <p class="field-hint">令牌会出现在链接里（?t=…）；怀疑外泄点「生成」即立刻换链，旧链接立即失效。</p>
-            </div>
-          </div>
-        </div>
-        <div class="field">
-          <span class="field-label">逐台可见性</span>
-          <p class="field-hint">取消「对外公开」即从公开页隐藏（连详情页一起 404）；备注只在公开页显示，与台账里的内部备注互不影响。</p>
-          <div class="table-wrap"><table class="maint-table" data-page-size="10">
-            <thead><tr><th>节点</th><th data-s="width:96px">对外公开</th><th>公开备注</th></tr></thead>
-            <tbody>${spNodeRows}</tbody>
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">展示配置</h2>\n        ")}${sectionActions('公开页 /status', '<a class="btn sm" href="/status" target="_blank" rel="noopener">打开公开页 ↗</a>')}${tr("\n      </div>\n      <form id=\"spForm\" class=\"panel panel-pad form-stack\">\n        <div class=\"field\">\n          <span class=\"field-label\">访问门槛</span>\n          <div class=\"grid-2\">\n            ")}${checkbox('启用公开页（关闭后 /status 与 /api/status* 一律 404）', 'spEnabled', !!cfg.enabled)}${tr("\n            <div>\n              <span class=\"field-label\">访问令牌（可选；留空表示知道地址即可访问）</span>\n              <div class=\"row-actions\" data-s=\"gap:8px\">\n                <input id=\"spToken\" name=\"spToken\" type=\"text\" maxlength=\"64\" value=\"")}${esc(cfg.token || '')}${tr("\"\n                  placeholder=\"16–64 位字母 / 数字 / - / _\">\n                <button type=\"button\" class=\"btn sm\" id=\"spTokenGen\">生成</button>\n              </div>\n              <p class=\"field-hint\">令牌会出现在链接里（?t=…）；怀疑外泄点「生成」即立刻换链，旧链接立即失效。</p>\n            </div>\n          </div>\n        </div>\n        <div class=\"field\">\n          <span class=\"field-label\">逐台可见性</span>\n          <p class=\"field-hint\">取消「对外公开」即从公开页隐藏（连详情页一起 404）；备注只在公开页显示，与台账里的内部备注互不影响。</p>\n          <div class=\"table-wrap\"><table class=\"maint-table\" data-page-size=\"10\">\n            <thead><tr><th>节点</th><th data-s=\"width:96px\">对外公开</th><th>公开备注</th></tr></thead>\n            <tbody>")}${spNodeRows}</tbody>
           </table></div>
         </div>
         <div class="grid-2">
-          ${field('站点标题', 'title', cfg.title || '', { required: true, hint: '浏览器标签页与页面主标题' })}
-          ${selectField('可用率日柱天数', 'historyDays', String(cfg.historyDays || 90),
-            [{ v: '30', t: '30 天' }, { v: '60', t: '60 天' }, { v: '90', t: '90 天' }])}
-        </div>
-        <div class="field">
-          <span class="field-label">自定义域名（可选，每行一个）</span>
-          <textarea name="spDomains" rows="2" placeholder="status.example.com">${esc((cfg.domains || []).join('\n'))}</textarea>
-          <p class="field-hint">把域名解析到本实例并在反向代理里指向同一后端（如 Caddy：<code>status.example.com { reverse_proxy 127.0.0.1:19080 }</code>）后，访问该域名根路径会直接显示公开状态页；主域名根路径仍是管理台，<code>/status</code> 始终可用。只写主机名（不含协议、端口与路径），最多 10 个；配置访问令牌后自定义域名同样受令牌保护。</p>
-        </div>
-        <div class="field">
-          <span class="field-label">置顶公告</span>
-          <textarea name="annText" rows="2" placeholder="例如：今晚 23:00 主控迁移，期间可能短暂不可用。">${esc(ann.text || '')}</textarea>
+          $${field('站点标题', 'title', cfg.title || '', { required: true, hint: '浏览器标签页与页面主标题' })}
+          $${selectField('可用率日柱天数', 'historyDays', String(cfg.historyDays || 90),
+            [{ v: '30', t: '30 天' }, { v: '60', t: '60 天' }, { v: '90', t: '90 天' }])}${tr("\n        </div>\n        <div class=\"field\">\n          <span class=\"field-label\">自定义域名（可选，每行一个）</span>\n          <textarea name=\"spDomains\" rows=\"2\" placeholder=\"status.example.com\">")}${esc((cfg.domains || []).join('\n'))}${tr("</textarea>\n          <p class=\"field-hint\">把域名解析到本实例并在反向代理里指向同一后端（如 Caddy：<code>status.example.com { reverse_proxy 127.0.0.1:19080 }</code>）后，访问该域名根路径会直接显示公开状态页；主域名根路径仍是管理台，<code>/status</code> 始终可用。只写主机名（不含协议、端口与路径），最多 10 个；配置访问令牌后自定义域名同样受令牌保护。</p>\n        </div>\n        <div class=\"field\">\n          <span class=\"field-label\">置顶公告</span>\n          <textarea name=\"annText\" rows=\"2\" placeholder=\"例如：今晚 23:00 主控迁移，期间可能短暂不可用。\">")}${esc(ann.text || '')}</textarea>
         </div>
         <div class="grid-2">
-          ${checkbox('启用公告', 'annEnabled', !!ann.enabled)}
-          ${selectField('公告级别', 'annLevel', ann.level || 'info',
-            [{ v: 'info', t: '信息' }, { v: 'warn', t: '警告' }, { v: 'critical', t: '严重' }])}
-        </div>
-        <div>
-          <div class="field-label">公开字段（未勾选的字段不会出现在公开页，关闭是安全的默认值）</div>
-          <div class="check-grid">${visBoxes}</div>
-        </div>
-        <div>
-          <div class="field-label">显示区块</div>
-          <div class="check-grid">${blockBoxes}</div>
-        </div>
-        <div class="form-footer">
-          <button class="btn primary" type="submit">保存配置</button>
-          <span id="spSaved" class="form-note"></span>
-        </div>
-      </form>
-    </section>
-
-    <section class="section" id="xpSection">
-      <div class="section-head">
-        <h2 class="section-title">附加状态页</h2>
-        ${sectionActions(`按客户 / 分组公开不同子集：每页独立令牌、标题、域名与可见节点（${xpPages.length}/${xpMax}）`, '<button class="btn sm primary" id="xpAdd" type="button">＋ 新建附加页</button>')}
-      </div>
-      <div class="table-wrap"><table class="maint-table" data-page-size="10">
-        <thead><tr><th>访问路径</th><th>标题</th><th>状态</th><th>令牌</th><th>自定义域名</th><th class="num">操作</th></tr></thead>
-        <tbody>${xpRows || `<tr><td colspan="6" class="cell-empty">${emptyStateHTML('还没有附加状态页', { hint: '新建后可通过 /status/<slug> 访问，与主页面 /status 共用同一套数据与外观，但可见节点、令牌与标题各自独立。' })}</td></tr>`}</tbody>
-      </table></div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">维护窗口</h2>
-        ${sectionActions('窗口内不产生新告警，公开页显示「维护中」', '<button class="btn sm primary" id="mtAdd">＋ 新建维护窗口</button>')}
-      </div>
-      <div class="table-wrap"><table class="maint-table" data-page-size="10">
-        <thead><tr><th>标题</th><th>范围</th><th>起止</th><th>状态</th><th class="num">操作</th></tr></thead>
-        <tbody>${mtRows || `<tr><td colspan="5" class="cell-empty">${emptyStateHTML('没有维护窗口', { hint: '维护窗口内节点不产生新告警，公开页会显示「维护中」。' })}</td></tr>`}</tbody>
-      </table></div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">人工事件</h2>
-        ${sectionActions('与告警一起出现在公开页时间线', '<button class="btn sm primary" id="incAdd">＋ 登记事件</button>')}
-      </div>
-      <div class="table-wrap"><table class="maint-table" data-page-size="10">
-        <thead><tr><th>标题</th><th>级别</th><th>影响范围</th><th>时间</th><th class="num">操作</th></tr></thead>
-        <tbody>${incRows || `<tr><td colspan="5" class="cell-empty">${emptyStateHTML('没有人工事件', { hint: '登记故障 / 升级说明后，会与告警一起出现在公开页时间线。' })}</td></tr>`}</tbody>
+          $${checkbox('启用公告', 'annEnabled', !!ann.enabled)}
+          $${selectField('公告级别', 'annLevel', ann.level || 'info',
+            [{ v: 'info', t: '信息' }, { v: 'warn', t: '警告' }, { v: 'critical', t: '严重' }])}${tr("\n        </div>\n        <div>\n          <div class=\"field-label\">公开字段（未勾选的字段不会出现在公开页，关闭是安全的默认值）</div>\n          <div class=\"check-grid\">")}${visBoxes}${tr("</div>\n        </div>\n        <div>\n          <div class=\"field-label\">显示区块</div>\n          <div class=\"check-grid\">")}${blockBoxes}${tr("</div>\n        </div>\n        <div class=\"form-footer\">\n          <button class=\"btn primary\" type=\"submit\">保存配置</button>\n          <span id=\"spSaved\" class=\"form-note\"></span>\n        </div>\n      </form>\n    </section>\n\n    <section class=\"section\" id=\"xpSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">附加状态页</h2>\n        ")}${sectionActions(`按客户 / 分组公开不同子集：每页独立令牌、标题、域名与可见节点（${xpPages.length}/${xpMax}）`, '<button class="btn sm primary" id="xpAdd" type="button">＋ 新建附加页</button>')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"maint-table\" data-page-size=\"10\">\n        <thead><tr><th>访问路径</th><th>标题</th><th>状态</th><th>令牌</th><th>自定义域名</th><th class=\"num\">操作</th></tr></thead>\n        <tbody>")}${xpRows || `<tr><td colspan="6" class="cell-empty">${emptyStateHTML('还没有附加状态页', { hint: '新建后可通过 /status/<slug> 访问，与主页面 /status 共用同一套数据与外观，但可见节点、令牌与标题各自独立。' })}</td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">维护窗口</h2>\n        ")}${sectionActions('窗口内不产生新告警，公开页显示「维护中」', '<button class="btn sm primary" id="mtAdd">＋ 新建维护窗口</button>')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"maint-table\" data-page-size=\"10\">\n        <thead><tr><th>标题</th><th>范围</th><th>起止</th><th>状态</th><th class=\"num\">操作</th></tr></thead>\n        <tbody>")}${mtRows || `<tr><td colspan="5" class="cell-empty">${emptyStateHTML('没有维护窗口', { hint: '维护窗口内节点不产生新告警，公开页会显示「维护中」。' })}</td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">人工事件</h2>\n        ")}${sectionActions('与告警一起出现在公开页时间线', '<button class="btn sm primary" id="incAdd">＋ 登记事件</button>')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"maint-table\" data-page-size=\"10\">\n        <thead><tr><th>标题</th><th>级别</th><th>影响范围</th><th>时间</th><th class=\"num\">操作</th></tr></thead>\n        <tbody>")}${incRows || `<tr><td colspan="5" class="cell-empty">${emptyStateHTML('没有人工事件', { hint: '登记故障 / 升级说明后，会与告警一起出现在公开页时间线。' })}</td></tr>`}</tbody>
       </table></div>
     </section>`;
 
@@ -668,9 +504,9 @@ export async function viewStatusPage() {
       try {
         const r = await adminApi('/api/admin/status-page/token', { method: 'POST' });
         $('#spToken').value = r.token || '';
-        toast('已生成新令牌，旧链接立即失效');
+        toast(tr("已生成新令牌，旧链接立即失效"));
       } catch (err) {
-        toast('生成失败：' + err.message, 'err');
+        toast(tr("生成失败：") + err.message, 'err');
       }
     };
   }
@@ -683,11 +519,11 @@ export async function viewStatusPage() {
     const btn = f.querySelector('button[type=submit]');
     try {
       await withBusy(btn, () => adminApi('/api/admin/status-page', { method: 'PUT', body: JSON.stringify(body) }));
-      $('#spSaved').textContent = '已保存 ✓';
+      $('#spSaved').textContent = tr("已保存 ✓");
       setTimeout(() => { const el = $('#spSaved'); if (el) el.textContent = ''; }, 2500);
-      toast('公开页配置已更新');
+      toast(tr("公开页配置已更新"));
     } catch (err) {
-      toast('保存失败：' + err.message, 'err');
+      toast(tr("保存失败：") + err.message, 'err');
     }
   };
 
@@ -702,23 +538,23 @@ export async function viewStatusPage() {
   $$('[data-xp-token]').forEach((b) => {
     b.onclick = async () => {
       const slug = b.dataset.xpToken;
-      if (!(await modalConfirm('轮换访问令牌', `为附加页 /status/${slug} 生成新的访问令牌？旧链接会立即失效。`, { okText: '轮换' }))) return;
+      if (!(await modalConfirm(tr("轮换访问令牌"), `${tr("为附加页 /status/")}${slug}${tr(" 生成新的访问令牌？旧链接会立即失效。")}`, { okText: tr("轮换") }))) return;
       try {
         const r = await adminApi('/api/admin/status-pages/' + encodeURIComponent(slug) + '/token', { method: 'POST' });
-        toast('已生成新令牌：' + (r.token || ''));
+        toast(tr("已生成新令牌：") + (r.token || ''));
         viewStatusPage();
-      } catch (err) { toast('轮换失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("轮换失败：") + err.message, 'err'); }
     };
   });
   $$('[data-xp-del]').forEach((b) => {
     b.onclick = async () => {
       const slug = b.dataset.xpDel;
-      if (!(await modalConfirm('删除附加状态页', `删除附加页 /status/${slug}？删除后该路径与它的数据接口立即 404，自定义域名映射一并移除。`, { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除附加状态页"), `${tr("删除附加页 /status/")}${slug}${tr("？删除后该路径与它的数据接口立即 404，自定义域名映射一并移除。")}`, { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/status-pages/' + encodeURIComponent(slug), { method: 'DELETE' });
-        toast('附加状态页已删除');
+        toast(tr("附加状态页已删除"));
         viewStatusPage();
-      } catch (err) { toast('删除失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("删除失败：") + err.message, 'err'); }
     };
   });
 
@@ -734,7 +570,7 @@ export async function viewStatusPage() {
     b.onclick = async () => {
       const m = mts.find((x) => x.id === b.dataset.endMt);
       if (!m) return;
-      if (!(await modalConfirm('结束维护窗口', `立即结束维护窗口「${m.title}」？`, { okText: '结束' }))) return;
+      if (!(await modalConfirm(tr("结束维护窗口"), `${tr("立即结束维护窗口「")}${m.title}」？`, { okText: tr("结束") }))) return;
       try {
         await adminApi('/api/admin/maintenance', {
           method: 'POST',
@@ -743,20 +579,20 @@ export async function viewStatusPage() {
             startAt: m.startAt, endAt: Math.max(m.startAt + 1, Math.floor(Date.now() / 1000)),
           }),
         });
-        toast('维护窗口已结束');
+        toast(tr("维护窗口已结束"));
         viewStatusPage();
-      } catch (err) { toast('结束失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("结束失败：") + err.message, 'err'); }
     };
   });
   $$('[data-del-mt]').forEach((b) => {
     b.onclick = async () => {
-      if (!(await modalConfirm('删除维护窗口', '删除该维护窗口？窗口内正在进行的维护不会再显示。',
-        { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除维护窗口"), tr("删除该维护窗口？窗口内正在进行的维护不会再显示。"),
+        { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/maintenance/' + encodeURIComponent(b.dataset.delMt), { method: 'DELETE' });
-        toast('已删除');
+        toast(tr("已删除"));
         viewStatusPage();
-      } catch (err) { toast('删除失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("删除失败：") + err.message, 'err'); }
     };
   });
 
@@ -778,7 +614,7 @@ export async function viewStatusPage() {
     b.onclick = async () => {
       const it = incs.find((x) => x.id === b.dataset.endInc);
       if (!it) return;
-      if (!(await modalConfirm('结束事件', `将事件「${it.title}」标记为已结束？`, { okText: '标记结束' }))) return;
+      if (!(await modalConfirm(tr("结束事件"), `${tr("将事件「")}${it.title}${tr("」标记为已结束？")}`, { okText: tr("标记结束") }))) return;
       try {
         await adminApi('/api/admin/incidents', {
           method: 'POST',
@@ -788,20 +624,20 @@ export async function viewStatusPage() {
             endAt: Math.max(it.startAt + 1, Math.floor(Date.now() / 1000)),
           }),
         });
-        toast('事件已结束');
+        toast(tr("事件已结束"));
         viewStatusPage();
-      } catch (err) { toast('结束失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("结束失败：") + err.message, 'err'); }
     };
   });
   $$('[data-del-inc]').forEach((b) => {
     b.onclick = async () => {
-      if (!(await modalConfirm('删除事件', '删除该事件？它会同时从公开页时间线消失。',
-        { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除事件"), tr("删除该事件？它会同时从公开页时间线消失。"),
+        { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/incidents/' + encodeURIComponent(b.dataset.delInc), { method: 'DELETE' });
-        toast('已删除');
+        toast(tr("已删除"));
         viewStatusPage();
-      } catch (err) { toast('删除失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("删除失败：") + err.message, 'err'); }
     };
   });
 }
@@ -822,7 +658,7 @@ function dtLocal(ts) {
 
 // nodePicker 生成"影响范围"多选框列表（全部节点 + 分组归类展示）。
 function nodePicker(nodes, name, selected = []) {
-  if (!nodes.length) return '<div class="empty">暂无节点</div>';
+  if (!nodes.length) return tr("<div class=\"empty\">暂无节点</div>");
   const picked = new Set(selected);
   return `<div class="check-grid">${nodes.map((n) =>
     `<label class="check"><input type="checkbox" name="${name}" value="${esc(n.id)}"${picked.has(n.id) ? ' checked' : ''}><span>${esc(n.name)}</span></label>`
@@ -834,18 +670,13 @@ function pickedIDs(form, name) {
 
 function openMaintenanceDialog(nodes, mt) {
   const editing = !!mt;
-  const dlg = openDialog(editing ? '编辑维护窗口' : '新建维护窗口', `
+  const dlg = openDialog(editing ? tr("编辑维护窗口") : tr("新建维护窗口"), `
     <form id="mtForm" class="form-stack">
-      ${field('标题', 'title', mt?.title || '', { required: true, placeholder: '例如：主控迁移' })}
-      ${field('说明（可选）', 'reason', mt?.reason || '', { placeholder: '访客会在公开页看到这段说明' })}
-      <div class="field"><span class="field-label">影响范围（不选 = 全部节点）</span>${nodePicker(nodes, 'mtNode', mt?.nodeIds || [])}</div>
+      $${field('标题', 'title', mt?.title || '', { required: true, placeholder: '例如：主控迁移' })}
+      $${field('说明（可选）', 'reason', mt?.reason || '', { placeholder: '访客会在公开页看到这段说明' })}${tr("\n      <div class=\"field\"><span class=\"field-label\">影响范围（不选 = 全部节点）</span>")}${nodePicker(nodes, 'mtNode', mt?.nodeIds || [])}</div>
       <div class="grid-2">
-        ${field('开始（留空 = 立即）', 'startAt', editing ? dtLocal(mt.startAt) : '', { type: 'datetime-local' })}
-        ${field('持续（分钟，默认 60）', 'minutes', editing ? String(Math.max(1, Math.round((mt.endAt - mt.startAt) / 60))) : '', { type: 'number', placeholder: '60' })}
-      </div>
-      <div class="form-actions">
-        <button class="btn" type="button" data-close>取消</button>
-        <button class="btn primary" type="submit">${editing ? '保存修改' : '创建'}</button>
+        $${field('开始（留空 = 立即）', 'startAt', editing ? dtLocal(mt.startAt) : '', { type: 'datetime-local' })}
+        $${field('持续（分钟，默认 60）', 'minutes', editing ? String(Math.max(1, Math.round((mt.endAt - mt.startAt) / 60))) : '', { type: 'number', placeholder: '60' })}${tr("\n      </div>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">")}${editing ? '保存修改' : '创建'}</button>
       </div>
     </form>`);
   const f = dlg.querySelector('#mtForm');
@@ -866,28 +697,21 @@ function openMaintenanceDialog(nodes, mt) {
         }),
       });
       dlg.close();
-      toast(editing ? '维护窗口已更新' : '维护窗口已创建');
+      toast(editing ? tr("维护窗口已更新") : tr("维护窗口已创建"));
       viewStatusPage();
-    } catch (err) { toast((editing ? '保存失败：' : '创建失败：') + err.message, 'err'); }
+    } catch (err) { toast((editing ? tr("保存失败：") : tr("创建失败：")) + err.message, 'err'); }
   };
 }
 
 function openIncidentDialog(nodes, inc) {
   const editing = !!inc;
-  const dlg = openDialog(editing ? '编辑事件' : '登记事件', `
+  const dlg = openDialog(editing ? tr("编辑事件") : tr("登记事件"), `
     <form id="incForm" class="form-stack">
-      ${field('标题', 'title', inc?.title || '', { required: true, placeholder: '例如：上游出口抖动' })}
-      <div class="field"><span class="field-label">详情（可选）</span>
-        <textarea name="body" rows="3" placeholder="发生了什么、影响什么、怎么处理">${esc(inc?.body || '')}</textarea></div>
+      $${field('标题', 'title', inc?.title || '', { required: true, placeholder: '例如：上游出口抖动' })}${tr("\n      <div class=\"field\"><span class=\"field-label\">详情（可选）</span>\n        <textarea name=\"body\" rows=\"3\" placeholder=\"发生了什么、影响什么、怎么处理\">")}${esc(inc?.body || '')}</textarea></div>
       <div class="grid-2">
-        ${selectField('级别', 'level', inc?.level || 'info',
+        $${selectField('级别', 'level', inc?.level || 'info',
           [{ v: 'info', t: '信息' }, { v: 'warn', t: '警告' }, { v: 'critical', t: '严重' }])}
-        ${field('结束时间（留空 = 进行中）', 'endAt', inc?.endAt ? dtLocal(inc.endAt) : '', { type: 'datetime-local' })}
-      </div>
-      <div class="field"><span class="field-label">受影响节点（不选 = 全局）</span>${nodePicker(nodes, 'incNode', inc?.nodeIds || [])}</div>
-      <div class="form-actions">
-        <button class="btn" type="button" data-close>取消</button>
-        <button class="btn primary" type="submit">${editing ? '保存修改' : '登记'}</button>
+        $${field('结束时间（留空 = 进行中）', 'endAt', inc?.endAt ? dtLocal(inc.endAt) : '', { type: 'datetime-local' })}${tr("\n      </div>\n      <div class=\"field\"><span class=\"field-label\">受影响节点（不选 = 全局）</span>")}${nodePicker(nodes, 'incNode', inc?.nodeIds || [])}${tr("</div>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">")}${editing ? '保存修改' : '登记'}</button>
       </div>
     </form>`);
   const f = dlg.querySelector('#incForm');
@@ -908,9 +732,9 @@ function openIncidentDialog(nodes, inc) {
         }),
       });
       dlg.close();
-      toast(editing ? '事件已更新' : '事件已登记');
+      toast(editing ? tr("事件已更新") : tr("事件已登记"));
       viewStatusPage();
-    } catch (err) { toast((editing ? '保存失败：' : '登记失败：') + err.message, 'err'); }
+    } catch (err) { toast((editing ? tr("保存失败：") : tr("登记失败：")) + err.message, 'err'); }
   };
 }
 
@@ -923,38 +747,26 @@ function openIncidentUpdateDialog(inc) {
     ? `<div class="info-list" data-s="margin-bottom:4px">${updates.slice().reverse().map((u) => `
         <div class="kv-row"><span class="kv-key mono">${esc(fullTs(u.ts))}</span>
         <span class="kv-val"><b>${esc(INC_UPDATE_LABELS[u.status] || u.status)}</b> · ${esc(u.text)}</span></div>`).join('')}</div>`
-    : '<div class="field-hint">还没有进展记录。</div>';
-  const dlg = openDialog('事件进展 · ' + inc.title, `
-    <form id="incUpdForm" class="form-stack">
-      <div class="field-hint">已发布记录（${updates.length}）</div>
-      ${history}
+    : tr("<div class=\"field-hint\">还没有进展记录。</div>");
+  const dlg = openDialog(tr("事件进展 · ") + inc.title, `${tr("\n    <form id=\"incUpdForm\" class=\"form-stack\">\n      <div class=\"field-hint\">已发布记录（")}${updates.length}）</div>
+      $${history}
       <div class="grid-2">
-        ${selectField('状态', 'status', updates.length ? 'monitoring' : 'investigating',
-          Object.entries(INC_UPDATE_LABELS).map(([v, t]) => ({ v, t })))}
-      </div>
-      <div class="field"><span class="field-label">进展说明</span>
-        <textarea name="text" rows="3" required maxlength="500"
-          placeholder="例如：已定位上游线路问题，正在切换备用出口。">${esc('')}</textarea></div>
-      <div class="field-hint">发布后立即出现在公开事件时间线；状态选择「已恢复」时会同时把事件标记为结束。</div>
-      <div class="form-actions">
-        <button class="btn" type="button" data-close>取消</button>
-        <button class="btn primary" type="submit">发布进展</button>
-      </div>
-    </form>`);
+        $${selectField('状态', 'status', updates.length ? 'monitoring' : 'investigating',
+          Object.entries(INC_UPDATE_LABELS).map(([v, t]) => ({ v, t })))}${tr("\n      </div>\n      <div class=\"field\"><span class=\"field-label\">进展说明</span>\n        <textarea name=\"text\" rows=\"3\" required maxlength=\"500\"\n          placeholder=\"例如：已定位上游线路问题，正在切换备用出口。\">")}${esc('')}${tr("</textarea></div>\n      <div class=\"field-hint\">发布后立即出现在公开事件时间线；状态选择「已恢复」时会同时把事件标记为结束。</div>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">发布进展</button>\n      </div>\n    </form>")}`);
   const f = dlg.querySelector('#incUpdForm');
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const text = f.text.value.trim();
-    if (!text) { toast('请填写进展说明', 'err'); return; }
+    if (!text) { toast(tr("请填写进展说明"), 'err'); return; }
     try {
       await adminApi('/api/admin/incidents/' + encodeURIComponent(inc.id) + '/updates', {
         method: 'POST',
         body: JSON.stringify({ status: f.status.value, text }),
       });
       dlg.close();
-      toast('进展已发布');
+      toast(tr("进展已发布"));
       viewStatusPage();
-    } catch (err) { toast('发布失败：' + err.message, 'err'); }
+    } catch (err) { toast(tr("发布失败：") + err.message, 'err'); }
   };
 }
 
@@ -962,34 +774,18 @@ function openIncidentUpdateDialog(inc) {
 // 服务端不远程执行升级，清单只记录"升级前的版本"用于推导进度；
 // 目标版本默认填控制端版本，便于统一升级到同一版本。
 export function openUpgradeBatchDialog(nodes, presetIDs, after) {
-  if (!nodes.length) { toast('还没有节点可以加入清单', 'err'); return; }
+  if (!nodes.length) { toast(tr("还没有节点可以加入清单"), 'err'); return; }
   const picked = new Set(presetIDs || []);
   const current = state.serverVersion || '';
   const rows = nodes.map((n) => `<label class="check">
       <input type="checkbox" name="upNode" value="${esc(n.id)}"${picked.has(n.id) ? ' checked' : ''}>
-      <span>${esc(n.name)} <span class="mono" data-s="color:var(--fg-3);font-size:11px">${esc(n.agentVersion || '未上报')}</span></span>
+      <span>${esc(n.name)} <span class="mono" data-s="color:var(--fg-3);font-size:11px">${esc(n.agentVersion || tr("未上报"))}</span></span>
     </label>`).join('');
-  const dlg = openDialog('新建 Agent 升级清单', `
+  const dlg = openDialog(tr("新建 Agent 升级清单"), `
     <form id="upBatchForm" class="form-stack">
       <div class="grid-2">
-        ${field('目标版本', 'targetVersion', current, { placeholder: current || '例如 v1.14.0', hint: '留空则使用控制端版本' })}
-        ${field('备注', 'note', '', { placeholder: '例如：周末维护窗口内升级' })}
-      </div>
-      <div class="field">
-        <span class="field-label">选择节点（${nodes.length} 台）</span>
-        <div class="row-actions" data-s="margin-bottom:8px">
-          <button class="btn tiny" type="button" id="upPickOutdated">仅选可升级</button>
-          <button class="btn tiny" type="button" id="upPickAll">全选</button>
-          <button class="btn tiny" type="button" id="upPickNone">清空</button>
-        </div>
-        <div class="check-grid">${rows}</div>
-      </div>
-      <div class="field-hint">清单创建后按「节点当前 Agent 版本 ≠ 创建时版本」自动计算完成数；节点删除后标记为「已删除」。</div>
-      <div class="form-actions">
-        <button class="btn" type="button" data-close>取消</button>
-        <button class="btn primary" type="submit">创建清单</button>
-      </div>
-    </form>`);
+        $${field('目标版本', 'targetVersion', current, { placeholder: current || '例如 v1.14.0', hint: '留空则使用控制端版本' })}
+        $${field('备注', 'note', '', { placeholder: '例如：周末维护窗口内升级' })}${tr("\n      </div>\n      <div class=\"field\">\n        <span class=\"field-label\">选择节点（")}${nodes.length}${tr(" 台）</span>\n        <div class=\"row-actions\" data-s=\"margin-bottom:8px\">\n          <button class=\"btn tiny\" type=\"button\" id=\"upPickOutdated\">仅选可升级</button>\n          <button class=\"btn tiny\" type=\"button\" id=\"upPickAll\">全选</button>\n          <button class=\"btn tiny\" type=\"button\" id=\"upPickNone\">清空</button>\n        </div>\n        <div class=\"check-grid\">")}${rows}${tr("</div>\n      </div>\n      <div class=\"field-hint\">清单创建后按「节点当前 Agent 版本 ≠ 创建时版本」自动计算完成数；节点删除后标记为「已删除」。</div>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">创建清单</button>\n      </div>\n    </form>")}`);
   const f = dlg.querySelector('#upBatchForm');
   const setPick = (fn) => {
     $$('input[name="upNode"]', f).forEach((c) => {
@@ -1003,7 +799,7 @@ export function openUpgradeBatchDialog(nodes, presetIDs, after) {
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const ids = pickedIDs(f, 'upNode');
-    if (!ids.length) { toast('至少选择一个节点', 'err'); return; }
+    if (!ids.length) { toast(tr("至少选择一个节点"), 'err'); return; }
     try {
       await adminApi('/api/admin/agent-upgrades', {
         method: 'POST',
@@ -1017,21 +813,14 @@ export function openUpgradeBatchDialog(nodes, presetIDs, after) {
       // 创建成功必须有下一步指引：清单在设置页，这里直接弹确认 + 跳转按钮，
       // 不让用户猜"清单去哪了、接下来干什么"。
       const target = f.targetVersion.value.trim() || current || '—';
-      const done = openDialog('升级清单已创建', `
-        <p class="modal-sub">已为 <b>${ids.length}</b> 台节点建立升级清单，目标版本 <b class="mono">${esc(target)}</b>。</p>
-        <p class="modal-sub">清单是<b>进度跟踪器</b>：到各节点执行接入命令升级 Agent，节点上报新版本后这里会自动标记完成。
-          清单与进度在 <b>设置 → Agent 升级批次</b> 查看。</p>
-        <div class="form-actions">
-          <button class="btn" type="button" data-close>留在本页</button>
-          <button class="btn primary" type="button" id="gotoUpgrades">前往升级批次</button>
-        </div>`);
+      const done = openDialog(tr("升级清单已创建"), `${tr("\n        <p class=\"modal-sub\">已为 <b>")}${ids.length}${tr("</b> 台节点建立升级清单，目标版本 <b class=\"mono\">")}${esc(target)}${tr("</b>。</p>\n        <p class=\"modal-sub\">清单是<b>进度跟踪器</b>：到各节点执行接入命令升级 Agent，节点上报新版本后这里会自动标记完成。\n          清单与进度在 <b>设置 → Agent 升级批次</b> 查看。</p>\n        <div class=\"form-actions\">\n          <button class=\"btn\" type=\"button\" data-close>留在本页</button>\n          <button class=\"btn primary\" type=\"button\" id=\"gotoUpgrades\">前往升级批次</button>\n        </div>")}`);
       done.querySelector('#gotoUpgrades').onclick = () => {
         done.close();
         state.scrollToAgentUpgrades = true;
         location.hash = '#/settings';
       };
       if (after) after();
-    } catch (err) { toast('创建失败：' + err.message, 'err'); }
+    } catch (err) { toast(tr("创建失败：") + err.message, 'err'); }
   };
 }
 
@@ -1050,33 +839,21 @@ export function splitTags(s) {
 export function showNodeEdit(n, after) {
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `<div class="modal">
-    <div class="modal-title">编辑节点</div>
-    <p class="modal-sub">节点名称会显示在公开状态页，请勿填写主机名、IP 或可识别信息。</p>
-    <form id="editNodeForm" class="form-grid">
-      ${field('名称', 'name', n.name, { required: true, placeholder: '例如 prod-01' })}
-      ${field('服务商', 'provider', n.provider, { placeholder: '棉花云 / 腾讯云 …' })}
-      ${field('位置', 'region', n.region, { placeholder: '美国 / 香港 …' })}
-      ${field('国家代码', 'country', n.country, { placeholder: 'US / JP / DE', hint: '两位 ISO 代码，公开页分布图使用' })}
-      ${field('分组', 'group', n.group, { placeholder: 'prod / test' })}
-      ${field('到期日', 'expireAt', n.expireAt, { placeholder: '2027-06-01' })}
-      ${field('年付价', 'price', n.price, { type: 'number', placeholder: '11.00' })}
-      ${selectField('币种', 'currency', n.currency || 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
-      ${field('月度流量配额（GB）', 'trafficQuotaGb', n.trafficQuotaGb || '', { type: 'number', placeholder: '0 = 不限制' })}
-      ${field('流量重置日', 'trafficResetDay', n.trafficResetDay == null ? 1 : n.trafficResetDay, { type: 'number', hint: '每月 1–28 日' })}
-      ${selectField('流量计费口径', 'trafficMode', n.trafficMode || 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}
-      <div class="field-hint" data-s="grid-column:1/-1;margin-top:-6px">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。切换后本周期已用量会立即按新口径重算。</div>
-      ${field('备注', 'note', n.note, { placeholder: '可选' })}
-      ${field('标签', 'tags', (n.tags || []).join(', '), { placeholder: '例如：cn2, 高防, 备机', hint: '逗号分隔，最多 8 个；公开页开启「节点标签」后可见' })}
-      ${field('排序权重', 'weight', n.weight, { type: 'number', placeholder: '0' })}
-      ${checkbox('收藏（对比页优先展示）', 'favorite', !!n.favorite)}
-      ${checkbox('告警豁免（不再评估该节点的任何指标规则）', 'alertExempt', !!n.alertExempt)}
-      <div class="form-actions">
-        <button class="btn" type="button" id="editCancel">取消</button>
-        <button class="btn primary" type="submit">保存</button>
-      </div>
-    </form>
-  </div>`;
+  dlg.innerHTML = `${tr("<div class=\"modal\">\n    <div class=\"modal-title\">编辑节点</div>\n    <p class=\"modal-sub\">节点名称会显示在公开状态页，请勿填写主机名、IP 或可识别信息。</p>\n    <form id=\"editNodeForm\" class=\"form-grid\">\n      ")}${field('名称', 'name', n.name, { required: true, placeholder: '例如 prod-01' })}
+      $${field('服务商', 'provider', n.provider, { placeholder: '棉花云 / 腾讯云 …' })}
+      $${field('位置', 'region', n.region, { placeholder: '美国 / 香港 …' })}
+      $${field('国家代码', 'country', n.country, { placeholder: 'US / JP / DE', hint: '两位 ISO 代码，公开页分布图使用' })}
+      $${field('分组', 'group', n.group, { placeholder: 'prod / test' })}
+      $${field('到期日', 'expireAt', n.expireAt, { placeholder: '2027-06-01' })}
+      $${field('年付价', 'price', n.price, { type: 'number', placeholder: '11.00' })}
+      $${selectField('币种', 'currency', n.currency || 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
+      $${field('月度流量配额（GB）', 'trafficQuotaGb', n.trafficQuotaGb || '', { type: 'number', placeholder: '0 = 不限制' })}
+      $${field('流量重置日', 'trafficResetDay', n.trafficResetDay == null ? 1 : n.trafficResetDay, { type: 'number', hint: '每月 1–28 日' })}
+      $${selectField('流量计费口径', 'trafficMode', n.trafficMode || 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}${tr("\n      <div class=\"field-hint\" data-s=\"grid-column:1/-1;margin-top:-6px\">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。切换后本周期已用量会立即按新口径重算。</div>\n      ")}${field('备注', 'note', n.note, { placeholder: '可选' })}
+      $${field('标签', 'tags', (n.tags || []).join(', '), { placeholder: '例如：cn2, 高防, 备机', hint: '逗号分隔，最多 8 个；公开页开启「节点标签」后可见' })}
+      $${field('排序权重', 'weight', n.weight, { type: 'number', placeholder: '0' })}
+      $${checkbox('收藏（对比页优先展示）', 'favorite', !!n.favorite)}
+      $${checkbox('告警豁免（不再评估该节点的任何指标规则）', 'alertExempt', !!n.alertExempt)}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"editCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\">保存</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
   dlg.querySelector('#editCancel').onclick = close;
@@ -1100,10 +877,10 @@ export function showNodeEdit(n, after) {
         }),
       });
       close();
-      toast('节点已更新');
+      toast(tr("节点已更新"));
       (after || viewSettings)();
     } catch (err) {
-      toast('保存失败：' + err.message, 'err');
+      toast(tr("保存失败：") + err.message, 'err');
     }
   };
 }

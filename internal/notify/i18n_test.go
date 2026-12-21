@@ -1,0 +1,83 @@
+package notify
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLocalizeMessageAlertSamples(t *testing.T) {
+	cases := []struct {
+		title, body string
+		wantTitle   string
+		wantSub     string
+	}{
+		{"节点失联", "web-1 已失联 3 分钟", "Node offline", "web-1 has been offline for 3 min"},
+		{"节点失联", "web-1 从未上报过数据（Agent 未部署或配置有误）", "", "web-1 has never reported data (agent not deployed or misconfigured)"},
+		{"CPU 持续高负载", "web-1 CPU 使用率 95.5%，超过阈值 90%", "", "web-1 CPU usage 95.5%, above threshold 90%"},
+		{"内存使用率过高", "web-1 内存使用率 91.0%，超过阈值 90%", "", "web-1 memory usage 91.0%, above threshold 90%"},
+		{"磁盘空间不足", "web-1 磁盘使用率 88.0%，超过阈值 85%", "", "web-1 disk usage 88.0%, above threshold 85%"},
+		{"1 分钟负载高", "web-1 1 分钟负载 3.50，超过阈值 3.00", "", "web-1 1-minute load 3.50, above threshold 3.00"},
+		{"TCP 连接多", "web-1 TCP 连接数 900，超过阈值 800", "", "web-1 TCP connections 900, above threshold 800"},
+		{"温度过高", "web-1 温度 88.0℃，超过阈值 80℃（取 hwmon 传感器的最高值）", "", "web-1 temperature 88.0℃, above threshold 80℃ (highest hwmon sensor reading)"},
+		{"服务探测失败", "web-1 / api 探测失败", "", "web-1 / api probe failed"},
+		{"证书临期", "web-1 / api TLS 证书剩余 5 天，低于阈值 14 天", "", "web-1 / api TLS certificate expires in 5 days, below threshold 14 d"},
+		{"任何", "web-1 的「磁盘空间不足」已恢复", "", `web-1: "磁盘空间不足" recovered`},
+		{"任何", "web-1 的「磁盘空间不足」已恢复（计划维护）", "", `web-1: "磁盘空间不足" recovered (planned maintenance)`},
+		{"任何", "web-1 / api 的「服务探测失败」已恢复", "", `web-1 / api: "服务探测失败" recovered`},
+		{"3 台节点失联", "web-1、web-2、web-3 失联（同一轮检测）", "3 nodes offline", "web-1, web-2, web-3 offline (same evaluation round)"},
+		{"【未确认升级】节点失联", "告警已持续 15 分钟仍未确认（超过 10 分钟升级阈值）：web-1 已失联 15 分钟", "[Unacknowledged escalation] Node offline", "Alert has been active for 15 min without acknowledgement (exceeds 10-minute escalation threshold): web-1 has been offline for 15 min"},
+		{"通知队列失败积压", "通知队列有 3 条任务重试耗尽未送达（阈值 0）", "", "Notification queue has 3 undelivered jobs after retries (threshold 0)"},
+		{"节点登录", "web-1 上有新登录：root 从 1.2.3.4（pts/0）。若不是你本人操作，请检查该机器是否被接管。", "Node login", "New login on web-1: root from 1.2.3.4 (pts/0). If this was not you, check whether the machine has been compromised."},
+		{"面板登录", "账号 alice 从 1.2.3.4 登录（密码 + 动态验证码）。如果不是你本人操作，请立即改密并检查审计日志。", "Panel login", "Account alice signed in from 1.2.3.4 (password + TOTP). If this was not you, change the password and review the audit log immediately."},
+		{"测试通知", "这是一条来自 Rollcall 的测试通知，收到即表示通道配置正确。", "Test notification", "This is a test notification from Rollcall. Receiving it means the channel is configured correctly."},
+		{"资产今天到期", "到期日期：2026-12-21，剩余 0 天。请及时续费，避免服务中断。", "Asset expires today", "Expiry date: 2026-12-21, 0 day(s) remaining. Renew in time to avoid service interruption."},
+	}
+	for i, c := range cases {
+		m := LocalizeMessage(Message{Title: c.title, Body: c.body}, "en")
+		if c.wantTitle != "" && m.Title != c.wantTitle {
+			t.Errorf("#%d title = %q, want %q", i, m.Title, c.wantTitle)
+		}
+		if c.wantSub != "" && !strings.Contains(m.Body, c.wantSub) {
+			t.Errorf("#%d body = %q, want contains %q", i, m.Body, c.wantSub)
+		}
+	}
+}
+
+func TestLocalizeMessageNoopForZhAndUnknown(t *testing.T) {
+	m := Message{Title: "节点失联", Body: "web-1 已失联 3 分钟"}
+	if got := LocalizeMessage(m, "zh"); got.Title != m.Title || got.Body != m.Body {
+		t.Fatalf("zh 不应改写消息: %+v", got)
+	}
+	en := LocalizeMessage(m, "en")
+	if zh := LocalizeMessage(en, "en"); zh.Title != en.Title || zh.Body != en.Body {
+		t.Fatalf("已是英文的消息再次本地化应保持稳定: %+v vs %+v", en, zh)
+	}
+}
+
+func TestConfigLangNormalizeAndRender(t *testing.T) {
+	cfg := &Config{Enabled: true, Lang: "EN"}
+	cfg.Normalize()
+	if cfg.Lang != "zh" {
+		t.Fatalf("未知/大小写不合规语言应回落 zh，实际 %q", cfg.Lang)
+	}
+	cfg.Lang = "en"
+	cfg.Normalize()
+	if cfg.Lang != "en" {
+		t.Fatalf("en 应保留，实际 %q", cfg.Lang)
+	}
+	m := LocalizeMessage(Message{Title: "节点失联", Body: "web-1 已失联 3 分钟", Severity: "critical", NodeName: "web-1", RuleName: "节点失联", TS: 1700000000, Link: "https://p.example.com"}, "en")
+	subj, body := renderLang(m, "en")
+	if !strings.Contains(subj, "[ALERT]") || !strings.Contains(subj, "web-1") || !strings.Contains(subj, "Node offline") {
+		t.Fatalf("英文主题异常: %q", subj)
+	}
+	for _, want := range []string{"Node: web-1", "Rule: Node offline", "Severity: critical", "Details: web-1 has been offline for 3 min", "Panel: https://p.example.com"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("英文正文缺少 %q:/n%s", want, body)
+		}
+	}
+	// zh 渲染保持历史中文标签
+	subjZh, bodyZh := renderLang(Message{Title: "节点失联", NodeName: "web-1", Severity: "critical", TS: 1700000000}, "zh")
+	if !strings.Contains(subjZh, "[告警]") || !strings.Contains(bodyZh, "节点：web-1") {
+		t.Fatalf("中文渲染不应变化: %q / %q", subjZh, bodyZh)
+	}
+}

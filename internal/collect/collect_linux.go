@@ -316,6 +316,9 @@ func (c *Collector) Collect() model.Metrics {
 	// 容器时为空，字段整体缺席）。
 	m.Containers = c.containers.sample(cgroupRootDir, dockerContainersRoot, nowNS())
 
+	// 磁盘健康（SMART / NVMe，只读 ioctl，不调用外部命令；虚拟盘或权限不足时为空）。
+	m.Disks = readSMARTDisks()
+
 	// TCP 已建立连接数
 	m.TCPConn = readTCPConns()
 
@@ -459,6 +462,11 @@ func DetectCaps() []string {
 	// 面板据此区分"没有容器"与"Agent 不支持"。
 	if isCgroupV2Root(cgroupRootDir) {
 		caps = append(caps, "containers")
+	}
+	// smart：本机至少有一块盘能通过只读 ioctl 读出 SMART/NVMe 健康日志。
+	// 虚拟盘、容器或无权限时读不到，不上报该能力（面板据此区分"无权限/虚拟盘"）。
+	if smartCapable() {
+		caps = append(caps, "smart")
 	}
 	return caps
 }

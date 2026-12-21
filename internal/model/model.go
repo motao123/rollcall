@@ -131,6 +131,25 @@ type Metrics struct {
 	// 仅 Linux cgroup v2 节点上报；其余平台或旧 Agent 缺席。
 	// ★ 上报 JSON 走 DisallowUnknownFields：加字段要求**先升服务端、再升 Agent**。
 	Containers []ContainerInfo `json:"containers,omitempty"`
+	// Disks 是磁盘健康摘要（SMART / NVMe，最多 8 块）。
+	// 仅 Linux Agent 通过只读 ioctl（HDIO_DRIVE_CMD / NVME_IOCTL_ADMIN_CMD）采集，
+	// 不调用 smartctl 等外部命令；虚拟机/容器/无权限读不到时字段整体缺席，
+	// 能力头（X-Agent-Caps）里也不含 "smart"，面板据此区分"无权限/虚拟盘"与"旧 Agent"。
+	// ★ 与 containers 一样走 DisallowUnknownFields 的上报体：先升服务端再升 Agent。
+	Disks []DiskInfo `json:"disks,omitempty"`
+}
+
+// DiskInfo 是单块磁盘的健康摘要（SMART ATA 属性或 NVMe SMART/Health Log）。
+type DiskInfo struct {
+	Name           string  `json:"name"`                     // 块设备名，如 sda / nvme0n1
+	Model          string  `json:"model,omitempty"`          // 型号（来自 sysfs）
+	Health         string  `json:"health"`                   // ok | warning | critical | unknown
+	TempC          float64 `json:"tempC,omitempty"`          // 温度（℃）；0 = 未提供
+	PowerOnHours   uint64  `json:"powerOnHours,omitempty"`   // 通电时长（小时）
+	Reallocated    uint64  `json:"reallocated,omitempty"`    // ATA 属性 5：重映射扇区计数
+	PendingSectors uint64  `json:"pendingSectors,omitempty"` // ATA 属性 197：待映射扇区计数
+	MediaErrors    uint64  `json:"mediaErrors,omitempty"`    // NVMe media_errors（ATA 198 亦计入）
+	WearPct        uint8   `json:"wearPct,omitempty"`        // NVMe percentage_used（寿命消耗 %）
 }
 
 // ContainerInfo 是节点上一个 Docker 容器的资源快照。

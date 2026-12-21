@@ -284,3 +284,17 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 我的账号页面 | `internal/web/dist/app-my.js`（新模块）、`app.js` 路由 `account`、`index.html` 用户菜单「我的账号」、`frontend_src_test.go` 清单 | 所有登录角色可访问 `#/account`：成员查看账号信息与角色、自助启用（当前密码 → 生成密钥 → 动态码确认）/ 停用（当前密码 + 动态码）TOTP；主账号显示引导按钮跳转 `设置 → 账号安全`；模块总数 18 → 19（`app.js` + 其余 18 个） |
 | 主视图角色化 | `app-views-overview.js`、`app-views-detail.js`、`app-views-services.js`、`app-views-assets.js`、`app-views-alerts.js`、`app-settings-view.js` | 概览：隐藏「接入节点」、行内编辑 / 接入 / 升级入口；节点列表：隐藏接入 / Nezha 迁移 / 批量操作条 / 勾选列 / 操作列（升级徽标对非管理员改为不可点）；节点详情：隐藏编辑资产 / 接入令牌 / 资产编辑 / 流量校正与配额设置；服务：隐藏新增探测与操作列；台账：隐藏续费登记 / 行操作 / 删除续费 / 操作列，节点对比星标改为只读；告警：隐藏规则模板 / 新增 / 开关 / 编辑 / 删除（运维保留静默与确认）；主账号团队成员列表对启用 TOTP 的成员显示 `2FA` 徽标 |
 | 测试 | `internal/web/team_totp_test.go`、`internal/auth/team_totp_test.go`、`.auth/v172-ui-check.mjs` | 权限边界（匿名 / 管理令牌 / API 令牌 401、主账号 400、缺同源头 403）、错误密码 403、setup/enable/disable、密码登录缺码 / 错码 / 上一步码成功 / 重放拒绝 / 当前步码成功、邮箱登录、改角色后旧会话失效且仍要求动态码、viewer 角色可自助启用、OIDC 登录绕过 TOTP；浏览器端到端 30 项（只读 / 运维 / 主账号三视角按钮显隐、我的账号、TOTP 启用与登录、390px 无溢出、清理）与 `ui-check` 62/62 |
+
+
+## 22. v1.73.0 全量收口：i18n、SMART、持久化演进、SSO 后续、Agent 平台与主题生态
+
+- **i18n**：后端 `internal/web/i18n.go`（`withLang` 包装 ResponseWriter，`fail()` 经 Unwrap 链取语言，177 整句 + 34 前缀 + 动态句式；SSE 的 `http.Flusher` 透传）；`internal/notify/i18n.go`（`Lang=zh|en`，句式规则 + 词表 + 引号保护，`renderLang` 英文标签）；管理台 `app-i18n.js`（localStorage `rollcall-admin-lang` + Cookie `rollcall_lang` + 状态页语言同步），AST 自动包裹 `tr()`（跳过对象键/成员访问/import 源），静态外壳 DOM 翻译仅限 `.app` 内非数据区域；词典由 `.auth/admin_i18n_gen.py` 从键集生成，未收录文案回退中文。
+- **SMART**：`collect/smart_parse.go`（纯解析 + 可注入 reader，全平台单测）与 `collect/smart_linux.go`（ioctl、O_RDONLY 优先失败降级 O_RDWR）；能力头仅在本机真的读到盘时上报 `smart`。
+- **持久化**：series 基础 `.json.gz` + 追加 `.log`（记录自带 nodeId；加载先基础后日志按 TS 覆盖合并；compact 阈值 120 行或单次增量 ≥60 点）；`store/sqlite.go` 定义接口与 Store 分支，`store/sqlite_enabled.go`（`//go:build sqlite`）用 modernc.org/sqlite 实现 kv + series_points；默认构建不含 SQLite 驱动。
+- **SAML 2.0**：`internal/saml` 自带轻量 XML 树（RawToken 保留前缀）+ Exclusive C14N/InclusiveNamespaces + XML DSig 验签（RSA/ECDSA × SHA1/256/384/512，拒绝空 URI/未知变换/DOCTYPE）；`web/saml.go` 以 RelayState + Cookie + 服务端单次表 + 断言 ID 重放表保护 ACS；账号映射与 OIDC 共用 `resolveExternalLogin`。
+- **成员 Passkey**：`TeamUser.Passkeys`（文件级校验条数/长度），登录 finish 先主账号后成员查找凭据，计数更新不改 `UpdatedAt`；`/api/admin/me/passkeys*` 为 authSelf，启用 TOTP 的成员在注册/吊销时校验并消费动态码。
+- **多租户身份接入**：`oidcConfig.Providers`（≤8），`tenantConfig(id)` 解析生效配置并写入登录 state 快照，主体键 `tenant:<id>|sub` 隔离；数据面多租户按报告「明确不跟进」。
+- **管理台主题**：`admin_theme` settings（preset + custom），白名单 9 个 `--rc-*` 变量且 `#RRGGBB` 严格校验；`admin-themes.css` 提供静态预设；前端 `applyAdminTheme` 经 CSSOM 写入并在会话/登录响应中下发。
+- **主题市场**：`themes/index.json`（`tools/theme-registry.mjs` 生成，digest = SHA256(Σ path+"\n"+content+"\n")），`cmd/theme/market.go` 的 `search` / `install` 只接受固定文件集合，摘要不符/校验失败即回滚。
+- **按页监控与徽章**：`/monitor/<slug>` 在 HTML 注入 `data-status-page`，`monitor.js` 以 `STATUS_PATH` 切换 API/详情/SSE；`/status/<slug>/badge.svg` 复用 `handleStatusBadgePage`；`withStatusDomainRoot` 增加 `/monitor` 与 `/badge.svg`。
+- **Agent 平台**：`collect/collect_bsd.go`（darwin/freebsd：kern.cp_time、vm.loadavg、页计数、vm.swapusage、statfs、kern.boottime）与 `collect_bsd_parse.go`（解析函数跨平台单测）；`collect_other.go` 收窄为其余平台占位。

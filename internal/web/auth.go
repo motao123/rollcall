@@ -39,15 +39,16 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 		info := map[string]any{}
 		switch {
 		case p.Owner != nil:
-			info = p.Owner.PublicInfo()
+			info = s.userPayload(p.Owner.PublicInfo())
 		case p.Member != nil:
-			info = p.Member.PublicInfo()
+			info = s.userPayload(p.Member.PublicInfo())
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": true,
 			"user":          info,
 			"expiresAt":     sess.Expires.Unix(),
 			"serverVersion": version.Version,
+			"adminTheme":    s.adminTheme(),
 		})
 		return
 	}
@@ -108,7 +109,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			s.auditAuth(r, "auth.login_failed", u.Username, "login", http.StatusUnauthorized, "totp required")
 			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
-				"error": "请输入动态验证码", "totpRequired": true,
+				"error": localizeForWriter(w, "请输入动态验证码"), "totpRequired": true,
 			})
 			return
 		}
@@ -130,7 +131,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			case errors.Is(err, errTOTPRequired):
 				w.Header().Set("Cache-Control", "no-store")
 				writeJSON(w, http.StatusUnauthorized, map[string]any{
-					"error": err.Error(), "totpRequired": true,
+					"error": localizeForWriter(w, err.Error()), "totpRequired": true,
 				})
 			case errors.Is(err, auth.ErrTOTPReplayed):
 				fail(w, http.StatusUnauthorized, err.Error())
@@ -165,8 +166,9 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	s.notifyLogin(u.Username, ip, loginMethod(u))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
-		"user":          u.PublicInfo(),
+		"user":          s.userPayload(u.PublicInfo()),
 		"expiresAt":     exp.Unix(),
+		"adminTheme":    s.adminTheme(),
 	})
 }
 
@@ -383,7 +385,7 @@ func (s *Server) finishTeamLogin(w http.ResponseWriter, r *http.Request, m auth.
 			s.auditAuth(r, "auth.login_failed", m.Username, "login", http.StatusUnauthorized, "totp required")
 			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
-				"error": "请输入动态验证码", "totpRequired": true,
+				"error": localizeForWriter(w, "请输入动态验证码"), "totpRequired": true,
 			})
 			return
 		}
@@ -438,8 +440,9 @@ func (s *Server) finishTeamLogin(w http.ResponseWriter, r *http.Request, m auth.
 	s.notifyLogin(m.Username, ip, method)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
-		"user":          m.PublicInfo(),
+		"user":          s.userPayload(m.PublicInfo()),
 		"expiresAt":     exp.Unix(),
+		"adminTheme":    s.adminTheme(),
 	})
 }
 

@@ -21,13 +21,25 @@ import (
 // 命中某个附加页白名单渲染该附加页（<html data-status-page="<slug>">），门禁按各自配置。
 func (s *Server) withStatusDomainRoot(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			(r.URL.Path == "/" || r.URL.Path == "/index.html") {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			if slug, cfg, ok := s.statusPageForHost(r.Host); ok {
-				if s.gateStatusPage(w, r, slug, cfg) {
-					s.serveStatusPageHTML(w, r, slug)
+				switch r.URL.Path {
+				case "/", "/index.html":
+					if s.gateStatusPage(w, r, slug, cfg) {
+						s.serveStatusPageHTML(w, r, slug)
+					}
+					return
+				case "/monitor":
+					if s.gateStatusPage(w, r, slug, cfg) {
+						s.serveMonitorPage(w, r, slug)
+					}
+					return
+				case "/badge.svg":
+					if s.gateStatusPage(w, r, slug, cfg) {
+						s.handleStatusBadgePage(w, r, cfg)
+					}
+					return
 				}
-				return
 			}
 		}
 		next.ServeHTTP(w, r)

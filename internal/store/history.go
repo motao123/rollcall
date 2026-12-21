@@ -403,20 +403,43 @@ type historySnapshot struct {
 //   - 正常恢复时，只回放 lastTs 之后的原始点，避免重复累计
 //   - 更高 schema 拒绝启动，避免旧程序静默覆盖新结构
 func (s *Store) loadHistory() error {
-	b, err := os.ReadFile(s.historyPath)
-	if errors.Is(err, os.ErrNotExist) {
-		s.mu.Lock()
-		s.rebuildHistoryFromRawLocked()
-		s.mu.Unlock()
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("读取历史快照 %s: %w", s.historyPath, err)
+	var b []byte
+	if s.sqlite != nil {
+		raw, ok, err := s.sqlite.LoadHistory()
+		if err != nil {
+			return fmt.Errorf("读取 SQLite 历史快照: %w", err)
+		}
+		if !ok {
+			s.mu.Lock()
+			s.rebuildHistoryFromRawLocked()
+			s.mu.Unlock()
+			return nil
+		}
+		b = raw
+	} else {
+		var err error
+		b, err = os.ReadFile(s.historyPath)
+		if errors.Is(err, os.ErrNotExist) {
+			s.mu.Lock()
+			s.rebuildHistoryFromRawLocked()
+			s.mu.Unlock()
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("读取历史快照 %s: %w", s.historyPath, err)
+		}
 	}
 	raw, decodeErr := decodeSnapshot(b)
 	var snap historySnapshot
 	if decodeErr == nil {
 		decodeErr = json.Unmarshal(raw, &snap)
+	}
+	if decodeErr != nil && s.sqlite != nil {
+		log.Printf("SQLite 历史快照损坏，将从 24h 原始数据重建: %v", decodeErr)
+		s.mu.Lock()
+		s.rebuildHistoryFromRawLocked()
+		s.mu.Unlock()
+		return nil
 	}
 	if decodeErr != nil {
 		bak := s.historyPath + ".corrupt-" + time.Now().Format("20060102-150405")
@@ -595,6 +618,13 @@ func (s *Store) SaveHistory() error {
 	if err != nil {
 		s.markHistoryDirty()
 		return fmt.Errorf("序列化历史快照: %w", err)
+	}
+	if s.sqlite != nil {
+		if err := s.sqlite.SaveHistory(raw); err != nil {
+			s.markHistoryDirty()
+			return fmt.Errorf("写入 SQLite 历史快照: %w", err)
+		}
+		return nil
 	}
 	enc, err := encodeSnapshot(raw)
 	if err != nil {

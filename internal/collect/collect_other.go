@@ -1,6 +1,7 @@
-//go:build !linux && !windows
+//go:build !linux && !windows && !darwin && !freebsd
 
-// 非 Linux / 非 Windows 平台（macOS 等）的占位实现：仅用于编译校验与联调。
+// 未实现真实采集的平台（plan9/js 等）的占位实现：仅用于编译校验与联调。
+// Linux 见 collect_linux.go，Windows 见 collect_windows.go，macOS / FreeBSD 见 collect_bsd.go。
 // Linux 真实采集见 collect_linux.go，Windows 核心指标见 collect_windows.go。
 package collect
 

@@ -32,6 +32,8 @@ const (
 	// TeamSourceOIDC 表示成员由 OIDC / SSO 登录自动开通（Subject 为提供方 sub）。
 	// 空字符串表示主账号手动创建、使用密码登录的常规成员。
 	TeamSourceOIDC = "oidc"
+	// TeamSourceSAML 表示成员由 SAML 2.0 SSO 登录自动开通或绑定（Subject 为 "IdP实体ID|NameID"）。
+	TeamSourceSAML = "saml"
 
 	teamSchema = 1
 	// MaxTeamUsers 是团队成员数量上限（含被禁用的账号）。
@@ -42,13 +44,39 @@ const (
 // TeamRoles 是团队可分配的角色（不含 owner：owner 固定为主账号）。
 var TeamRoles = []string{RoleAdmin, RoleOperator, RoleViewer}
 
-// ValidTeamRole 判断是否为可分配给团队成员的角色。
+// ValidTeamRole 判断是否为内置可分配的团队角色。
 func ValidTeamRole(role string) bool {
 	switch role {
 	case RoleAdmin, RoleOperator, RoleViewer:
 		return true
 	}
 	return false
+}
+
+// maxCustomRoleNameLen 是自定义角色名长度上限（与 web 层校验保持一致）。
+const maxCustomRoleNameLen = 24
+
+// ValidCustomRoleName 判断角色名是否符合自定义角色命名规则：
+// 小写字母开头，仅小写字母/数字/连字符/下划线，2–24 位，
+// 且不能是内置角色、owner 或保留字。具体定义是否存在由 web 层校验。
+func ValidCustomRoleName(role string) bool {
+	if len(role) < 2 || len(role) > maxCustomRoleNameLen {
+		return false
+	}
+	if role[0] < 'a' || role[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(role); i++ {
+		c := role[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '_' {
+			return false
+		}
+	}
+	switch role {
+	case RoleOwner, RoleAdmin, RoleOperator, RoleViewer, "none", "oidc", "sso", "self":
+		return false
+	}
+	return true
 }
 
 // TeamUser 是一个团队成员账号。
@@ -71,6 +99,19 @@ type TeamUser struct {
 	TOTPSecret   string `json:"totpSecret,omitempty"`
 	TOTPEnabled  bool   `json:"totpEnabled,omitempty"`
 	LastTOTPStep int64  `json:"lastTotpStep,omitempty"`
+	// Passkeys 是成员自己注册的 Passkey 凭据（v1.73.0 成员级 Passkey）。
+	// 仅本人自助接口与管理列表的 passkeyCount 可见，永不通过 PublicInfo/AdminView 下发公钥。
+	Passkeys []PasskeyCredential `json:"passkeys,omitempty"`
+}
+
+// FindPasskey 返回团队成员名下的指定凭据（内存查找，不落盘）。
+func (u *TeamUser) FindPasskey(credID []byte) (*PasskeyCredential, bool) {
+	for i := range u.Passkeys {
+		if string(u.Passkeys[i].ID) == string(credID) {
+			return &u.Passkeys[i], true
+		}
+	}
+	return nil, false
 }
 
 // SessionVersion 与主账号 User.SessionVersion 同一语义。
@@ -84,25 +125,27 @@ func (u *TeamUser) SessionVersion() int64 {
 // PublicInfo 返回可安全下发给登录者本人的字段（永不包含密码哈希与 TOTP 密钥）。
 func (u *TeamUser) PublicInfo() map[string]any {
 	return map[string]any{
-		"username":    u.Username,
-		"email":       u.Email,
-		"role":        u.Role,
-		"totpEnabled": u.TOTPEnabled,
-		"source":      u.Source,
+		"username":     u.Username,
+		"email":        u.Email,
+		"role":         u.Role,
+		"totpEnabled":  u.TOTPEnabled,
+		"source":       u.Source,
+		"passkeyCount": len(u.Passkeys),
 	}
 }
 
 // AdminView 返回管理列表里的成员字段（含禁用状态与时间戳，仍不含哈希）。
 func (u *TeamUser) AdminView() map[string]any {
 	return map[string]any{
-		"username":    u.Username,
-		"email":       u.Email,
-		"role":        u.Role,
-		"disabled":    u.Disabled,
-		"createdAt":   u.CreatedAt,
-		"updatedAt":   u.UpdatedAt,
-		"source":      u.Source,
-		"totpEnabled": u.TOTPEnabled,
+		"username":     u.Username,
+		"email":        u.Email,
+		"role":         u.Role,
+		"disabled":     u.Disabled,
+		"createdAt":    u.CreatedAt,
+		"updatedAt":    u.UpdatedAt,
+		"source":       u.Source,
+		"totpEnabled":  u.TOTPEnabled,
+		"passkeyCount": len(u.Passkeys),
 	}
 }
 
@@ -116,8 +159,8 @@ func (u *TeamUser) validate() error {
 	if err := ValidateEmail(u.Email); err != nil {
 		return err
 	}
-	if !ValidTeamRole(u.Role) {
-		return errors.New("团队成员角色无效（只允许 admin / operator / viewer）")
+	if !ValidTeamRole(u.Role) && !ValidCustomRoleName(u.Role) {
+		return errors.New("团队成员角色无效（只允许 admin / operator / viewer 或符合命名规则的自定义角色）")
 	}
 	if err := ValidateHash(u.PasswordHash); err != nil {
 		return err
@@ -132,12 +175,12 @@ func (u *TeamUser) validate() error {
 		if u.Subject != "" {
 			return errors.New("团队成员来源为空时不能带 SSO 主体标识")
 		}
-	case TeamSourceOIDC:
-		if u.Subject == "" || len(u.Subject) > 256 {
+	case TeamSourceOIDC, TeamSourceSAML:
+		if u.Subject == "" || len(u.Subject) > 512 {
 			return errors.New("SSO 成员的提供方主体标识无效")
 		}
 	default:
-		return errors.New("团队成员来源无效（仅允许空或 oidc）")
+		return errors.New("团队成员来源无效（仅允许空、oidc 或 saml）")
 	}
 	u.TOTPSecret = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(u.TOTPSecret), " ", ""))
 	if u.TOTPEnabled {
@@ -151,6 +194,20 @@ func (u *TeamUser) validate() error {
 	}
 	if u.LastTOTPStep < 0 {
 		return errors.New("团队成员 TOTP 时间步无效")
+	}
+	// 成员级 Passkey（v1.73.0）：条数、ID/公钥长度与时间戳做边界校验，
+	// 公钥与计数本身由 WebAuthn 协议层在注册/登录时校验。
+	if len(u.Passkeys) > 20 {
+		return errors.New("团队成员 Passkey 数量超过上限（20）")
+	}
+	for i := range u.Passkeys {
+		p := &u.Passkeys[i]
+		if len(p.ID) == 0 || len(p.ID) > 1023 || len(p.PublicKey) == 0 || len(p.PublicKey) > 2048 {
+			return errors.New("团队成员 Passkey 凭据数据无效")
+		}
+		if p.CreatedAt < 0 || p.LastUsedAt < 0 {
+			return errors.New("团队成员 Passkey 时间戳无效")
+		}
 	}
 	return nil
 }

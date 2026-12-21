@@ -3,6 +3,18 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.73.0（2026-12-21，全量收口：多租户身份接入与 SAML/成员 Passkey、自定义角色、英文界面与通知、SMART、持久化演进、macOS/FreeBSD Agent、管理台主题与主题市场）
+
+- **i18n（P1-4 收口）**：后端 API 错误按 `?lang=en` / Cookie `rollcall_lang=en` / `Accept-Language` 切换英文（`internal/web/i18n.go`，177 条整句 + 34 条前缀 + 动态角色错误）；通知文案英文（`notify.Config.Lang=zh|en`，`internal/notify/i18n.go` 句式规则 + `renderLang` 英文标签，覆盖告警/恢复/合并/升级/自检/登录/到期/报告/摘要/测试通知）；管理台 UI 引入 `dist/app-i18n.js`（原文即 key，870 条英文词典，`?lang=en` / 顶栏与登录页语言按钮切换并同步 Cookie），19 个模块的中文字面量经 AST 自动包裹 `tr()`（1121 处），未收录文案回退中文；设置页新增通知语言选择。
+- **磁盘健康 SMART（P1-3 收口）**：Linux Agent 通过只读 ioctl 采集（`HDIO_DRIVE_CMD` ATA SMART READ DATA / `NVME_IOCTL_ADMIN_CMD` SMART Log，不调用外部命令、不 import `os/exec`），解析健康/温度/通电时长/重映射/待映射/媒体错误/寿命消耗，`Metrics.Disks`（服务端清洗），能力头 `smart`，节点详情展示；虚拟盘或无权限时静默为空并在能力头区分。
+- **tsc --checkJs（P1-1 收口）**：新增 `typescript` devDependency、`tsconfig.json`（allowJs + checkJs + noEmit）与 `tools/admin-types.d.ts`，`npm run typecheck` 覆盖管理台全部模块并接入 CI；`tools/theme-registry.mjs --check` 守护主题注册表。
+- **持久化演进（P2-1）**：series 分片改为「基础快照 + 追加日志」——已落盘节点只追加新增点到 `<id>.log`（同秒重报覆盖），累计 120 条或单次增量大时 compact 回基础 `.json.gz` 并清理日志，加载合并去重、容忍末尾半行损坏；新增可选 SQLite 后端（`modernc.org/sqlite`，build tag `sqlite` 隔离，默认构建零新增依赖）：`-sqlite <file>` / `ROLLCALL_SQLITE`，`kv`（state/history）+ `series_points` 表，首次启用自动迁移文件后端数据，支持增量 upsert、删除清理、回退保留旧文件。
+- **SSO 后续（P2-2 阶段二收口）**：① 自定义角色：`/api/admin/roles`（authOwner）维护最多 20 个自定义角色（operate / manage / users 三档权限，折算为路由级别比较，在用时禁止删除），会话载荷新增 `level` / `roleLabel` / `permissions`，前后端按级别呈现；② SAML 2.0 SP：`internal/saml`（AuthnRequest deflate+base64、XML DSig 验签 RSA/ECDSA、Exclusive C14N + InclusiveNamespaces、Conditions/Audience/Recipient/InResponseTo 校验、拒绝 DOCTYPE 与空 URI 引用、断言 ID 一次性防重放），`/api/admin/saml`、`/api/admin/saml/test`、`/api/auth/saml/status|login|acs`；③ 成员级 Passkey：`TeamUser.Passkeys`，`/api/admin/me/passkeys*`（authSelf，启用 TOTP 的成员需动态码），发现式登录按凭据找主账号或成员，禁用成员拒绝，团队列表仅显示 `passkeyCount`；④ 多租户身份接入：OIDC 支持额外租户身份源（最多 8 个，各自 Issuer/ClientID/密钥/角色/域名白名单/按钮，主体按 `tenant:<id>|sub` 隔离，密钥留空保持），登录页按身份源渲染按钮；数据面多租户仍按报告「明确不跟进」维持单实例。
+- **Agent 平台（P2-5）**：新增 macOS（darwin amd64/arm64）与 FreeBSD 核心采集（`collect_bsd.go`：`kern.cp_time` 差分、`vm.loadavg`、内存页统计、`vm.swapusage`、`statfs`、`kern.boottime`；纯解析 `bsd_parse.go` 全平台单测），Release 产物 agent 4 → 7（24 → 27 文件、校验和 24 → 27 行）；`cmd/agent` 改用 `collect.Supported()`；macOS/FreeBSD 不支持自更新与 `-rollback`（文档说明）。
+- **管理台主题化与主题市场（P2-7 收口）**：管理台主题预设（`admin-themes.css`：default / midnight / paper / contrast）与白名单自定义色板（9 个 `--rc-*` 变量、`#RRGGBB` 严格校验、CSSOM 写入），`/api/admin/admin-theme`（authSelf，GET 会话可读 / PUT 管理级），设置 → 外观主题新增面板；官方主题市场：`themes/index.json` 注册表（`tools/theme-registry.mjs` 生成、Pages 托管）与 `rollcall-theme search` / `install`（摘要校验、固定文件集合、校验失败回滚、`-force` 覆盖、支持 URL 或本地文件）。
+- **按页监控面板与徽章（P2-3 续）**：`/monitor/<slug>`（HTML 注入 `data-status-page`，`monitor.js` 数据/详情/SSE 基址切到 `/api/status/<slug>*`）与 `/status/<slug>/badge.svg`（独立令牌/隐藏集合，`?t=` 种按页 Cookie），自定义域名映射扩展到 `/monitor` 与 `/badge.svg`。
+- **测试与验证**：新增/扩展 `internal/web/i18n_test.go`、`disks_test.go`、`roles_test.go`、`saml_test.go`、`oidc_tenant_test.go`、`passkey_member_test.go`、`admin_theme_test.go`、`status_extra_endpoints_test.go`、`internal/saml/saml_test.go`、`internal/collect/smart_test.go`、`bsd_parse_test.go`、`internal/store/series_append_test.go`、`sqlite_*_test.go`、`internal/notify/i18n_test.go`、`cmd/theme/market_test.go`；前端 `eslint` 0、`tsc --checkJs` 0、`frontend-unit` 37/37、主题注册表校验通过。
+
 ### v1.72.0（2026-12-21，团队成员两步验证 TOTP、「我的账号」页与主视图角色化呈现）
 
 - **团队成员两步验证（TOTP）**：`auth.TeamUser` 新增 `totpSecret` / `totpEnabled` / `lastTotpStep`（omitempty，`team-users.json` 兼容既有格式）；`validate` 归一化并校验密钥（base32 ≥128 位），`PublicInfo` 的 `totpEnabled` 反映真实状态、`AdminView` 增加 `totpEnabled`，两者永不下发密钥与哈希。

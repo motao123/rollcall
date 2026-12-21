@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* ============================================================
    Rollcall 前端（零依赖，纯原生 JS）
    - 无框架、无图表库：曲线用内联 SVG 自绘
@@ -6,7 +7,9 @@
 
 import { render, showLoginGate, updateUserMenu } from './app.js';
 
-export const $ = (s, r = document) => r.querySelector(s);
+/** @param {string} s @param {ParentNode} [r] @returns {HTMLElement} */
+export const $ = (s, r = document) => /** @type {HTMLElement} */ (r.querySelector(s));
+/** @param {string} s @param {ParentNode} [r] @returns {HTMLElement[]} */
 export const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
 /* ---------------- 角色（多用户，v1.70.0） ----------------
@@ -15,7 +18,7 @@ export const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
    运维 operator：只读 + 告警确认 / 静默 / 通知重试 / 维护窗口 / 人工事件
    只读 viewer：仅只读接口（仪表盘浏览）
    state.user.role 缺失（旧响应缓存）按 owner 处理，保持向后兼容。 */
-export const ROLE_LABELS = { owner: '主账号', admin: '管理员', operator: '运维', viewer: '只读' };
+export const ROLE_LABELS = { owner: tr("主账号"), admin: tr("管理员"), operator: tr("运维"), viewer: tr("只读") };
 
 export function userRole() {
   return String((state.user && state.user.role) || 'owner');
@@ -131,7 +134,7 @@ window.addEventListener('error', (e) => {
 window.addEventListener('unhandledrejection', (e) => {
   const r = e && e.reason;
   if (r && r.status === 401) return; // 会话失效由 authLost 统一引导登录
-  const msg = (r && (r.message || r.error)) || (typeof r === 'string' ? r : '') || 'Promise 拒绝（无说明）';
+  const msg = (r && (r.message || r.error)) || (typeof r === 'string' ? r : '') || tr("Promise 拒绝（无说明）");
   recordClientError('rejection', msg);
 });
 window.__rcClientErrors = () => clientErrorLog.slice();
@@ -165,46 +168,46 @@ export function rate(v) {
 // 流量口径文案。服务商计费方式不同：收发合计 / 只算下行 / 只算上行 / 取较大者。
 // 服务端返回的 mode 已归一化，这里只需映射成中文。
 export const TRAFFIC_MODES = [
-  { v: 'sum', t: '收发合计（默认）' },
-  { v: 'rx', t: '只计下行' },
-  { v: 'tx', t: '只计上行' },
-  { v: 'max', t: '取收发较大者' },
+  { v: 'sum', t: tr("收发合计（默认）") },
+  { v: 'rx', t: tr("只计下行") },
+  { v: 'tx', t: tr("只计上行") },
+  { v: 'max', t: tr("取收发较大者") },
 ];
 export function trafficModeLabel(mode) {
   const m = TRAFFIC_MODES.find((x) => x.v === (mode || 'sum'));
-  return m ? m.t : '收发合计';
+  return m ? m.t : tr("收发合计");
 }
 
 export function dur(sec) {  sec = Number(sec) || 0;
-  if (sec < 60) return sec + ' 秒';
+  if (sec < 60) return sec + tr(" 秒");
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  if (d > 0) return d + ' 天' + (h > 0 ? ' ' + h + ' 小时' : '');
-  if (h > 0) return h + ' 小时' + (m > 0 ? ' ' + m + ' 分' : '');
-  return m + ' 分钟';
+  if (d > 0) return d + tr(" 天") + (h > 0 ? ' ' + h + tr(" 小时") : '');
+  if (h > 0) return h + tr(" 小时") + (m > 0 ? ' ' + m + tr(" 分") : '');
+  return m + tr(" 分钟");
 }
 
 export function ago(ts) {
-  if (!ts) return '从未';
+  if (!ts) return tr("从未");
   const s = Math.floor(Date.now() / 1000) - ts;
-  if (s < 60) return s + ' 秒前';
-  if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
-  if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
-  return Math.floor(s / 86400) + ' 天前';
+  if (s < 60) return s + tr(" 秒前");
+  if (s < 3600) return Math.floor(s / 60) + tr(" 分钟前");
+  if (s < 86400) return Math.floor(s / 3600) + tr(" 小时前");
+  return Math.floor(s / 86400) + tr(" 天前");
 }
 
 // 节点状态：后端 state 与 online 同时下发；旧数据缺少 state 时退回 online。
 export function nodeState(n) {
   const s = n.state || (n.online ? 'online' : 'offline');
   const labels = {
-    online: { text: '在线', tone: 'ok' },
-    stale: { text: '数据延迟', tone: 'warn' },
-    offline: { text: '离线', tone: 'off' },
-    no_data: { text: '待接入', tone: 'off' },
+    online: { text: tr("在线"), tone: 'ok' },
+    stale: { text: tr("数据延迟"), tone: 'warn' },
+    offline: { text: tr("离线"), tone: 'off' },
+    no_data: { text: tr("待接入"), tone: 'off' },
   };
   const base = labels[s] || labels.offline;
-  if (s === 'online' && n.alerts > 0) return { text: `${n.alerts} 告警`, tone: 'crit' };
+  if (s === 'online' && n.alerts > 0) return { text: `$${n.alerts}${tr(" 告警")}`, tone: 'crit' };
   return base;
 }
 
@@ -255,10 +258,10 @@ export function markSynced() {
   const badge = $('#liveBadge');
   const time = $('#liveTime');
   state.liveFails = 0;
-  if (text) text.textContent = '实时';
+  if (text) text.textContent = tr("实时");
   if (badge) {
     badge.classList.remove('live-off', 'reconnecting');
-    badge.title = '上次同步 ' + hms;
+    badge.title = tr("上次同步 ") + hms;
   }
   if (time) time.textContent = ' · ' + hms;
 }
@@ -267,7 +270,7 @@ export function markOffline() {
   const text = $('#liveText');
   const badge = $('#liveBadge');
   const time = $('#liveTime');
-  if (text) text.textContent = '离线';
+  if (text) text.textContent = tr("离线");
   if (badge) { badge.classList.remove('reconnecting'); badge.classList.add('live-off'); }
   if (time) time.textContent = '';
 }
@@ -277,7 +280,7 @@ export function markOffline() {
 export function markReconnecting() {
   const text = $('#liveText');
   const badge = $('#liveBadge');
-  if (text) text.textContent = '重连中';
+  if (text) text.textContent = tr("重连中");
   if (badge) {
     badge.classList.remove('live-off');
     badge.classList.add('reconnecting');
@@ -360,7 +363,7 @@ export async function api(path, opts = {}) {
     // 超时保留 AbortError（renderErrorHTML 会给出「请求超时」提示）；
     // 断网/服务不可达时给出中文说明，而不是把 "Failed to fetch" 甩给用户。
     if (err && err.name === 'AbortError') throw err;
-    const e = new Error('网络请求失败，请检查与服务端的连接');
+    const e = new Error(tr("网络请求失败，请检查与服务端的连接"));
     e.status = 0;
     e.cause = err;
     throw e;
@@ -370,7 +373,7 @@ export async function api(path, opts = {}) {
   }
   if (r.status === 401) {
     authLost();
-    const e = new Error('登录状态已失效');
+    const e = new Error(tr("登录状态已失效"));
     e.status = 401;
     throw e;
   }
@@ -381,14 +384,14 @@ export async function api(path, opts = {}) {
       const body = await r.json();
       msg = (body && (body.error || body.message)) || '';
     } catch (_) { /* 错误响应可能不是 JSON（如反代 502 页面） */ }
-    const e = new Error(msg || (r.status + ' ' + (r.statusText || '请求失败')));
+    const e = new Error(msg || (r.status + ' ' + (r.statusText || tr("请求失败"))));
     e.status = r.status;
     throw e;
   }
   try {
     return await r.json();
   } catch (_) {
-    const e = new Error('服务端返回了无法解析的数据');
+    const e = new Error(tr("服务端返回了无法解析的数据"));
     e.status = r.status;
     throw e;
   }
@@ -437,9 +440,9 @@ export function emptyStateHTML(title, opts = {}) {
 
 // emptyForSearch 检索无结果时的统一空状态（带「清除检索」按钮）。
 export function emptyForSearch(subject) {
-  return emptyStateHTML(`没有匹配的${subject}`, {
-    hint: '检索只匹配当前页面的可见字段；换个关键词，或清除检索查看全部。',
-    action: '<button class="btn sm" type="button" data-clear-search>清除检索</button>',
+  return emptyStateHTML(`${tr("没有匹配的")}${subject}`, {
+    hint: tr("检索只匹配当前页面的可见字段；换个关键词，或清除检索查看全部。"),
+    action: tr("<button class=\"btn sm\" type=\"button\" data-clear-search>清除检索</button>"),
   });
 }
 
@@ -469,24 +472,24 @@ function fieldErrorText(el) {
   const label = labEl ? (labEl.textContent || '').replace(/\s*\*\s*$/, '').trim() : '';
   const pre = label ? label + '：' : '';
   if (v.valueMissing) {
-    if (el.type === 'checkbox') return '请勾选此项';
-    if (el.tagName === 'SELECT') return pre + '请选择一项';
-    return pre + '请填写此项';
+    if (el.type === 'checkbox') return tr("请勾选此项");
+    if (el.tagName === 'SELECT') return pre + tr("请选择一项");
+    return pre + tr("请填写此项");
   }
   if (v.typeMismatch) {
-    if (el.type === 'email') return pre + '邮箱格式不正确（例如 name@example.com）';
-    if (el.type === 'url') return pre + '网址格式不正确（需以 http:// 或 https:// 开头）';
-    return pre + '格式不正确';
+    if (el.type === 'email') return pre + tr("邮箱格式不正确（例如 name@example.com）");
+    if (el.type === 'url') return pre + tr("网址格式不正确（需以 http:// 或 https:// 开头）");
+    return pre + tr("格式不正确");
   }
-  if (v.patternMismatch) return pre + (el.title || '格式不符合要求，请按提示填写');
-  if (v.tooShort) return pre + `至少需要 ${el.minLength} 个字符（当前 ${String(el.value || '').length} 个）`;
-  if (v.tooLong) return pre + `最多 ${el.maxLength} 个字符`;
-  if (v.rangeUnderflow) return pre + `不能小于 ${el.min}`;
-  if (v.rangeOverflow) return pre + `不能大于 ${el.max}`;
-  if (v.stepMismatch) return pre + '数值不符合步长要求';
-  if (v.badInput) return pre + '请输入有效数值';
+  if (v.patternMismatch) return pre + (el.title || tr("格式不符合要求，请按提示填写"));
+  if (v.tooShort) return pre + `${tr("至少需要 ")}${el.minLength}${tr(" 个字符（当前 ")}${String(el.value || '').length}${tr(" 个）")}`;
+  if (v.tooLong) return pre + `${tr("最多 ")}${el.maxLength}${tr(" 个字符")}`;
+  if (v.rangeUnderflow) return pre + `${tr("不能小于 ")}${el.min}`;
+  if (v.rangeOverflow) return pre + `${tr("不能大于 ")}${el.max}`;
+  if (v.stepMismatch) return pre + tr("数值不符合步长要求");
+  if (v.badInput) return pre + tr("请输入有效数值");
   if (el.validationMessage) return pre + el.validationMessage;
-  return '请检查此项';
+  return tr("请检查此项");
 }
 
 function setFieldError(el, msg) {
@@ -747,7 +750,7 @@ export function bindChartHover() {
 export function areaChart(values, color, opts = {}) {
   const w = 640, h = opts.height || 132, padL = 34, padR = 6, padT = 8, padB = 18;
   if (!values || values.length < 2) {
-    return `<div class="empty" data-s="padding:34px 0">暂无数据</div>`;
+    return `${tr("<div class=\"empty\" data-s=\"padding:34px 0\">暂无数据</div>")}`;
   }
   const iw = w - padL - padR, ih = h - padT - padB;
   // 分位带（可选）：opts.band = { lo, hi }，与 values 等长的两个数组。
@@ -835,7 +838,7 @@ export function areaChart(values, color, opts = {}) {
   const numMin = validNums.length ? Math.min(...validNums) : 0;
   const numMax = validNums.length ? Math.max(...validNums) : 0;
   const numLast = validNums.length ? validNums[validNums.length - 1] : 0;
-  const ariaLabel = `${opts.label || '指标'} 历史曲线，共 ${values.length} 个点，范围 ${fmt(numMin)} 至 ${fmt(numMax)}，最新 ${fmt(numLast)}；左右方向键逐点读取，PageUp/PageDown 跳 10%`;
+  const ariaLabel = `$${opts.label || '指标'}${tr(" 历史曲线，共 ")}${values.length}${tr(" 个点，范围 ")}${fmt(numMin)}${tr(" 至 ")}${fmt(numMax)}${tr("，最新 ")}${fmt(numLast)}${tr("；左右方向键逐点读取，PageUp/PageDown 跳 10%")}`;
   // 机群均值虚线路径：连续非空区段分段绘制（机群数据可能有缺口）。
   let refPath = '';
   if (ref) {
@@ -861,25 +864,25 @@ export function areaChart(values, color, opts = {}) {
     band: rawLo && rawHi ? { lo: rawLo, hi: rawHi } : null,
   });
 
-  return `<div class="chart-wrap" data-chart-id="${cid}" tabindex="0" role="group" aria-roledescription="可交互图表" aria-label="${esc(ariaLabel)}">
-    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-s="width:100%;height:${h}px;display:block">
-      <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${color}" stop-opacity="0.20"/>
-        <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+  return `<div class="chart-wrap" data-chart-id="$${cid}${tr("\" tabindex=\"0\" role=\"group\" aria-roledescription=\"可交互图表\" aria-label=\"")}${esc(ariaLabel)}">
+    <svg viewBox="0 0 $${w} $${h}" preserveAspectRatio="none" data-s="width:100%;height:$${h}px;display:block">
+      <defs><linearGradient id="$${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="$${color}" stop-opacity="0.20"/>
+        <stop offset="100%" stop-color="$${color}" stop-opacity="0"/>
       </linearGradient></defs>
-      ${grid}
-      ${bandPaths.map((d) => `<path d="${d}" fill="${color}" fill-opacity="0.13"/>`).join('')}
-      ${edgePaths.map((d) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="3 3"/>`).join('')}
-      <path d="${area}" fill="url(#${id})"/>
-      ${refPath ? `<path d="${refPath}" fill="none" stroke="var(--fg-3)" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.85"/>` : ''}
-      <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+      $${grid}
+      $${bandPaths.map((d) => `<path d="${d}" fill="${color}" fill-opacity="0.13"/>`).join('')}
+      $${edgePaths.map((d) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="3 3"/>`).join('')}
+      <path d="$${area}" fill="url(#$${id})"/>
+      $${refPath ? `<path d="${refPath}" fill="none" stroke="var(--fg-3)" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.85"/>` : ''}
+      <path d="$${line}" fill="none" stroke="$${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
       <g class="chart-cross" opacity="0" pointer-events="none">
-        <line x1="0" y1="${padT}" x2="0" y2="${padT + ih}" stroke="var(--fg-3)" stroke-width="1" stroke-dasharray="3 3"/>
-        <circle cx="0" cy="0" r="3" fill="${color}" stroke="var(--panel)" stroke-width="1.5"/>
+        <line x1="0" y1="$${padT}" x2="0" y2="$${padT + ih}" stroke="var(--fg-3)" stroke-width="1" stroke-dasharray="3 3"/>
+        <circle cx="0" cy="0" r="3" fill="$${color}" stroke="var(--panel)" stroke-width="1.5"/>
       </g>
     </svg>
     <div class="chart-tip" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-    ${xAxis}
+    $${xAxis}
   </div>`;
 }
 

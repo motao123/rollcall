@@ -176,6 +176,11 @@ type Store struct {
 	seriesSeq    map[string]uint64
 	seriesSaved  map[string]uint64
 	seriesLastAt time.Time
+	// 追加写状态（v1.73.0）：seriesApplied[id] 是已落盘的最后时间戳，
+	// seriesHasBase[id] 表示基础分片存在，seriesLogRows[id] 是日志累计行数。
+	seriesApplied map[string]int64
+	seriesHasBase map[string]bool
+	seriesLogRows map[string]int
 
 	// spMu 串行化状态页列表（维护窗口/人工事件）的读-改-写。
 	// settings 的读写各自加锁，但「读列表 → 修改 → 写回」跨了两次加锁，
@@ -217,6 +222,10 @@ type Store struct {
 	// 滚动保留），避免持锁做磁盘 IO。归档写入失败只记日志，不影响主流程。
 	archMu      sync.Mutex
 	archPending []*model.Alert
+
+	// sqlite 是可选的 SQLite 持久化后端（-tags sqlite 构建 + -sqlite 启用，见 sqlite.go）。
+	// 为 nil 时走默认的文件后端（state.json + series/ 分片 + history.json）。
+	sqlite sqliteStore
 }
 
 // SaveStats 是状态快照落盘的累计统计（进程生命周期内）。
@@ -247,58 +256,72 @@ type SaveStats struct {
 // 快照损坏时不会静默以空状态启动（那会让全部节点与令牌凭空消失），
 // 而是把损坏文件改名隔离，并通过 LoadErr 报告，由调用方决定是否退出。
 func New(dataDir string) *Store {
+	s := newStore(dataDir)
+	if s.loadErr == nil {
+		s.loadErr = s.loadAll()
+	}
+	return s
+}
+
+// newStore 初始化空 Store（含目录创建），不做任何载入。
+func newStore(dataDir string) *Store {
 	s := &Store{
-		nodes:        map[string]*model.Node{},
-		hosts:        map[string]model.HostInfo{},
-		series:       map[string]*Ring[model.Metrics]{},
-		services:     map[string]*model.Service{},
-		svcRes:       map[string]*Ring[model.ServiceSample]{},
-		rules:        map[string]*model.AlertRule{},
-		settings:     map[string]string{},
-		notifyJobs:   map[string]*model.NotifyJob{},
-		notifySilent: map[string]*model.Silence{},
-		traffic:      map[string]*model.TrafficCycle{},
-		apiTokens:    map[string]*model.APIToken{},
-		expirySent:   map[string]string{},
-		history:      map[string]*nodeHistory{},
-		dropped:      map[string]int64{},
-		seriesSeq:    map[string]uint64{},
-		seriesSaved:  map[string]uint64{},
-		path:         filepath.Join(dataDir, "state.json"),
-		historyPath:  filepath.Join(dataDir, "history.json"),
-		auditPath:    filepath.Join(dataDir, "audit.jsonl"),
-		saveReq:      make(chan struct{}, 1),
+		nodes:         map[string]*model.Node{},
+		hosts:         map[string]model.HostInfo{},
+		series:        map[string]*Ring[model.Metrics]{},
+		services:      map[string]*model.Service{},
+		svcRes:        map[string]*Ring[model.ServiceSample]{},
+		rules:         map[string]*model.AlertRule{},
+		settings:      map[string]string{},
+		notifyJobs:    map[string]*model.NotifyJob{},
+		notifySilent:  map[string]*model.Silence{},
+		traffic:       map[string]*model.TrafficCycle{},
+		apiTokens:     map[string]*model.APIToken{},
+		expirySent:    map[string]string{},
+		history:       map[string]*nodeHistory{},
+		dropped:       map[string]int64{},
+		seriesSeq:     map[string]uint64{},
+		seriesSaved:   map[string]uint64{},
+		seriesApplied: map[string]int64{},
+		seriesHasBase: map[string]bool{},
+		seriesLogRows: map[string]int{},
+		path:          filepath.Join(dataDir, "state.json"),
+		historyPath:   filepath.Join(dataDir, "history.json"),
+		auditPath:     filepath.Join(dataDir, "audit.jsonl"),
+		saveReq:       make(chan struct{}, 1),
 	}
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		s.loadErr = fmt.Errorf("创建数据目录 %s: %w", dataDir, err)
-		return s
-	}
-	s.loadErr = s.load()
-	if s.loadErr == nil {
-		s.loadErr = s.loadSeriesShards()
-	}
-	if s.loadErr == nil {
-		s.loadErr = s.loadHistory()
-	}
-	if s.loadErr == nil {
-		// 审计文件损坏不应阻止服务启动：它只是旁路记录，
-		// 隔离坏文件后继续提供监控能力。
-		s.loadAudit()
-	}
-	if s.loadErr == nil {
-		// 从旧格式（series 内嵌在 state.json）升级上来时，主快照里已有的点
-		// 还没有对应的分片文件：把它们标脏，让第一次 Save 完成迁移。
-		// 已经读过分片的节点在 loadSeriesShards 里把 seq/saved 都设成 1，
-		// 因此不会被重复写一遍。
-		s.mu.Lock()
-		for id := range s.series {
-			if _, ok := s.seriesSeq[id]; !ok {
-				s.seriesSeq[id] = 1
-			}
-		}
-		s.mu.Unlock()
 	}
 	return s
+}
+
+// loadAll 依次载入主快照、历史分片、聚合历史与审计日志。
+func (s *Store) loadAll() error {
+	if err := s.load(); err != nil {
+		return err
+	}
+	if err := s.loadSeriesShards(); err != nil {
+		return err
+	}
+	if err := s.loadHistory(); err != nil {
+		return err
+	}
+	// 审计文件损坏不应阻止服务启动：它只是旁路记录，
+	// 隔离坏文件后继续提供监控能力。
+	s.loadAudit()
+	// 从旧格式（series 内嵌在 state.json）升级上来时，主快照里已有的点
+	// 还没有对应的分片文件：把它们标脏，让第一次 Save 完成迁移。
+	// 已经读过分片的节点在 loadSeriesShards 里把 seq/saved 都设成 1，
+	// 因此不会被重复写一遍。
+	s.mu.Lock()
+	for id := range s.series {
+		if _, ok := s.seriesSeq[id]; !ok {
+			s.seriesSeq[id] = 1
+		}
+	}
+	s.mu.Unlock()
+	return nil
 }
 
 // LoadErr 返回初始化时载入快照的错误（文件不存在不算错误）。
@@ -383,17 +406,35 @@ type snapshot struct {
 }
 
 func (s *Store) load() error {
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("读取快照 %s: %w", s.path, err)
+	var b []byte
+	if s.sqlite != nil {
+		raw, ok, err := s.sqlite.LoadState()
+		if err != nil {
+			return fmt.Errorf("读取 SQLite 快照: %w", err)
+		}
+		if !ok {
+			// 空库：按全新状态启动（首次启用 SQLite 的迁移见 NewSQLite）。
+			return nil
+		}
+		b = raw
+	} else {
+		var err error
+		b, err = os.ReadFile(s.path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("读取快照 %s: %w", s.path, err)
+		}
 	}
 	raw, err := decodeSnapshot(b)
 	var snap snapshot
 	if err == nil {
 		err = json.Unmarshal(raw, &snap)
+	}
+	if err != nil && s.sqlite != nil {
+		// SQLite 快照损坏没有文件可改名隔离，直接报错交给运维处理。
+		return fmt.Errorf("SQLite 快照损坏: %w", err)
 	}
 	if err != nil {
 		bak := s.path + ".corrupt-" + time.Now().Format("20060102-150405")
@@ -637,14 +678,23 @@ func (s *Store) Save() (err error) {
 	if s.seriesLastAt.IsZero() || now.Sub(s.seriesLastAt) >= seriesMinInterval {
 		shardTasks = s.collectShardTasks()
 	}
+	usingSQLite := s.sqlite != nil
 	s.mu.RUnlock()
 	tm.Copy = time.Since(copyStart)
 
-	// 先写历史分片，再写主快照。
+	// 先写历史分片/序列点，再写主快照。
 	// 顺序很重要：主快照一旦写成功就代表"这一版状态已落盘"，
 	// 若它先于分片落盘而进程崩溃，重启后会读到新配置 + 旧历史（少一段），
 	// 反过来则是旧配置 + 新历史（历史多一段），后者危害更小。
-	st2, shardErr := s.flushSeriesShards(shardTasks, now.Unix())
+	var (
+		st2      saveTiming
+		shardErr error
+	)
+	if usingSQLite {
+		st2, shardErr = s.flushSeriesSQLite(shardTasks)
+	} else {
+		st2, shardErr = s.flushSeriesShards(shardTasks, now.Unix())
+	}
 	tm.Series, tm.SeriesBytes, tm.SeriesFiles = st2.Series, st2.SeriesBytes, st2.SeriesFiles
 	if shardErr != nil {
 		// 单个分片失败不阻断主快照：主快照是配置的唯一副本。
@@ -661,6 +711,21 @@ func (s *Store) Save() (err error) {
 	}
 	tm.Marshal = time.Since(marshalStart)
 
+	writeStart := time.Now()
+	if usingSQLite {
+		// SQLite 后端：快照原始 JSON 与序列点在同一套事务化存储里，
+		// 不再写 state.json / series/ 文件（迁移前的旧文件保留不动，便于回退）。
+		if writeErr := s.sqlite.SaveState(raw); writeErr != nil {
+			return fmt.Errorf("写入 SQLite 快照: %w", writeErr)
+		}
+		tm.Write = time.Since(writeStart)
+		tm.Bytes = int64(len(raw))
+		if n := s.pruneSeriesSQLite(); n > 0 {
+			log.Printf("清理 SQLite 中已删除节点的序列点 %d 个节点", n)
+		}
+		return nil
+	}
+
 	encodeStart := time.Now()
 	enc, err := encodeSnapshot(raw)
 	if err != nil {
@@ -668,7 +733,6 @@ func (s *Store) Save() (err error) {
 	}
 	tm.Encode = time.Since(encodeStart)
 
-	writeStart := time.Now()
 	// 写入已被函数开头的 saveMu 串行化：固定 temp 路径下，
 	// 两个并发 Save 会互相截断/覆盖。
 	tmp := s.path + ".tmp"
@@ -902,6 +966,9 @@ func (s *Store) DeleteNode(id string) bool {
 	delete(s.expirySent, id)
 	delete(s.seriesSeq, id)
 	delete(s.seriesSaved, id)
+	delete(s.seriesApplied, id)
+	delete(s.seriesHasBase, id)
+	delete(s.seriesLogRows, id)
 	// 探测目标跟着节点走：留着的话它会继续被定时探测（对外发请求），
 	// 而服务类告警又因为"节点不存在"永远打不开 —— 成为一块不报警的盲区，
 	// 且用户在界面上已经找不到这些服务了。
@@ -938,6 +1005,14 @@ func (s *Store) DeleteNode(id string) bool {
 	// 删不掉也不致命：Save 末尾的 pruneSeriesShards 会再兜一次。
 	if err := os.Remove(s.shardPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Printf("删除节点 %s 的历史分片失败（稍后清理）: %v", id, err)
+	}
+	if err := os.Remove(s.shardLogPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("删除节点 %s 的历史追加日志失败（稍后清理）: %v", id, err)
+	}
+	if s.sqlite != nil {
+		if err := s.sqlite.DeleteSeries(id); err != nil {
+			log.Printf("删除节点 %s 的 SQLite 序列点失败（稍后清理）: %v", id, err)
+		}
 	}
 	s.FlushAlertArchive()
 	s.RequestSave()
@@ -1033,7 +1108,15 @@ func (s *Store) FlushSeries() error {
 		return nil
 	}
 	now := time.Now()
-	tm, err := s.flushSeriesShards(tasks, now.Unix())
+	var (
+		tm  saveTiming
+		err error
+	)
+	if s.sqlite != nil {
+		tm, err = s.flushSeriesSQLite(tasks)
+	} else {
+		tm, err = s.flushSeriesShards(tasks, now.Unix())
+	}
 	if err != nil {
 		return err
 	}

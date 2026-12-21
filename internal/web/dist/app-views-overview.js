@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：概览 / 节点列表与批量操作
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -33,7 +34,7 @@ function overviewGroups(nodes) {
   const lists = nodes.filter((n) => matchesSearch([n.name, n.provider, n.region, n.group]));
   const byProvider = new Map();
   for (const n of lists) {
-    const p = n.provider || '未分类';
+    const p = n.provider || tr("未分类");
     if (!byProvider.has(p)) byProvider.set(p, []);
     byProvider.get(p).push(n);
   }
@@ -48,47 +49,46 @@ function overviewGroups(nodes) {
 
 function overviewKpisHTML(ov) {
   const expiring = ov.expiring || [];
-  const countParts = [`在线 ${ov.online}`];
-  if (ov.stale) countParts.push(`数据延迟 ${ov.stale}`);
-  if (ov.offline) countParts.push(`离线 ${ov.offline}`);
-  if (ov.noData) countParts.push(`待接入 ${ov.noData}`);
+  const countParts = [`${tr("在线 ")}${ov.online}`];
+  if (ov.stale) countParts.push(`${tr("数据延迟 ")}${ov.stale}`);
+  if (ov.offline) countParts.push(`${tr("离线 ")}${ov.offline}`);
+  if (ov.noData) countParts.push(`${tr("待接入 ")}${ov.noData}`);
   return `
-      ${kpi('节点总数', ov.nodes, '', countParts.join(' · '))}
-      ${kpi('活跃告警', ov.activeAlert, '', ov.activeAlert > 0 ? '需关注' : '全部正常')}
-      ${kpi('平均 CPU', ov.avgCpu.toFixed(1), '%', '在线节点均值')}
-      ${kpi('平均内存', ov.avgMem.toFixed(1), '%', '在线节点均值')}
-      ${kpi('服务探测', `${ov.services - ov.svcDown}/${ov.services}`, '', ov.svcDown > 0 ? `${ov.svcDown} 个不可用` : '全部可用')}
-      ${kpi('实时速率', '↓' + rate(ov.rateIn || 0) + '/s', '', '↑ ' + rate(ov.rateOut || 0) + '/s')}
-      ${kpi('本周期流量', bytes(ov.periodUsed || 0), '', (ov.periodQuota || 0) > 0 ? `${((ov.periodUsed || 0) / ov.periodQuota * 100).toFixed(1)}% / ${bytes(ov.periodQuota)}` : '未设配额')}
-      ${kpi('月度成本', '$' + ov.monthlyCost.toFixed(1), '', `${expiring.length} 台 30 天内到期`)}
-      ${kpi('剩余价值', '$' + (ov.remainingValue || 0).toFixed(0), '', '未到期资产按剩余天数折算')}`;
+      ${kpi(tr("节点总数"), ov.nodes, '', countParts.join(' · '))}
+      ${kpi(tr("活跃告警"), ov.activeAlert, '', ov.activeAlert > 0 ? tr("需关注") : tr("全部正常"))}
+      ${kpi(tr("平均 CPU"), ov.avgCpu.toFixed(1), '%', tr("在线节点均值"))}
+      ${kpi(tr("平均内存"), ov.avgMem.toFixed(1), '%', tr("在线节点均值"))}
+      ${kpi(tr("服务探测"), `${ov.services - ov.svcDown}/${ov.services}`, '', ov.svcDown > 0 ? `$${ov.svcDown}${tr(" 个不可用")}` : tr("全部可用"))}
+      ${kpi(tr("实时速率"), '↓' + rate(ov.rateIn || 0) + '/s', '', '↑ ' + rate(ov.rateOut || 0) + '/s')}
+      ${kpi(tr("本周期流量"), bytes(ov.periodUsed || 0), '', (ov.periodQuota || 0) > 0 ? `${((ov.periodUsed || 0) / ov.periodQuota * 100).toFixed(1)}% / ${bytes(ov.periodQuota)}` : tr("未设配额"))}
+      ${kpi(tr("月度成本"), '$' + ov.monthlyCost.toFixed(1), '', `$${expiring.length}${tr(" 台 30 天内到期")}`)}
+      ${kpi(tr("剩余价值"), '$' + (ov.remainingValue || 0).toFixed(0), '', tr("未到期资产按剩余天数折算"))}`;
 }
 
 function alertItemInner(n) {
   const sev = n.state === 'offline' || n.state === 'no_data' ? 'critical' : 'warn';
   const detail = n.state === 'stale'
-    ? `数据延迟 · 最后上报 ${ago(n.lastSeen)}`
+    ? `${tr("数据延迟 · 最后上报 ")}${ago(n.lastSeen)}`
     : !n.online
-      ? `已失联 · 最后上报 ${ago(n.lastSeen)}`
-      : `CPU ${(n.latest.cpuPct || 0).toFixed(0)}% · 内存 ${pct(n.latest.memUsed, n.latest.memTotal).toFixed(0)}% · 磁盘 ${pct(n.latest.diskUsed, n.latest.diskTotal).toFixed(0)}%`;
-  return `<div class="alert-bar ${sev}"></div>
+      ? `${tr("已失联 · 最后上报 ")}${ago(n.lastSeen)}`
+      : `CPU $${(n.latest.cpuPct || 0).toFixed(0)}${tr("% · 内存 ")}${pct(n.latest.memUsed, n.latest.memTotal).toFixed(0)}${tr("% · 磁盘 ")}${pct(n.latest.diskUsed, n.latest.diskTotal).toFixed(0)}%`;
+  return `<div class="alert-bar $${sev}"></div>
             <div class="alert-main">
-              <div class="alert-title">${esc(n.name)}<span class="badge ${sev === 'critical' ? 'crit' : 'warn'}">${n.alerts} 条</span></div>
-              <div class="alert-msg">${detail}</div>
+              <div class="alert-title">$${esc(n.name)}<span class="badge $${sev === 'critical' ? 'crit' : 'warn'}">$${n.alerts}${tr(" 条</span></div>\n              <div class=\"alert-msg\">")}${detail}</div>
             </div>`;
 }
 
 function provChipsHTML(rows) {
   return rows.map((r) => `
-          <button class="prov-chip" data-prov="${esc(r.p)}" title="CPU 均值 ${r.cpu.toFixed(0)}%">
-            <span class="prov-name">${esc(r.p)}</span>
-            <span class="prov-cnt">${r.online}/${r.ns.length}</span>
+          <button class="prov-chip" data-prov="$${esc(r.p)}${tr("\" title=\"CPU 均值 ")}${r.cpu.toFixed(0)}%">
+            <span class="prov-name">$${esc(r.p)}</span>
+            <span class="prov-cnt">$${r.online}/$${r.ns.length}</span>
           </button>`).join('');
 }
 
 function provRowInner(r) {
-  return `<span class="prov-title">${esc(r.p)}</span>
-              <span class="prov-meta">${r.ns.length} 台 · 在线 ${r.online} · CPU 均值 ${r.cpu.toFixed(0)}%</span>`;
+  return `<span class="prov-title">$${esc(r.p)}</span>
+              <span class="prov-meta">$${r.ns.length}${tr(" 台 · 在线 ")}${r.online}${tr(" · CPU 均值 ")}${r.cpu.toFixed(0)}%</span>`;
 }
 
 function bindProvChips() {
@@ -107,9 +107,9 @@ function overviewRowCells(n) {
   const cpu = hasData ? n.latest.cpuPct || 0 : null;
   const mem = hasData ? pct(n.latest.memUsed, n.latest.memTotal) : null;
   const disk = hasData ? pct(n.latest.diskUsed, n.latest.diskTotal) : null;
-  const days = n.expireAt ? Math.ceil((new Date(n.expireAt) - Date.now()) / 86400000) : null;
+  const days = n.expireAt ? Math.ceil((new Date(n.expireAt).getTime() - Date.now()) / 86400000) : null;
   return `<td data-cell="state"><span class="dot ${st.tone}"></span> <span class="state-text">${st.text}</span></td>
-            <td class="strong" data-cell="name">${esc(n.name)}${days != null && days <= 30 ? ` <span class="badge ${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}" title="到期 ${esc(n.expireAt)}">${days < 0 ? '已过期' : days + ' 天'}</span>` : ''}${n.agentOutdated ? ` <span class="badge warn" title="Agent ${esc(n.agentVersion || '')} 低于控制端">可升级</span>` : ''}</td>
+            <td class="strong" data-cell="name">${esc(n.name)}${days != null && days <= 30 ? ` <span class="badge $${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}${tr("\" title=\"到期 ")}${esc(n.expireAt)}">$${days < 0 ? '已过期' : days + ' 天'}</span>` : ''}${n.agentOutdated ? ` <span class="badge warn" title="Agent $${esc(n.agentVersion || '')}${tr(" 低于控制端\">可升级</span>")}` : ''}</td>
             <td data-cell="region">${esc(n.region || '—')}</td>
             <td data-s="font-size:11.5px" data-cell="os">${esc(n.host?.os || '—')}</td>
             <td class="num" data-cell="cpu">${tbar(cpu)}</td>
@@ -133,8 +133,8 @@ function nodesRowCells(n) {
   const osLabel = osBadge(n.host?.os);
   return `<td data-cell="state"><span class="dot ${st.tone}"></span> <span class="state-text">${st.text}</span></td>
             <td class="strong" data-cell="name">${esc(n.name)}${n.agentOutdated ? (isAdminRole()
-              ? ` <span class="badge warn badge-click" data-node-upgrade="${esc(n.id)}" title="Agent ${esc(n.agentVersion || '')} 低于控制端 ${esc(state.serverVersion || '')} —— 点击获取该机器的升级命令">可升级</span>`
-              : ` <span class="badge warn" title="Agent ${esc(n.agentVersion || '')} 低于控制端 ${esc(state.serverVersion || '')}">可升级</span>`) : ''}</td>
+              ? ` <span class="badge warn badge-click" data-node-upgrade="$${esc(n.id)}" title="Agent $${esc(n.agentVersion || '')}${tr(" 低于控制端 ")}${esc(state.serverVersion || '')}${tr(" —— 点击获取该机器的升级命令\">可升级</span>")}`
+              : ` <span class="badge warn" title="Agent $${esc(n.agentVersion || '')}${tr(" 低于控制端 ")}${esc(state.serverVersion || '')}${tr("\">可升级</span>")}`) : ''}</td>
             <td data-cell="provider">${esc(n.provider || '—')}</td>
             <td data-cell="region">${flag ? `<span title="${esc(n.country)}">${flag}</span> ` : ''}${esc(n.region || '—')}</td>
             <td class="os-cell" data-cell="os">${osLabel ? `<span class="os-badge" title="${esc(n.host?.os || '')}">${osLabel}</span>` : ''}${esc(n.host?.os || '—')}</td>
@@ -195,7 +195,7 @@ export function patchLive(ov, nodes) {
     for (let i = 0; i < rows.length; i++) if (rows[i].dataset.node !== list[i].id) return false;
     // 筛选时增删的节点可能不改变可见行，但「x / y 台」的总数会变。
     const countMeta = document.getElementById('nodesCountMeta');
-    if (countMeta) countMeta.textContent = `${list.length}/${nodes.length} 台`;
+    if (countMeta) countMeta.textContent = `$${list.length}/$${nodes.length}${tr(" 台")}`;
     for (const n of list) {
       if (state.liveNodeSig.get(n.id) === sigs.get(n.id)) continue;
       if (!applyLiveCells(rowById.get(n.id), nodesRowCells(n))) return false;
@@ -223,7 +223,7 @@ export function patchLive(ov, nodes) {
   if (pageSlice.length !== alertEls.length) return false;
   for (let i = 0; i < alertEls.length; i++) if (alertEls[i].dataset.node !== pageSlice[i].id) return false;
   const alertMeta = $('#alertMeta');
-  if (alertMeta) alertMeta.textContent = `${alerting.length} 台节点异常${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
+  if (alertMeta) alertMeta.textContent = `$${alerting.length}${tr(" 台节点异常")}${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
 
   const kpis = $('.kpis');
   if (!kpis) return false;
@@ -255,14 +255,14 @@ export function patchLive(ov, nodes) {
 
 const TOP_METRICS = [
   ['cpu', 'CPU', (v) => fixed(v, 1) + '%'],
-  ['mem', '内存', (v) => fixed(v, 1) + '%'],
-  ['disk', '磁盘', (v) => fixed(v, 1) + '%'],
-  ['net', '网速', (v) => bytes(v) + '/s'],
+  ['mem', tr("内存"), (v) => fixed(v, 1) + '%'],
+  ['disk', tr("磁盘"), (v) => fixed(v, 1) + '%'],
+  ['net', tr("网速"), (v) => bytes(v) + '/s'],
 ];
 
 function topListHTML(trend, metric) {
   const list = (trend && trend.top && trend.top[metric]) || [];
-  if (!list.length) return '<div class="empty">暂无数据</div>';
+  if (!list.length) return tr("<div class=\"empty\">暂无数据</div>");
   const fmt = (TOP_METRICS.find((m) => m[0] === metric) || TOP_METRICS[0])[2];
   const max = Math.max(...list.map((x) => x.value), 1);
   return list.map((n, i) => `
@@ -283,40 +283,16 @@ function fleetTrendHTML(trend) {
   const cpu = trend.points.map((p) => p.cpu);
   const mem = trend.points.map((p) => p.mem);
   const last = trend.points[trend.points.length - 1];
-  const ranges = [['24h', '24 小时'], ['7d', '7 天']];
+  const ranges = [['24h', tr("24 小时")], ['7d', tr("7 天")]];
   const metric = state.ovTopMetric || 'cpu';
-  return `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">机群趋势</h2>
-        <div class="seg" role="group" aria-label="趋势时间范围">
-          ${ranges.map(([k, t]) => `<button class="btn sm ${state.ovRange === k ? 'primary' : ''}" data-ov-range="${k}">${t}</button>`).join('')}
-        </div>
-      </div>
-      <div class="fleet-grid">
-        <div class="panel chart-panel">
-          <div class="panel-head">
-            <span>平均 CPU</span>
-            <span class="mono">${fixed(last.cpu, 1)}%</span>
+  return `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">机群趋势</h2>\n        <div class=\"seg\" role=\"group\" aria-label=\"趋势时间范围\">\n          ")}${ranges.map(([k, t]) => `<button class="btn sm ${state.ovRange === k ? 'primary' : ''}" data-ov-range="${k}">${t}</button>`).join('')}${tr("\n        </div>\n      </div>\n      <div class=\"fleet-grid\">\n        <div class=\"panel chart-panel\">\n          <div class=\"panel-head\">\n            <span>平均 CPU</span>\n            <span class=\"mono\">")}${fixed(last.cpu, 1)}%</span>
           </div>
-          ${areaChart(cpu, 'var(--accent)', { times, label: 'CPU', height: 120, fmt: (v) => fixed(v, 1) + '%' })}
-        </div>
-        <div class="panel chart-panel">
-          <div class="panel-head">
-            <span>平均内存</span>
-            <span class="mono">${fixed(last.mem, 1)}%</span>
+          $${areaChart(cpu, 'var(--accent)', { times, label: 'CPU', height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n        <div class=\"panel chart-panel\">\n          <div class=\"panel-head\">\n            <span>平均内存</span>\n            <span class=\"mono\">")}${fixed(last.mem, 1)}%</span>
           </div>
-          ${areaChart(mem, 'var(--ok)', { times, label: '内存', height: 120, fmt: (v) => fixed(v, 1) + '%' })}
-        </div>
-      </div>
-      <div class="panel top-panel">
-        <div class="panel-head">
-          <span>资源占用 Top 8</span>
-          <div class="seg" role="group" aria-label="Top 指标">
-            ${TOP_METRICS.map(([k, t]) => `<button class="btn sm ${metric === k ? 'primary' : ''}" data-ov-top="${k}">${t}</button>`).join('')}
+          $${areaChart(mem, 'var(--ok)', { times, label: '内存', height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n      </div>\n      <div class=\"panel top-panel\">\n        <div class=\"panel-head\">\n          <span>资源占用 Top 8</span>\n          <div class=\"seg\" role=\"group\" aria-label=\"Top 指标\">\n            ")}${TOP_METRICS.map(([k, t]) => `<button class="btn sm ${metric === k ? 'primary' : ''}" data-ov-top="${k}">${t}</button>`).join('')}
           </div>
         </div>
-        <div id="topList">${topListHTML(trend, metric)}</div>
+        <div id="topList">$${topListHTML(trend, metric)}</div>
       </div>
     </section>`;
 }
@@ -343,16 +319,16 @@ export async function viewOverview() {
   const alertPages = Math.max(1, Math.ceil(alerting.length / ALERT_PAGE_SIZE));
   if (!Number.isInteger(state.alertPage) || state.alertPage < 1 || state.alertPage > alertPages) state.alertPage = 1;
   const alertPageItems = alerting.slice((state.alertPage - 1) * ALERT_PAGE_SIZE, state.alertPage * ALERT_PAGE_SIZE);
-  const alertMetaText = `${alerting.length} 台节点异常${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
+  const alertMetaText = `$${alerting.length}${tr(" 台节点异常")}${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
   // 空状态统一带标题与下一步提示；检索无结果时提供「清除检索」按钮。
   const emptyNodes = state.search
-    ? emptyForSearch('节点')
-    : emptyStateHTML('暂无节点', { hint: '点击右上角「＋ 接入节点」生成安装命令；已有 Agent 的机器可在「节点」页从 Nezha 迁移。' });
+    ? emptyForSearch(tr("节点"))
+    : emptyStateHTML(tr("暂无节点"), { hint: tr("点击右上角「＋ 接入节点」生成安装命令；已有 Agent 的机器可在「节点」页从 Nezha 迁移。") });
 
   $('#view').innerHTML = `
-    <div class="kpis">${overviewKpisHTML(ov)}</div>
+    <div class="kpis">$${overviewKpisHTML(ov)}</div>
 
-    ${alerting.length ? `
+    $${alerting.length ? `
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">正在告警</h2>
@@ -370,22 +346,9 @@ export async function viewOverview() {
       </div>
     </section>` : ''}
 
-    ${fleetTrendHTML(trend)}
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">节点状态</h2>
-        ${sectionActions(`${lists.length} 台 · 按服务商分组`, canManage ? '<button class="btn sm primary" id="wizBtn">＋ 接入节点</button>' : '')}
+    $${fleetTrendHTML(trend)}${tr("\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点状态</h2>\n        ")}${sectionActions(`${lists.length} 台 · 按服务商分组`, canManage ? '<button class="btn sm primary" id="wizBtn">＋ 接入节点</button>' : '')}
       </div>
-      <div class="prov-strip">${provChipsHTML(providerRows)}</div>
-      <div class="table-wrap"><table class="node-table" data-page-size="10">
-        <thead><tr>
-          <th>状态</th><th>节点</th><th>位置</th><th>系统</th>
-          <th class="num">CPU</th><th class="num">内存</th><th class="num">磁盘</th>
-          <th class="num">负载</th><th class="num">流量 ↓/↑</th><th class="num">在线</th><th>24 小时 CPU</th>
-        </tr></thead>
-        <tbody>
-          ${providerRows.map((r) => `
+      <div class="prov-strip">$${provChipsHTML(providerRows)}${tr("</div>\n      <div class=\"table-wrap\"><table class=\"node-table\" data-page-size=\"10\">\n        <thead><tr>\n          <th>状态</th><th>节点</th><th>位置</th><th>系统</th>\n          <th class=\"num\">CPU</th><th class=\"num\">内存</th><th class=\"num\">磁盘</th>\n          <th class=\"num\">负载</th><th class=\"num\">流量 ↓/↑</th><th class=\"num\">在线</th><th>24 小时 CPU</th>\n        </tr></thead>\n        <tbody>\n          ")}${providerRows.map((r) => `
             <tr class="prov-row" id="provrow-${esc(r.p)}"><td colspan="11">${provRowInner(r)}</td></tr>
             ${r.ns.map((n) => `<tr data-node="${esc(n.id)}" data-s="cursor:pointer">${overviewRowCells(n)}</tr>`).join('')}
           `).join('') || `<tr><td colspan="11" class="cell-empty">${emptyNodes}</td></tr>`}
@@ -449,11 +412,11 @@ export async function viewNodes() {
   const stateBase = nodes.filter((n) => (!f.provider || n.provider === f.provider) && (!f.group || n.group === f.group));
   const stateCount = (s) => stateBase.filter((n) => (n.state || (n.online ? 'online' : 'offline')) === s).length;
   const stateChips = [
-    ['', '全部', stateBase.length],
-    ['online', '在线', stateCount('online')],
-    ['stale', '数据延迟', stateCount('stale')],
-    ['offline', '离线', stateCount('offline')],
-    ['no_data', '待接入', stateCount('no_data')],
+    ['', tr("全部"), stateBase.length],
+    ['online', tr("在线"), stateCount('online')],
+    ['stale', tr("数据延迟"), stateCount('stale')],
+    ['offline', tr("离线"), stateCount('offline')],
+    ['no_data', tr("待接入"), stateCount('no_data')],
   ].map(([v, label, cnt]) =>
     `<button type="button" class="state-chip${f.state === v ? ' on' : ''}" data-state-chip="${v}"${cnt === 0 && v !== '' ? ' disabled' : ''}>${label} <span class="mono">${cnt}</span></button>`
   ).join('');
@@ -462,32 +425,17 @@ export async function viewNodes() {
   const viewMode = localStorage.getItem('rollcall-nodes-view')
     || (window.matchMedia('(max-width: 720px)').matches ? 'cards' : 'table');
   const emptyNodes = state.search
-    ? emptyForSearch('节点')
-    : emptyStateHTML('没有符合条件的节点', { hint: '当前筛选条件下没有节点；调整上方服务商 / 分组 / 状态筛选，或点击「重置筛选」。' });
+    ? emptyForSearch(tr("节点"))
+    : emptyStateHTML(tr("没有符合条件的节点"), { hint: tr("当前筛选条件下没有节点；调整上方服务商 / 分组 / 状态筛选，或点击「重置筛选」。") });
   // 卡片模式分块渲染：大机群在手机上不必一次性渲染上百张卡片
   const CARD_PAGE = 12;
   const cardLimit = state.nodeCardLimit > 0 ? state.nodeCardLimit : CARD_PAGE;
   const shownCards = list.slice(0, cardLimit);
   const hiddenCards = Math.max(0, list.length - shownCards.length);
 
-  $('#view').innerHTML = `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">全部节点</h2>
-        ${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length} 台</span>`, canManage ? '<button class="btn sm" id="nezhaBtn" type="button">⇩ 从 Nezha 迁移</button><button class="btn sm primary" id="wizBtn2">＋ 接入节点</button>' : '')}
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">全部节点</h2>\n        ")}${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length} 台</span>`, canManage ? '<button class="btn sm" id="nezhaBtn" type="button">⇩ 从 Nezha 迁移</button><button class="btn sm primary" id="wizBtn2">＋ 接入节点</button>' : '')}${tr("\n      </div>\n      <div class=\"filter-bar\">\n        <select id=\"filterProvider\" aria-label=\"按服务商筛选\">")}${opt('', '全部服务商', f.provider)}$${providers.map((p) => opt(p, p, f.provider)).join('')}${tr("</select>\n        <select id=\"filterGroup\" aria-label=\"按分组筛选\">")}${opt('', '全部分组', f.group)}$${groups.map((g) => opt(g, g, f.group)).join('')}${tr("</select>\n        <div class=\"state-chips\" role=\"group\" aria-label=\"按状态筛选\">")}${stateChips}${tr("</div>\n        <button class=\"btn sm\" id=\"filterReset\" type=\"button\">重置筛选</button>\n        <span class=\"state-chips\" role=\"group\" aria-label=\"视图模式\">\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'table' ? ' on' : ''}${tr("\" data-view-mode=\"table\" title=\"表格视图（支持批量操作）\">表格</button>\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'cards' ? ' on' : ''}${tr("\" data-view-mode=\"cards\" title=\"卡片视图（移动端推荐）\">卡片</button>\n        </span>\n        ")}${(f.provider || f.group || f.state || state.search) ? `<span class="section-meta">已启用筛选</span>` : ''}
       </div>
-      <div class="filter-bar">
-        <select id="filterProvider" aria-label="按服务商筛选">${opt('', '全部服务商', f.provider)}${providers.map((p) => opt(p, p, f.provider)).join('')}</select>
-        <select id="filterGroup" aria-label="按分组筛选">${opt('', '全部分组', f.group)}${groups.map((g) => opt(g, g, f.group)).join('')}</select>
-        <div class="state-chips" role="group" aria-label="按状态筛选">${stateChips}</div>
-        <button class="btn sm" id="filterReset" type="button">重置筛选</button>
-        <span class="state-chips" role="group" aria-label="视图模式">
-          <button type="button" class="state-chip${viewMode === 'table' ? ' on' : ''}" data-view-mode="table" title="表格视图（支持批量操作）">表格</button>
-          <button type="button" class="state-chip${viewMode === 'cards' ? ' on' : ''}" data-view-mode="cards" title="卡片视图（移动端推荐）">卡片</button>
-        </span>
-        ${(f.provider || f.group || f.state || state.search) ? `<span class="section-meta">已启用筛选</span>` : ''}
-      </div>
-      ${viewMode === 'cards'
+      $${viewMode === 'cards'
         ? `<div class="node-grid">${shownCards.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}${hiddenCards ? `<div class="node-cards-more" data-s="grid-column:1/-1"><button class="btn sm" id="nodeCardsMore" type="button">显示更多（剩余 ${hiddenCards} 台）</button></div>` : ''}</div>
            ${canManage ? '<p class="field-hint" data-s="margin-top:8px">批量操作请切换到表格视图</p>' : ''}`
         : `
@@ -570,7 +518,7 @@ export async function viewNodes() {
       e.stopPropagation();
       const id = b.dataset.nodeUpgrade;
       const n = (state.data.nodes || []).find((x) => x.id === id);
-      if (n) showNodeUpgrade(n).catch((err) => toast('打开升级指引失败：' + err.message, 'err'));
+      if (n) showNodeUpgrade(n).catch((err) => toast(tr("打开升级指引失败：") + err.message, 'err'));
     };
   });
   $$('[data-node-edit]').forEach((b) => {
@@ -578,7 +526,7 @@ export async function viewNodes() {
       e.stopPropagation();
       try {
         await editNodeById(b.dataset.nodeEdit, viewNodes);
-      } catch (err) { toast('读取节点失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("读取节点失败：") + err.message, 'err'); }
     };
   });
   $$('[data-node-agent]').forEach((b) => {
@@ -587,7 +535,7 @@ export async function viewNodes() {
       try {
         const n = await adminApi('/api/admin/nodes/' + encodeURIComponent(b.dataset.nodeAgent));
         showAgentConfig(n);
-      } catch (err) { toast('读取接入信息失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("读取接入信息失败：") + err.message, 'err'); }
     };
   });
   bindBatchOps(list);
@@ -619,31 +567,31 @@ function bindBatchOps(list) {
   }
   const reload = () => { state.data.nodes = null; viewNodes(); };
   const PROMPTS = {
-    group: { label: '新分组名', ph: '例如：prod', def: '' },
-    provider: { label: '服务商', ph: '例如：棉花云', def: '' },
-    region: { label: '地区', ph: '例如：香港', def: '' },
-    expire: { label: '到期日（YYYY-MM-DD，留空清除）', ph: '2027-01-31', def: '' },
-    currency: { label: '币种（USD / CNY）', ph: 'USD', def: 'USD' },
+    group: { label: tr("新分组名"), ph: tr("例如：prod"), def: '' },
+    provider: { label: tr("服务商"), ph: tr("例如：棉花云"), def: '' },
+    region: { label: tr("地区"), ph: tr("例如：香港"), def: '' },
+    expire: { label: tr("到期日（YYYY-MM-DD，留空清除）"), ph: '2027-01-31', def: '' },
+    currency: { label: tr("币种（USD / CNY）"), ph: 'USD', def: 'USD' },
   };
   $$('[data-batch]').forEach((b) => {
     b.onclick = async (e) => {
       e.stopPropagation();
       const ids = checked();
-      if (!ids.length) { toast('请先勾选节点', 'err'); return; }
+      if (!ids.length) { toast(tr("请先勾选节点"), 'err'); return; }
       const action = b.dataset.batch;
       if (action === 'delete') {
         const names = ids.map((id) => { const n = list.find((x) => x.id === id); return n ? n.name : id; });
-        if (!(await modalConfirm('批量删除节点',
-          `确认删除 ${ids.length} 台节点？\n\n${names.join('、')}\n\n历史数据会一并删除，且无法恢复。`,
-          { danger: true, okText: '删除' }))) return;
+        if (!(await modalConfirm(tr("批量删除节点"),
+          `${tr("确认删除 ")}${ids.length}${tr(" 台节点？\n\n")}${names.join('、')}${tr("\n\n历史数据会一并删除，且无法恢复。")}`,
+          { danger: true, okText: tr("删除") }))) return;
         try {
           const res = await adminApi('/api/admin/nodes/batch', {
             method: 'POST',
             body: JSON.stringify({ ids, action: 'delete' }),
           });
-          toast(`已删除 ${res.changed} 台节点`);
+          toast(`${tr("已删除 ")}${res.changed}${tr(" 台节点")}`);
           reload();
-        } catch (err) { toast('删除失败：' + err.message, 'err'); }
+        } catch (err) { toast(tr("删除失败：") + err.message, 'err'); }
         return;
       }
       if (action === 'upgrade') { openUpgradeBatchDialog(list, ids, reload); return; }
@@ -652,29 +600,29 @@ function bindBatchOps(list) {
       if (action === 'favorite') { openBatchFavoriteDialog(ids, reload); return; }
       if (action === 'exempt') { openBatchExemptDialog(ids, reload); return; }
       if (action === 'weight') {
-        const v = await modalPrompt('修改排序权重', '排序权重（-1000–1000，数字越小越靠前）', {
+        const v = await modalPrompt(tr("修改排序权重"), tr("排序权重（-1000–1000，数字越小越靠前）"), {
           type: 'number', value: '0', min: -1000, max: 1000,
-          hint: `将应用到 ${ids.length} 台节点`,
+          hint: `${tr("将应用到 ")}${ids.length}${tr(" 台节点")}`,
         });
         if (v === null) return;
         const weight = Number(v);
         if (!Number.isInteger(weight) || weight < -1000 || weight > 1000) {
-          toast('请输入 -1000 到 1000 之间的整数', 'err'); return;
+          toast(tr("请输入 -1000 到 1000 之间的整数"), 'err'); return;
         }
         try {
           await adminApi('/api/admin/nodes/batch', {
             method: 'POST',
             body: JSON.stringify({ ids, action: 'weight', weight }),
           });
-          toast(`已更新 ${ids.length} 台节点`);
+          toast(`${tr("已更新 ")}${ids.length}${tr(" 台节点")}`);
           reload();
-        } catch (err) { toast('批量操作失败：' + err.message, 'err'); }
+        } catch (err) { toast(tr("批量操作失败：") + err.message, 'err'); }
         return;
       }
       const p = PROMPTS[action];
       if (!p) return;
-      const v = await modalPrompt('批量修改', p.label, {
-        value: p.def, placeholder: p.ph, hint: `将应用到 ${ids.length} 台节点`,
+      const v = await modalPrompt(tr("批量修改"), p.label, {
+        value: p.def, placeholder: p.ph, hint: `${tr("将应用到 ")}${ids.length}${tr(" 台节点")}`,
       });
       if (v === null) return;
       try {
@@ -682,23 +630,18 @@ function bindBatchOps(list) {
           method: 'POST',
           body: JSON.stringify({ ids, action, value: v }),
         });
-        toast(`已更新 ${ids.length} 台节点`);
+        toast(`${tr("已更新 ")}${ids.length}${tr(" 台节点")}`);
         reload();
-      } catch (err) { toast('批量操作失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("批量操作失败：") + err.message, 'err'); }
     };
   });
 }
 
 // 批量对话框共用提交逻辑：成功后关闭并刷新节点列表。
 function batchDialog(ids, title, bodyHTML, after, buildBody) {
-  const dlg = openDialog(title + '（' + ids.length + ' 台）', `
+  const dlg = openDialog(title + '（' + ids.length + tr(" 台）"), `
     <form id="batchForm" class="form-stack">
-      ${bodyHTML}
-      <div class="form-actions">
-        <button class="btn" type="button" data-close>取消</button>
-        <button class="btn primary" type="submit">应用到 ${ids.length} 台</button>
-      </div>
-    </form>`);
+      $${bodyHTML}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">应用到 ")}${ids.length}${tr(" 台</button>\n      </div>\n    </form>")}`);
   const f = dlg.querySelector('#batchForm');
   f.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -708,9 +651,9 @@ function batchDialog(ids, title, bodyHTML, after, buildBody) {
         body: JSON.stringify(Object.assign({ ids }, buildBody(f))),
       });
       dlg.close();
-      toast('已更新 ' + ids.length + ' 台节点');
+      toast(tr("已更新 ") + ids.length + tr(" 台节点"));
       (after || (() => {}))();
-    } catch (err) { toast('批量操作失败：' + err.message, 'err'); }
+    } catch (err) { toast(tr("批量操作失败：") + err.message, 'err'); }
   };
 }
 
@@ -725,64 +668,53 @@ function batchDialog(ids, title, bodyHTML, after, buildBody) {
 export function loginStateHtml(n) {
   const st = n.loginState || '';
   if (!st) {
-    return '<span class="badge mute">未上报</span> Agent 较旧（v1.19.1+ 才报状态）';
+    return tr("<span class=\"badge mute\">未上报</span> Agent 较旧（v1.19.1+ 才报状态）");
   }
   if (st === 'unavailable') {
-    return '<span class="badge crit">不可用</span> 读不到 /var/log/wtmp，本机不会有登录告警';
+    return tr("<span class=\"badge crit\">不可用</span> 读不到 /var/log/wtmp，本机不会有登录告警");
   }
   const age = Number(n.loginAge == null ? -1 : n.loginAge);
   const last = Number(n.loginLastTs || 0);
   const now = Math.floor(Date.now() / 1000);
-  const wrote = age >= 0 ? `最后写入 ${ago(now - age)}前` : '写入时间未知';
+  const wrote = age >= 0 ? `${tr("最后写入 ")}${ago(now - age)}${tr("前")}` : tr("写入时间未知");
   const seen = last > 0
-    ? `最后一条登录记录 ${ago(last)}前`
-    : '窗口内没有登录记录';
+    ? `${tr("最后一条登录记录 ")}${ago(last)}${tr("前")}`
+    : tr("窗口内没有登录记录");
   // 登录记录超过一天没更新、或压根没有：给出自查提示（不判定为故障）
   const suspicious = last === 0 || (now - last) > 86400;
-  const badge = suspicious ? '<span class="badge warn">待确认</span>' : '<span class="badge ok">有记录</span>';
+  const badge = suspicious ? tr("<span class=\"badge warn\">待确认</span>") : tr("<span class=\"badge ok\">有记录</span>");
   const hint = suspicious
-    ? '若你刚登录过这台机器而这里没更新，说明本机 sshd 没把登录写进 wtmp'
+    ? tr("若你刚登录过这台机器而这里没更新，说明本机 sshd 没把登录写进 wtmp")
     : '';
   return `${badge} ${wrote} · ${seen}${hint ? ` <span class="muted">${hint}</span>` : ''}`;
 }
 
 export function openTrafficAdjustDialog(nodeId, currentUsed, after) {
   const gb = (currentUsed / (1024 ** 3)).toFixed(2);
-  const d = openDialog('校正本周期已用流量', `
-    <p class="modal-text">按服务商面板上的数字填一次即可；写入后 Agent 的增量会继续在它之上累加。</p>
-    <div class="field">
-      <span class="field-label">本期已用（GB）</span>
-      <input id="adjGb" type="number" step="0.01" min="0" value="${gb}">
-      <p class="field-hint">当前记录 ${bytes(currentUsed)} · 填 0 表示本周期归零重算</p>
-    </div>
-    <div class="form-actions">
-      <button class="btn" type="button" data-close>取消</button>
-      <button class="btn primary" type="button" id="adjOk">写入</button>
-    </div>`);
+  const d = openDialog(tr("校正本周期已用流量"), `${tr("\n    <p class=\"modal-text\">按服务商面板上的数字填一次即可；写入后 Agent 的增量会继续在它之上累加。</p>\n    <div class=\"field\">\n      <span class=\"field-label\">本期已用（GB）</span>\n      <input id=\"adjGb\" type=\"number\" step=\"0.01\" min=\"0\" value=\"")}${gb}${tr("\">\n      <p class=\"field-hint\">当前记录 ")}${bytes(currentUsed)}${tr(" · 填 0 表示本周期归零重算</p>\n    </div>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"button\" id=\"adjOk\">写入</button>\n    </div>")}`);
   d.querySelector('#adjOk').onclick = async () => {
     const val = Number(d.querySelector('#adjGb').value);
-    if (!Number.isFinite(val) || val < 0) { toast('请填写非负数字', 'err'); return; }
+    if (!Number.isFinite(val) || val < 0) { toast(tr("请填写非负数字"), 'err'); return; }
     try {
       const r = await adminApi(`/api/admin/nodes/${encodeURIComponent(nodeId)}/traffic-adjust`, {
         method: 'POST', body: JSON.stringify({ usedGb: val }),
       });
       d.close();
-      toast(`已校正为 ${bytes(r.after)}`);
+      toast(`${tr("已校正为 ")}${bytes(r.after)}`);
       if (after) after();
     } catch (err) {
-      toast('校正失败：' + err.message, 'err');
+      toast(tr("校正失败：") + err.message, 'err');
     }
   };
 }
 
 function openBatchTrafficDialog(ids, after) {
-  batchDialog(ids, '批量设置流量配额', `
+  batchDialog(ids, tr("批量设置流量配额"), `
     <div class="grid-2">
-      ${field('月度配额（GB，0 = 不限制）', 'trafficQuotaGb', '', { type: 'number', placeholder: '0' })}
-      ${field('重置日', 'trafficResetDay', '1', { type: 'number', hint: '每月 1–28 日' })}
+      $${field('月度配额（GB，0 = 不限制）', 'trafficQuotaGb', '', { type: 'number', placeholder: '0' })}
+      $${field('重置日', 'trafficResetDay', '1', { type: 'number', hint: '每月 1–28 日' })}
     </div>
-    ${selectField('计费口径', 'trafficMode', 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}
-    <div class="field-hint">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。配额归零表示不限制。</div>`,
+    $${selectField('计费口径', 'trafficMode', 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}${tr("\n    <div class=\"field-hint\">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。配额归零表示不限制。</div>")}`,
   after, (f) => ({
     trafficQuotaGb: Number(f.trafficQuotaGb.value) || 0,
     trafficResetDay: Number(f.trafficResetDay.value) || 0,
@@ -791,11 +723,11 @@ function openBatchTrafficDialog(ids, after) {
 }
 
 function openBatchTagsDialog(ids, after) {
-  batchDialog(ids, '批量修改标签', `
-    ${selectField('操作', 'tagMode', 'add', [
-      { v: 'add', t: '追加标签' }, { v: 'remove', t: '移除标签' }, { v: 'replace', t: '替换全部标签' },
+  batchDialog(ids, tr("批量修改标签"), `
+    ${selectField(tr("操作"), 'tagMode', 'add', [
+      { v: 'add', t: tr("追加标签") }, { v: 'remove', t: tr("移除标签") }, { v: 'replace', t: tr("替换全部标签") },
     ])}
-    ${field('标签', 'tags', '', { placeholder: 'cn2, 高防', hint: '逗号分隔，最多 8 个；移除时不存在的标签会被忽略' })}`,
+    ${field(tr("标签"), 'tags', '', { placeholder: tr("cn2, 高防"), hint: tr("逗号分隔，最多 8 个；移除时不存在的标签会被忽略") })}`,
   after, (f) => ({
     tagMode: f.tagMode.value,
     tags: splitTags(f.tags.value),
@@ -803,17 +735,17 @@ function openBatchTagsDialog(ids, after) {
 }
 
 function openBatchFavoriteDialog(ids, after) {
-  batchDialog(ids, '批量设置收藏', `
-    ${selectField('收藏状态', 'favorite', '1', [
-      { v: '1', t: '设为收藏（对比页优先展示）' }, { v: '0', t: '取消收藏' },
+  batchDialog(ids, tr("批量设置收藏"), `
+    ${selectField(tr("收藏状态"), 'favorite', '1', [
+      { v: '1', t: tr("设为收藏（对比页优先展示）") }, { v: '0', t: tr("取消收藏") },
     ])}`,
   after, (f) => ({ favorite: f.favorite.value === '1' }));
 }
 
 function openBatchExemptDialog(ids, after) {
-  batchDialog(ids, '批量设置告警豁免', `
-    ${selectField('豁免状态', 'exempt', '1', [
-      { v: '1', t: '开启豁免（不再评估任何指标规则，既有告警关闭）' }, { v: '0', t: '关闭豁免（恢复正常评估）' },
+  batchDialog(ids, tr("批量设置告警豁免"), `
+    ${selectField(tr("豁免状态"), 'exempt', '1', [
+      { v: '1', t: tr("开启豁免（不再评估任何指标规则，既有告警关闭）") }, { v: '0', t: tr("关闭豁免（恢复正常评估）") },
     ])}`,
   after, (f) => ({ alertExempt: f.exempt.value === '1' }));
 }

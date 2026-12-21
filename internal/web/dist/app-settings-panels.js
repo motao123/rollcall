@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：心跳监控、多视角探测、版本更新提示面板
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -13,20 +14,18 @@ export function bindHeartbeatUI() {
   if (!panel) return;
   let items = [];
   const copyText = async (txt) => {
-    try { await navigator.clipboard.writeText(txt); toast('已复制到剪贴板'); }
-    catch (_) { toast('复制失败，请手动选择复制', 'err'); }
+    try { await navigator.clipboard.writeText(txt); toast(tr("已复制到剪贴板")); }
+    catch (_) { toast(tr("复制失败，请手动选择复制"), 'err'); }
   };
   const pingUrl = (it) => location.origin + '/api/ping/' + it.token;
   const render = (data) => {
     items = data.items || [];
     const now = data.now || Math.floor(Date.now() / 1000);
     if (!items.length) {
-      panel.innerHTML = '<div class="panel panel-pad"><div class="empty">尚未配置心跳项。适合监控备份脚本、定时任务或没有 Agent 的设备：脚本每次成功后访问一次心跳 URL 即可。</div></div>';
+      panel.innerHTML = tr("<div class=\"panel panel-pad\"><div class=\"empty\">尚未配置心跳项。适合监控备份脚本、定时任务或没有 Agent 的设备：脚本每次成功后访问一次心跳 URL 即可。</div></div>");
       return;
     }
-    panel.innerHTML = `<div class="table-wrap"><table class="heartbeat-table">
-      <thead><tr><th>状态</th><th>名称</th><th class="num" title="两次心跳的最大允许间隔">间隔</th><th class="num" title="超过间隔后额外等待的宽限时间">宽限</th><th>最近上报</th><th>上报地址</th><th class="num">操作</th></tr></thead>
-      <tbody>${items.map((it) => {
+    panel.innerHTML = `${tr("<div class=\"table-wrap\"><table class=\"heartbeat-table\">\n      <thead><tr><th>状态</th><th>名称</th><th class=\"num\" title=\"两次心跳的最大允许间隔\">间隔</th><th class=\"num\" title=\"超过间隔后额外等待的宽限时间\">宽限</th><th>最近上报</th><th>上报地址</th><th class=\"num\">操作</th></tr></thead>\n      <tbody>")}${items.map((it) => {
         const ref = Math.max(it.lastAt || 0, it.createdAt || 0);
         const overdue = now - ref > (it.intervalSec || 0) + (it.graceSec || 0);
         const state = !it.enabled ? '<span class="badge mute">已停用</span>'
@@ -45,45 +44,32 @@ export function bindHeartbeatUI() {
             <button class="btn tiny danger" type="button" data-hb-del="${esc(it.id)}">删除</button>
           </div></td>
         </tr>`;
-      }).join('')}</tbody></table></div>
-      <p class="field-hint" data-s="margin:8px 0 0">把上报地址配到脚本末尾（如 <code>curl -fsS -m 5 URL</code>）；超过「间隔 + 宽限」未收到即触发「心跳超时未上报」告警（可在告警页调整开关、严重度与通知渠道）。</p>`;
+      }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">把上报地址配到脚本末尾（如 <code>curl -fsS -m 5 URL</code>）；超过「间隔 + 宽限」未收到即触发「心跳超时未上报」告警（可在告警页调整开关、严重度与通知渠道）。</p>")}`;
   };
   const load = async () => {
-    panel.innerHTML = '<div class="panel panel-pad"><div class="empty">正在读取心跳项…</div></div>';
+    panel.innerHTML = tr("<div class=\"panel panel-pad\"><div class=\"empty\">正在读取心跳项…</div></div>");
     try { render(await adminApi('/api/admin/heartbeats')); }
-    catch (e) { panel.innerHTML = `<div class="panel panel-pad"><div class="empty">读取心跳项失败：${esc(e.message)}</div></div>`; }
+    catch (e) { panel.innerHTML = `${tr("<div class=\"panel panel-pad\"><div class=\"empty\">读取心跳项失败：")}${esc(e.message)}</div></div>`; }
   };
   const openForm = (it) => {
     const isEdit = !!it;
-    const dlg = openDialog(isEdit ? '编辑心跳项' : '新增心跳项', `
-      <form id="hbForm" class="form-grid">
-        <label class="field"><span class="field-label">名称</span><input name="name" required maxlength="60" value="${esc(isEdit ? it.name : '')}" placeholder="例如：每晚备份脚本"></label>
-        <label class="field"><span class="field-label">备注（可选，最多 200 字）</span><input name="note" maxlength="200" value="${esc(isEdit ? (it.note || '') : '')}" placeholder="例如：每天 3 点整点备份"></label>
-        <div class="grid-2">
-          <label class="field"><span class="field-label">心跳间隔（秒）</span><input name="intervalSec" type="number" min="1" max="604800" required value="${esc(String(isEdit ? it.intervalSec : 3600))}"><span class="field-hint">脚本多久调用一次心跳 URL</span></label>
-          <label class="field"><span class="field-label">宽限（秒）</span><input name="graceSec" type="number" min="0" max="86400" required value="${esc(String(isEdit ? it.graceSec : 300))}"><span class="field-hint">间隔后再等多久仍未上报才告警；0 表示无宽限</span></label>
-        </div>
-        <div class="form-actions">
-          <button class="btn primary" type="submit">${isEdit ? '保存修改' : '创建心跳项'}</button>
-          <button class="btn" type="button" data-close>取消</button>
-        </div>
-      </form>`);
+    const dlg = openDialog(isEdit ? tr("编辑心跳项") : tr("新增心跳项"), `${tr("\n      <form id=\"hbForm\" class=\"form-grid\">\n        <label class=\"field\"><span class=\"field-label\">名称</span><input name=\"name\" required maxlength=\"60\" value=\"")}${esc(isEdit ? it.name : '')}${tr("\" placeholder=\"例如：每晚备份脚本\"></label>\n        <label class=\"field\"><span class=\"field-label\">备注（可选，最多 200 字）</span><input name=\"note\" maxlength=\"200\" value=\"")}${esc(isEdit ? (it.note || '') : '')}${tr("\" placeholder=\"例如：每天 3 点整点备份\"></label>\n        <div class=\"grid-2\">\n          <label class=\"field\"><span class=\"field-label\">心跳间隔（秒）</span><input name=\"intervalSec\" type=\"number\" min=\"1\" max=\"604800\" required value=\"")}${esc(String(isEdit ? it.intervalSec : 3600))}${tr("\"><span class=\"field-hint\">脚本多久调用一次心跳 URL</span></label>\n          <label class=\"field\"><span class=\"field-label\">宽限（秒）</span><input name=\"graceSec\" type=\"number\" min=\"0\" max=\"86400\" required value=\"")}${esc(String(isEdit ? it.graceSec : 300))}${tr("\"><span class=\"field-hint\">间隔后再等多久仍未上报才告警；0 表示无宽限</span></label>\n        </div>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? '保存修改' : '创建心跳项'}${tr("</button>\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
     dlg.querySelector('#hbForm').onsubmit = async (e) => {
       e.preventDefault();
       const f = formData(e.target);
       const payload = { name: String(f.name || '').trim(), note: String(f.note || '').trim(), intervalSec: Number(f.intervalSec), graceSec: Number(f.graceSec) };
-      if (!payload.name) { toast('名称不能为空', 'err'); return; }
-      if (!Number.isInteger(payload.intervalSec) || payload.intervalSec < 1) { toast('间隔必须是正整数秒', 'err'); return; }
-      if (!Number.isInteger(payload.graceSec) || payload.graceSec < 0) { toast('宽限必须是非负整数秒', 'err'); return; }
+      if (!payload.name) { toast(tr("名称不能为空"), 'err'); return; }
+      if (!Number.isInteger(payload.intervalSec) || payload.intervalSec < 1) { toast(tr("间隔必须是正整数秒"), 'err'); return; }
+      if (!Number.isInteger(payload.graceSec) || payload.graceSec < 0) { toast(tr("宽限必须是非负整数秒"), 'err'); return; }
       const btn = e.target.querySelector('button[type=submit]');
       setBusy(btn, true);
       try {
         if (isEdit) await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify(payload) });
         else await adminApi('/api/admin/heartbeats', { method: 'POST', body: JSON.stringify(payload) });
         dlg.close();
-        toast(isEdit ? '心跳项已更新' : '心跳项已创建');
+        toast(isEdit ? tr("心跳项已更新") : tr("心跳项已创建"));
         load();
-      } catch (err) { toast((isEdit ? '更新' : '创建') + '失败：' + err.message, 'err'); setBusy(btn, false); }
+      } catch (err) { toast((isEdit ? tr("更新") : tr("创建")) + tr("失败：") + err.message, 'err'); setBusy(btn, false); }
     };
   };
   const addBtn = $('#hbAddBtn');
@@ -107,20 +93,20 @@ export function bindHeartbeatUI() {
       setBusy(el, true);
       try {
         await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify({ enabled: !it.enabled }) });
-        toast(it.enabled ? '已停用' : '已启用');
+        toast(it.enabled ? tr("已停用") : tr("已启用"));
         load();
-      } catch (err) { toast('操作失败：' + err.message, 'err'); setBusy(el, false); }
+      } catch (err) { toast(tr("操作失败：") + err.message, 'err'); setBusy(el, false); }
       return;
     }
     if (el.dataset.hbDel) {
       const it = items.find((x) => x.id === el.dataset.hbDel);
       if (!it) return;
-      if (!(await modalConfirm('删除心跳项', `确认删除「${it.name}」？其名下活跃的超时告警会一并关闭。`, { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除心跳项"), `${tr("确认删除「")}${it.name}${tr("」？其名下活跃的超时告警会一并关闭。")}`, { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'DELETE' });
-        toast('已删除');
+        toast(tr("已删除"));
         load();
-      } catch (err) { toast('删除失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("删除失败：") + err.message, 'err'); }
     }
   };
   load();
@@ -137,12 +123,10 @@ export function bindVantageUI() {
     const summary = data.summary || {};
     const covered = Object.keys(summary).filter((k) => summary[k] && summary[k].total > 0).length;
     if (!workers.length) {
-      panel.innerHTML = '<div class="panel panel-pad"><div class="empty">尚未配置多视角探测节点。新增后把返回的令牌与命令配到异地 VPS 运行 <code>rollcall-vantage</code>，服务列表会显示「外部视角」可达情况。</div></div>';
+      panel.innerHTML = tr("<div class=\"panel panel-pad\"><div class=\"empty\">尚未配置多视角探测节点。新增后把返回的令牌与命令配到异地 VPS 运行 <code>rollcall-vantage</code>，服务列表会显示「外部视角」可达情况。</div></div>");
       return;
     }
-    panel.innerHTML = `<div class="table-wrap"><table class="vantage-table">
-      <thead><tr><th>状态</th><th>名称</th><th>区域</th><th>最近拉取</th><th>接入命令</th><th class="num">操作</th></tr></thead>
-      <tbody>${workers.map((wk) => {
+    panel.innerHTML = `${tr("<div class=\"table-wrap\"><table class=\"vantage-table\">\n      <thead><tr><th>状态</th><th>名称</th><th>区域</th><th>最近拉取</th><th>接入命令</th><th class=\"num\">操作</th></tr></thead>\n      <tbody>")}${workers.map((wk) => {
         const age = wk.lastSeen ? (Math.floor(Date.now() / 1000) - wk.lastSeen) : 0;
         const state = !wk.enabled ? '<span class="badge mute">已停用</span>'
           : !wk.lastSeen ? '<span class="badge mute">等待首次拉取</span>'
@@ -158,25 +142,15 @@ export function bindVantageUI() {
             <button class="btn tiny danger" type="button" data-vg-del="${esc(wk.id)}">删除</button>
           </div></td>
         </tr>`;
-      }).join('')}</tbody></table></div>
-      <p class="field-hint" data-s="margin:8px 0 0">已收到 ${covered} 个服务的外部视角结果。worker 二进制在 release 的 <code>rollcall-vantage-linux-&lt;arch&gt;</code>（或 <code>go build ./cmd/vantage</code>）；它只拉取探测目标并上报结果，不接收管理指令、不复用 Agent 上报通道。</p>`;
+      }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">已收到 ")}${covered}${tr(" 个服务的外部视角结果。worker 二进制在 release 的 <code>rollcall-vantage-linux-&lt;arch&gt;</code>（或 <code>go build ./cmd/vantage</code>）；它只拉取探测目标并上报结果，不接收管理指令、不复用 Agent 上报通道。</p>")}`;
   };
   const load = async () => {
-    panel.innerHTML = '<div class="panel panel-pad"><div class="empty">正在读取探测节点…</div></div>';
+    panel.innerHTML = tr("<div class=\"panel panel-pad\"><div class=\"empty\">正在读取探测节点…</div></div>");
     try { render(await adminApi('/api/admin/vantages')); }
-    catch (e) { panel.innerHTML = `<div class="panel panel-pad"><div class="empty">读取探测节点失败：${esc(e.message)}</div></div>`; }
+    catch (e) { panel.innerHTML = `${tr("<div class=\"panel panel-pad\"><div class=\"empty\">读取探测节点失败：")}${esc(e.message)}</div></div>`; }
   };
   const openAdd = () => {
-    const dlg = openDialog('新增多视角探测节点', `
-      <form id="vgForm" class="form-grid">
-        <label class="field"><span class="field-label">名称</span><input name="name" required maxlength="60" placeholder="例如：东京探针"></label>
-        <label class="field"><span class="field-label">区域（可选）</span><input name="region" maxlength="40" placeholder="例如：jp / 香港机房"></label>
-        <p class="field-hint" data-s="margin:0">创建后会生成独立令牌（X-Vantage-Token），并给出 worker 启动命令。</p>
-        <div class="form-actions">
-          <button class="btn primary" type="submit">创建并生成令牌</button>
-          <button class="btn" type="button" data-close>取消</button>
-        </div>
-      </form>`);
+    const dlg = openDialog(tr("新增多视角探测节点"), `${tr("\n      <form id=\"vgForm\" class=\"form-grid\">\n        <label class=\"field\"><span class=\"field-label\">名称</span><input name=\"name\" required maxlength=\"60\" placeholder=\"例如：东京探针\"></label>\n        <label class=\"field\"><span class=\"field-label\">区域（可选）</span><input name=\"region\" maxlength=\"40\" placeholder=\"例如：jp / 香港机房\"></label>\n        <p class=\"field-hint\" data-s=\"margin:0\">创建后会生成独立令牌（X-Vantage-Token），并给出 worker 启动命令。</p>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">创建并生成令牌</button>\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
     dlg.querySelector('#vgForm').onsubmit = async (e) => {
       e.preventDefault();
       const f = formData(e.target);
@@ -186,21 +160,14 @@ export function bindVantageUI() {
         const wk = await adminApi('/api/admin/vantages', { method: 'POST', body: JSON.stringify({ name: String(f.name || '').trim(), region: String(f.region || '').trim() }) });
         dlg.close();
         lastCmd = workerCmd(wk);
-        toast('探测节点已创建');
-        const d2 = openDialog('worker 接入命令', `
-          <p class="modal-sub">把下面这条命令配到异地的 VPS / 容器里长期运行（令牌只在此处完整显示一次，也可在列表中复制）：</p>
-          <label class="field"><span class="field-label">启动命令</span><textarea id="vgCmdText" rows="2" readonly>${esc(lastCmd)}</textarea></label>
-          <div class="form-actions">
-            <button class="btn primary" type="button" id="vgCmdCopy">复制命令</button>
-            <button class="btn" type="button" data-close>完成</button>
-          </div>
-          <p class="field-hint" data-s="margin:8px 0 0">worker 只做服务探测（http/https/tcp/dns/icmp），不采集主机指标、不接收管理指令。</p>`);
+        toast(tr("探测节点已创建"));
+        const d2 = openDialog(tr("worker 接入命令"), `${tr("\n          <p class=\"modal-sub\">把下面这条命令配到异地的 VPS / 容器里长期运行（令牌只在此处完整显示一次，也可在列表中复制）：</p>\n          <label class=\"field\"><span class=\"field-label\">启动命令</span><textarea id=\"vgCmdText\" rows=\"2\" readonly>")}${esc(lastCmd)}${tr("</textarea></label>\n          <div class=\"form-actions\">\n            <button class=\"btn primary\" type=\"button\" id=\"vgCmdCopy\">复制命令</button>\n            <button class=\"btn\" type=\"button\" data-close>完成</button>\n          </div>\n          <p class=\"field-hint\" data-s=\"margin:8px 0 0\">worker 只做服务探测（http/https/tcp/dns/icmp），不采集主机指标、不接收管理指令。</p>")}`);
         d2.querySelector('#vgCmdCopy').onclick = async () => {
-          try { await navigator.clipboard.writeText(lastCmd); toast('已复制到剪贴板'); }
-          catch (_) { toast('复制失败，请手动选择复制', 'err'); }
+          try { await navigator.clipboard.writeText(lastCmd); toast(tr("已复制到剪贴板")); }
+          catch (_) { toast(tr("复制失败，请手动选择复制"), 'err'); }
         };
         load();
-      } catch (err) { toast('创建失败：' + err.message, 'err'); setBusy(btn, false); }
+      } catch (err) { toast(tr("创建失败：") + err.message, 'err'); setBusy(btn, false); }
     };
   };
   const addBtn = $('#vgAddBtn');
@@ -211,8 +178,8 @@ export function bindVantageUI() {
     if (el.dataset.vgCopy) {
       const wk = workers.find((x) => x.id === el.dataset.vgCopy);
       if (wk) {
-        try { await navigator.clipboard.writeText(workerCmd(wk)); toast('已复制到剪贴板'); }
-        catch (_) { toast('复制失败，请手动选择复制', 'err'); }
+        try { await navigator.clipboard.writeText(workerCmd(wk)); toast(tr("已复制到剪贴板")); }
+        catch (_) { toast(tr("复制失败，请手动选择复制"), 'err'); }
       }
       return;
     }
@@ -222,20 +189,20 @@ export function bindVantageUI() {
       setBusy(el, true);
       try {
         await adminApi('/api/admin/vantages/' + encodeURIComponent(wk.id), { method: 'PUT', body: JSON.stringify({ enabled: !wk.enabled }) });
-        toast(wk.enabled ? '已停用' : '已启用');
+        toast(wk.enabled ? tr("已停用") : tr("已启用"));
         load();
-      } catch (err) { toast('操作失败：' + err.message, 'err'); setBusy(el, false); }
+      } catch (err) { toast(tr("操作失败：") + err.message, 'err'); setBusy(el, false); }
       return;
     }
     if (el.dataset.vgDel) {
       const wk = workers.find((x) => x.id === el.dataset.vgDel);
       if (!wk) return;
-      if (!(await modalConfirm('删除探测节点', `确认删除「${wk.name}」？其全部探测结果会一并清除，对应令牌立即失效。`, { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除探测节点"), `${tr("确认删除「")}${wk.name}${tr("」？其全部探测结果会一并清除，对应令牌立即失效。")}`, { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/vantages/' + encodeURIComponent(wk.id), { method: 'DELETE' });
-        toast('已删除');
+        toast(tr("已删除"));
         load();
-      } catch (err) { toast('删除失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("删除失败：") + err.message, 'err'); }
     }
   };
   load();
@@ -248,11 +215,11 @@ export function loadUpdateHint() {
   adminApi('/api/admin/update-check').then((r) => {
     if (!r || !r.enabled) { slot.innerHTML = ''; return; }
     if (r.updateAvailable && r.latest) {
-      slot.innerHTML = `<div class="field-hint" data-s="margin:8px 0 0">发现新版本 <span class="mono">${esc(r.latest)}</span>（当前 <span class="mono">${esc(r.current)}</span>）：<a href="${esc(r.url || '')}" target="_blank" rel="noopener noreferrer">查看发布说明</a>。升级请用 <code>rollcall-server-upgrade.sh</code>（验签 + 失败回滚），服务端不会自动替换二进制。</div>`;
+      slot.innerHTML = `${tr("<div class=\"field-hint\" data-s=\"margin:8px 0 0\">发现新版本 <span class=\"mono\">")}${esc(r.latest)}${tr("</span>（当前 <span class=\"mono\">")}${esc(r.current)}</span>）：<a href="$${esc(r.url || '')}${tr("\" target=\"_blank\" rel=\"noopener noreferrer\">查看发布说明</a>。升级请用 <code>rollcall-server-upgrade.sh</code>（验签 + 失败回滚），服务端不会自动替换二进制。</div>")}`;
     } else if (r.error) {
-      slot.innerHTML = `<div class="field-hint" data-s="margin:8px 0 0">更新检查：${esc(r.error)}</div>`;
+      slot.innerHTML = `${tr("<div class=\"field-hint\" data-s=\"margin:8px 0 0\">更新检查：")}${esc(r.error)}</div>`;
     } else {
-      slot.innerHTML = `<div class="field-hint" data-s="margin:8px 0 0">已是最新版本 <span class="mono">${esc(r.current)}</span>（只提示，不自动升级；查询自 GitHub Releases）。</div>`;
+      slot.innerHTML = `${tr("<div class=\"field-hint\" data-s=\"margin:8px 0 0\">已是最新版本 <span class=\"mono\">")}${esc(r.current)}${tr("</span>（只提示，不自动升级；查询自 GitHub Releases）。</div>")}`;
     }
   }).catch(() => {});
 }

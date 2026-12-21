@@ -37,6 +37,10 @@ new MutationObserver((muts) => {
    ============================================================ */
 
 const STORE_KEY = 'rollcall-panel-prefs-v1';
+/* 按页监控面板（v1.73.0）：/monitor/<slug> 的 HTML 在 <html> 上带 data-status-page，
+ * 数据/详情/实时接口基址随之切到 /api/status/<slug>*；主页面保持空值，路径不变。 */
+const MONITOR_PAGE = (document.documentElement.getAttribute('data-status-page') || '').trim();
+const STATUS_PATH = MONITOR_PAGE ? '/api/status/' + encodeURIComponent(MONITOR_PAGE) : '/api/status';
 
 /** 全局状态。只放"界面偏好 + 最近一次快照"，不放派生数据。 */
 const state = {
@@ -375,7 +379,7 @@ function mockSnapshot() {
  */
 async function httpSnapshot(base) {
   const root = String(base || '').replace(/\/+$/, '');
-  const url = root + '/api/status';
+  const url = root + STATUS_PATH;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 12000);
   let res;
@@ -471,7 +475,7 @@ async function loadSeries(nodeId, rangeKey) {
     const root = state.baseUrl.replace(/\/+$/, '');
     try {
       const res = await fetch(
-        `${root}/api/status/node/${encodeURIComponent(nodeId)}?range=${encodeURIComponent(rangeKey)}`,
+        `${root}${STATUS_PATH}/node/${encodeURIComponent(nodeId)}?range=${encodeURIComponent(rangeKey)}`,
         { headers: { Accept: 'application/json' }, credentials: 'omit' });
       if (!res.ok) return null;
       const d = await res.json();
@@ -907,7 +911,7 @@ function connectStream() {
   if (state.source !== 'http' || !state.baseUrl) return;
   if (typeof EventSource === 'undefined') return;
   try {
-    esConn = new EventSource(state.baseUrl.replace(/\/+$/, '') + '/api/status/stream');
+    esConn = new EventSource(state.baseUrl.replace(/\/+$/, '') + STATUS_PATH + '/stream');
   } catch {
     return;
   }

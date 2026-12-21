@@ -176,6 +176,12 @@ function main() {
   fs.mkdirSync(OUT, { recursive: true });
 
   // 页面与静态资源
+  // 官方主题市场注册表（v1.73.0）：与 rollcall-theme search/install 默认地址对应。
+  const themeIndex = path.join(ROOT, 'themes', 'index.json');
+  if (fs.existsSync(themeIndex)) {
+    fs.mkdirSync(path.join(OUT, 'themes'), { recursive: true });
+    copyFile(themeIndex, path.join(OUT, 'themes', 'index.json'));
+  }
   copyFile(path.join(HERE, 'index.html'), path.join(OUT, 'index.html'));
   copyFile(path.join(HERE, 'api.html'), path.join(OUT, 'api.html'));
   copyFile(path.join(HERE, 'en', 'index.html'), path.join(OUT, 'en', 'index.html'));

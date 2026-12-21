@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：设置页视图与模板（viewSettings / settingsTemplate）
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -9,7 +10,8 @@ import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, doLogout, showLoginGat
 import { activateSettingsTab, capMatrixHTML, healthBody, positionSettingsTabs, startHealthTimer } from './app-settings-health.js';
 import { bindSettingsEvents } from './app-settings-bind.js';
 import { installInsecureFlag, timezoneLabel } from './app-settings-agent.js';
-import { bindSSOUI, bindTeamUI } from './app-team.js';
+import { bindRolesUI, bindSAMLUI, bindSSOUI, bindTeamUI } from './app-team.js';
+import { mountAdminThemePanel } from './app-admin-theme.js';
 
 export async function viewSettings() {
   if (!state.authenticated) {
@@ -72,15 +74,7 @@ export async function viewSettings() {
   }
 
   if (loadErr) {
-    $('#view').innerHTML = `
-      <div class="panel panel-pad">
-        <div data-s="color:var(--crit);font-weight:600;font-size:13px;margin-bottom:4px">管理接口不可用</div>
-        <div data-s="font-size:12px;color:var(--fg-2)">${esc(loadErr)}</div>
-        <div class="form-actions" data-s="margin-top:14px">
-          <button class="btn" id="retryBtn">重新加载</button>
-          <button class="btn danger" id="logoutBtn">退出登录</button>
-        </div>
-      </div>`;
+    $('#view').innerHTML = `${tr("\n      <div class=\"panel panel-pad\">\n        <div data-s=\"color:var(--crit);font-weight:600;font-size:13px;margin-bottom:4px\">管理接口不可用</div>\n        <div data-s=\"font-size:12px;color:var(--fg-2)\">")}${esc(loadErr)}${tr("</div>\n        <div class=\"form-actions\" data-s=\"margin-top:14px\">\n          <button class=\"btn\" id=\"retryBtn\">重新加载</button>\n          <button class=\"btn danger\" id=\"logoutBtn\">退出登录</button>\n        </div>\n      </div>")}`;
     $('#retryBtn').onclick = viewSettings;
     $('#logoutBtn').onclick = doLogout;
     return;
@@ -92,12 +86,12 @@ export async function viewSettings() {
   const quietEnd = cfg.quietEnd == null ? 7 : Number(cfg.quietEnd);
   const qJobs = queue.jobs || [], qStats = queue.stats || {};
   const qBadge = {
-    pending: ['warn', '待投递'], failed: ['crit', '失败'],
-    suppressed: ['mute', '已拦截'], sent: ['ok', '已送达'],
+    pending: ['warn', tr("待投递")], failed: ['crit', tr("失败")],
+    suppressed: ['mute', tr("已拦截")], sent: ['ok', tr("已送达")],
   };
   const account = state.user || {};
   const accountName = account.username || 'admin';
-  const accountEmail = account.email || '未设置邮箱';
+  const accountEmail = account.email || tr("未设置邮箱");
   const accountInitial = accountName.slice(0, 1).toUpperCase();
   const serverVersion = state.serverVersion || '';
   const panelBase = (state.panelLink || location.origin).replace(/\/+$/, '');
@@ -116,50 +110,49 @@ export async function viewSettings() {
   if (owner) {
     try { team = await adminApi('/api/admin/users'); } catch (ex) { /* 列表失败不阻塞设置页 */ }
   }
-  // 单点登录（OIDC / SSO）配置：仅主账号可读写（接口为 authOwner）。
+  // 单点登录（OIDC / SSO）、SAML 与自定义角色配置：仅主账号可读写（接口为 authOwner）。
   let sso = null;
+  let saml = null;
+  let rolesCfg = null;
   if (owner) {
     try { sso = await adminApi('/api/admin/oidc'); } catch (ex) { /* 读取失败不阻塞设置页 */ }
+    try { saml = await adminApi('/api/admin/saml'); } catch (ex) { /* 读取失败不阻塞设置页 */ }
+    try { rolesCfg = await adminApi('/api/admin/roles'); } catch (ex) { /* 读取失败不阻塞设置页 */ }
   }
-  const TEAM_ROLE_LABELS = { admin: '管理员', operator: '运维', viewer: '只读' };
+  const TEAM_ROLE_LABELS = Object.assign({ admin: tr("管理员"), operator: tr("运维"), viewer: tr("只读") }, (team && team.roleLabels) || {});
   const teamItems = (team && team.items) || [];
   const teamRows = teamItems.map((m) => `<tr>
-      <td class="strong">${esc(m.username)}${m.source === 'oidc' ? ' <span class="badge mute" title="通过 SSO 绑定或自动开通">SSO</span>' : ''}</td>
-      <td>${esc(m.email || '—')}</td>
-      <td><span class="badge ${m.role === 'admin' ? 'warn' : m.role === 'operator' ? 'ok' : 'mute'}">${esc(TEAM_ROLE_LABELS[m.role] || m.role)}</span></td>
-      <td>${m.disabled ? '<span class="badge mute">已禁用</span>' : '<span class="badge ok">启用</span>'}${m.totpEnabled ? ' <span class="badge ok" title="该成员已启用两步验证（TOTP）">2FA</span>' : ''}</td>
-      <td class="mono" data-s="font-size:11.5px">${esc(clock(m.createdAt))}</td>
+      <td class="strong">$${esc(m.username)}$${(m.source === 'oidc' || m.source === 'saml') ? ' <span class="badge mute" title="通过 SSO 绑定或自动开通">SSO</span>' : ''}</td>
+      <td>$${esc(m.email || '—')}</td>
+      <td><span class="badge $${m.role === 'admin' ? 'warn' : m.role === 'operator' ? 'ok' : (m.role === 'viewer' ? 'mute' : 'info')}">$${esc(TEAM_ROLE_LABELS[m.role] || m.role)}</span></td>
+      <td>$${m.disabled ? '<span class="badge mute">已禁用</span>' : '<span class="badge ok">启用</span>'}$${m.totpEnabled ? ' <span class="badge ok" title="该成员已启用两步验证（TOTP）">2FA</span>' : ''}$${m.passkeyCount ? ' <span class="badge ok" title="该成员已注册 Passkey 数量">Passkey×' + Number(m.passkeyCount) + '</span>' : ''}</td>
+      <td class="mono" data-s="font-size:11.5px">$${esc(clock(m.createdAt))}</td>
       <td class="num"><div class="row-actions">
-        <button class="btn tiny" type="button" data-team-edit="${esc(m.username)}">编辑</button>
-        <button class="btn tiny" type="button" data-team-pwd="${esc(m.username)}">重置密码</button>
-        <button class="btn tiny danger" type="button" data-team-del="${esc(m.username)}">删除</button>
-      </div></td>
-    </tr>`).join('') || `<tr><td colspan="6" class="cell-empty">${emptyStateHTML('还没有团队成员', { hint: '只有主账号一人也能正常使用；新建成员后可分配管理员 / 运维 / 只读角色。' })}</td></tr>`;
+        <button class="btn tiny" type="button" data-team-edit="$${esc(m.username)}${tr("\">编辑</button>\n        <button class=\"btn tiny\" type=\"button\" data-team-pwd=\"")}${esc(m.username)}${tr("\">重置密码</button>\n        <button class=\"btn tiny danger\" type=\"button\" data-team-del=\"")}${esc(m.username)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`).join('') || `<tr><td colspan="6" class="cell-empty">${emptyStateHTML(tr("还没有团队成员"), { hint: tr("只有主账号一人也能正常使用；新建成员后可分配管理员 / 运维 / 只读角色。") })}</td></tr>`;
   const tokenRows = tokens.map((tk) => `<tr>
-    <td class="strong">${esc(tk.name)}</td>
-    <td class="mono" data-s="font-size:11.5px">${esc(tk.prefix)}…</td>
-    <td>${(tk.scopes || []).map((x) => `<span class="badge ${x === 'admin' ? 'warn' : 'mute'}">${esc(x)}</span>`).join(' ')}</td>
-    <td class="${(tk.paths && tk.paths.length) ? 'mono' : ''}" data-s="font-size:11.5px">${(tk.paths && tk.paths.length) ? tk.paths.map((p) => esc(p)).join('<br>') : '<span class="text-faint">全部</span>'}</td>
-    <td class="mono" data-s="font-size:11.5px">${clock(tk.createdAt)}</td>
-    <td data-s="font-size:11.5px">${tk.expiresAt ? `<span class="mono">${clock(tk.expiresAt)}</span>` : '永不过期'}</td>
-    <td data-s="font-size:11.5px">${tk.lastUsedAt
+    <td class="strong">$${esc(tk.name)}</td>
+    <td class="mono" data-s="font-size:11.5px">$${esc(tk.prefix)}…</td>
+    <td>$${(tk.scopes || []).map((x) => `<span class="badge ${x === 'admin' ? 'warn' : 'mute'}">${esc(x)}</span>`).join(' ')}</td>
+    <td class="$${(tk.paths && tk.paths.length) ? 'mono' : ''}" data-s="font-size:11.5px">$${(tk.paths && tk.paths.length) ? tk.paths.map((p) => esc(p)).join('<br>') : '<span class="text-faint">全部</span>'}</td>
+    <td class="mono" data-s="font-size:11.5px">$${clock(tk.createdAt)}</td>
+    <td data-s="font-size:11.5px">$${tk.expiresAt ? `<span class="mono">${clock(tk.expiresAt)}</span>` : '永不过期'}</td>
+    <td data-s="font-size:11.5px">$${tk.lastUsedAt
       ? `<span class="mono">${clock(tk.lastUsedAt)}</span>${tk.lastUsedIp ? `<br><span class="text-faint mono">${esc(tk.lastUsedIp)}</span>` : ''}`
       : '<span class="text-faint">从未使用</span>'}</td>
-    <td class="num"><button class="btn tiny danger" data-del-token="${esc(tk.id)}">删除</button></td>
-  </tr>`).join('') || `<tr><td colspan="8"><div class="empty">尚未创建 API 令牌</div></td></tr>`;
+    <td class="num"><button class="btn tiny danger" data-del-token="$${esc(tk.id)}${tr("\">删除</button></td>\n  </tr>")}`).join('') || `${tr("<tr><td colspan=\"8\"><div class=\"empty\">尚未创建 API 令牌</div></td></tr>")}`;
   const packList = Array.isArray(themePacks.packs) ? themePacks.packs : [];
-  const packOpts = [{ v: '', t: '内置（默认）' }].concat(
+  const packOpts = [{ v: '', t: tr("内置（默认）") }].concat(
     packList.filter((p) => !p.error).map((p) => ({
       v: p.name,
       t: p.title && p.title !== p.name ? p.title + ' · ' + p.name : p.name,
     }))
   );
   const badPacks = packList.filter((p) => p.error);
-  const themeDirHint = themePacks.dir || '<数据目录>/themes';
+  const themeDirHint = themePacks.dir || tr("<数据目录>/themes");
   const ab = autoBk || { enabled: false };
   const abLatest = (ab.files || [])[0];
   const upList = Array.isArray(upgrades.items) ? upgrades.items : [];
-  const upState = { done: ['ok', '已完成'], pending: ['warn', '待升级'], missing: ['mute', '已删除'] };
+  const upState = { done: ['ok', tr("已完成")], pending: ['warn', tr("待升级")], missing: ['mute', tr("已删除")] };
   const upgradeCards = upList.map((b) => {
     const pct = b.total ? Math.round((b.done / b.total) * 100) : 0;
     const rows = (b.targets || []).map((t) => {
@@ -171,29 +164,18 @@ export async function viewSettings() {
         <td class="mono">${esc(t.current || '—')}</td>
         <td><span class="badge ${cls}">${label}</span></td>
         <td class="num">${doneRow
-          ? '<span class="text-faint" data-s="font-size:11px">已完成</span>'
-          : `<button class="btn tiny" data-node-agent="${esc(t.id)}">接入命令</button>`}</td>
+          ? tr("<span class=\"text-faint\" data-s=\"font-size:11px\">已完成</span>")
+          : `<button class="btn tiny" data-node-agent="$${esc(t.id)}${tr("\">接入命令</button>")}`}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="4"><div class="empty">清单为空</div></td></tr>`;
-    return `<div class="panel panel-pad" data-s="margin-bottom:10px">
-      <div class="panel-head">
-        <span class="panel-title">目标 ${esc(b.targetVersion || '—')}
-          <span class="badge ${pct === 100 ? 'ok' : 'warn'}">${b.done}/${b.total} 完成</span>
-          ${b.note ? `<span class="field-hint" data-s="margin-left:8px">${esc(b.note)}</span>` : ''}
+    }).join('') || `${tr("<tr><td colspan=\"4\"><div class=\"empty\">清单为空</div></td></tr>")}`;
+    return `${tr("<div class=\"panel panel-pad\" data-s=\"margin-bottom:10px\">\n      <div class=\"panel-head\">\n        <span class=\"panel-title\">目标 ")}${esc(b.targetVersion || '—')}
+          <span class="badge $${pct === 100 ? 'ok' : 'warn'}">$${b.done}/$${b.total}${tr(" 完成</span>\n          ")}${b.note ? `<span class="field-hint" data-s="margin-left:8px">${esc(b.note)}</span>` : ''}
         </span>
-        <button class="btn tiny danger" data-upgrade-del="${esc(b.id)}">删除</button>
-      </div>
-      <div class="meter" data-s="margin:8px 0 4px"><i data-s="width:${pct}%;background:${pct === 100 ? 'var(--ok)' : 'var(--warn)'}"></i></div>
-      <div class="field-hint" data-s="margin-bottom:10px">创建于 ${esc(clock(b.createdAt))} · ${b.total} 台 · 按各节点最近上报的 Agent 版本推导进度</div>
-      <details>
-        <summary class="sum">查看节点明细</summary>
-        <div class="table-wrap" data-s="margin-top:8px"><table class="maint-table" data-page-size="10">
-          <thead><tr><th>节点</th><th>创建时版本</th><th>当前版本</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody>${rows}</tbody>
+        <button class="btn tiny danger" data-upgrade-del="$${esc(b.id)}${tr("\">删除</button>\n      </div>\n      <div class=\"meter\" data-s=\"margin:8px 0 4px\"><i data-s=\"width:")}${pct}%;background:$${pct === 100 ? 'var(--ok)' : 'var(--warn)'}${tr("\"></i></div>\n      <div class=\"field-hint\" data-s=\"margin-bottom:10px\">创建于 ")}${esc(clock(b.createdAt))} · $${b.total}${tr(" 台 · 按各节点最近上报的 Agent 版本推导进度</div>\n      <details>\n        <summary class=\"sum\">查看节点明细</summary>\n        <div class=\"table-wrap\" data-s=\"margin-top:8px\"><table class=\"maint-table\" data-page-size=\"10\">\n          <thead><tr><th>节点</th><th>创建时版本</th><th>当前版本</th><th>状态</th><th>操作</th></tr></thead>\n          <tbody>")}${rows}</tbody>
         </table></div>
       </details>
     </div>`;
-  }).join('') || `<div class="empty" data-s="padding:18px">还没有升级批次。升级时先建一份清单，节点上报新版本后会自动标记完成。</div>`;
+  }).join('') || `${tr("<div class=\"empty\" data-s=\"padding:18px\">还没有升级批次。升级时先建一份清单，节点上报新版本后会自动标记完成。</div>")}`;
 
   // 存储与容量：目录占用、历史点数、保留期与审计/备份体积。
   const stg = storage || {};
@@ -206,19 +188,17 @@ export async function viewSettings() {
   const storageBars = stgEntries.map((e) => {
     const pct = stgTotal > 0 ? Math.max(1, (e.bytes / stgTotal) * 100) : 0;
     return `<div class="kv-row">
-      <span class="kv-key mono" data-s="font-size:11.5px">${esc(e.name)}</span>
+      <span class="kv-key mono" data-s="font-size:11.5px">$${esc(e.name)}</span>
       <span class="kv-val" data-s="display:flex;align-items:center;gap:8px;justify-content:flex-end">
-        <span class="nb-track" data-s="width:90px"><span class="nb-fill" data-s="width:${pct.toFixed(1)}%;background:var(--accent)"></span></span>
-        <span class="mono" data-s="font-size:11.5px">${bytes(e.bytes)} · ${e.files} 个文件</span>
-      </span>
-    </div>`;
-  }).join('') || '<div class="empty">数据目录为空或不可读</div>';
+        <span class="nb-track" data-s="width:90px"><span class="nb-fill" data-s="width:$${pct.toFixed(1)}%;background:var(--accent)"></span></span>
+        <span class="mono" data-s="font-size:11.5px">$${bytes(e.bytes)} · $${e.files}${tr(" 个文件</span>\n      </span>\n    </div>")}`;
+  }).join('') || tr("<div class=\"empty\">数据目录为空或不可读</div>");
   const histNodeRows = (stgHist.nodes || []).map((n) => `<tr>
       <td class="strong">${esc(n.name)}</td>
       <td class="num mono">${(n.points && n.points['1m']) || 0}</td>
       <td class="num mono">${(n.points && n.points['5m']) || 0}</td>
       <td class="num mono">${(n.points && n.points['1h']) || 0}</td>
-    </tr>`).join('') || `<tr><td colspan="4"><div class="empty">暂无历史数据</div></td></tr>`;
+    </tr>`).join('') || `${tr("<tr><td colspan=\"4\"><div class=\"empty\">暂无历史数据</div></td></tr>")}`;
 
   // 页签状态：URL ?tab= 优先（可分享/刷新定位），其次记住上次所在页签，默认「实例状态」。
   const SETTINGS_TABS = ['health', 'nodes', 'monitor', 'webhooks', 'account', 'appearance', 'storage'];
@@ -228,7 +208,7 @@ export async function viewSettings() {
   }
   if (!SETTINGS_TABS.includes(tabId)) tabId = 'health';
 
-  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows, owner, teamMax: (team && team.max) || 50, sso });
+  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows, owner, teamMax: (team && team.max) || 50, sso, saml, rolesCfg });
 
   // 实例健康轮询：每次进入设置页重置定时器，避免离开后堆积多个 interval。
   startHealthTimer();
@@ -266,9 +246,12 @@ export async function viewSettings() {
   positionSettingsTabs();
 
   bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd });
+  mountAdminThemePanel();
   if (owner) {
-    bindTeamUI(teamItems);
+    bindTeamUI(teamItems, (team && team.customRoles) || []);
     bindSSOUI();
+    bindSAMLUI();
+    bindRolesUI();
   }
 }
 
@@ -282,109 +265,56 @@ function ssoSectionHTML(sso) {
   const scopes = Array.isArray(c.scopes) && c.scopes.length ? c.scopes : ['openid', 'profile', 'email'];
   const domains = Array.isArray(c.allowedDomains) ? c.allowedDomains : [];
   const redirectUri = c.redirectUri || (location.origin + '/api/auth/oidc/callback');
-  return `<section class="section" id="ssoSection">
-      <div class="section-head">
-        <h2 class="section-title">单点登录（OIDC / SSO）</h2>
-        ${sectionActions('用外部 OpenID Connect 身份提供方（Keycloak / Authentik / Dex 等）登录；按已绑定主体、已验证邮箱或用户名映射团队成员，可自动开通', `<span class="badge ${c.enabled ? 'ok' : 'mute'}">${c.enabled ? 'SSO 已启用' : 'SSO 未启用'}</span>`)}
-      </div>
-      <form id="ssoForm" class="form-stack">
-        <div class="grid-2">
-          <label class="field">
-            <span class="field-label">Issuer 地址</span>
-            <input type="text" name="ssoIssuer" value="${esc(c.issuer || '')}" placeholder="https://idp.example.com/realms/main" autocomplete="off" spellcheck="false">
-            <span class="field-hint">提供方的 Issuer（会请求 &lt;Issuer&gt;/.well-known/openid-configuration）；仅支持 HTTPS，本机回环地址可用 HTTP 调试</span>
-          </label>
-          <label class="field">
-            <span class="field-label">Client ID</span>
-            <input type="text" name="ssoClientId" value="${esc(c.clientId || '')}" placeholder="rollcall" autocomplete="off" spellcheck="false">
-            <span class="field-hint">在提供方应用里登记的回调地址：<code>${esc(redirectUri)}</code></span>
+  return `${tr("<section class=\"section\" id=\"ssoSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">单点登录（OIDC / SSO）</h2>\n        ")}${sectionActions('用外部 OpenID Connect 身份提供方（Keycloak / Authentik / Dex 等）登录；按已绑定主体、已验证邮箱或用户名映射团队成员，可自动开通', `<span class="badge ${c.enabled ? 'ok' : 'mute'}">${c.enabled ? 'SSO 已启用' : 'SSO 未启用'}</span>`)}${tr("\n      </div>\n      <form id=\"ssoForm\" class=\"form-stack\">\n        <div class=\"grid-2\">\n          <label class=\"field\">\n            <span class=\"field-label\">Issuer 地址</span>\n            <input type=\"text\" name=\"ssoIssuer\" value=\"")}${esc(c.issuer || '')}${tr("\" placeholder=\"https://idp.example.com/realms/main\" autocomplete=\"off\" spellcheck=\"false\">\n            <span class=\"field-hint\">提供方的 Issuer（会请求 &lt;Issuer&gt;/.well-known/openid-configuration）；仅支持 HTTPS，本机回环地址可用 HTTP 调试</span>\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">Client ID</span>\n            <input type=\"text\" name=\"ssoClientId\" value=\"")}${esc(c.clientId || '')}${tr("\" placeholder=\"rollcall\" autocomplete=\"off\" spellcheck=\"false\">\n            <span class=\"field-hint\">在提供方应用里登记的回调地址：<code>")}${esc(redirectUri)}</code></span>
           </label>
         </div>
         <div class="grid-2">
           <label class="field">
-            <span class="field-label">Client Secret${c.clientSecretSet ? '（已保存，留空保持不变）' : '（可选，公共客户端留空）'}</span>
-            <input type="password" name="ssoClientSecret" value="" placeholder="${c.clientSecretSet ? '••••••••（留空不修改）' : '客户端密钥'}" autocomplete="new-password">
-            ${c.clientSecretSet ? '<label class="check" data-s="margin-top:6px"><input type="checkbox" name="ssoClearSecret"><span>清除已保存的密钥（改用 PKCE 公共客户端）</span></label>' : ''}
-          </label>
-          <label class="field">
-            <span class="field-label">登录按钮文案</span>
-            <input type="text" name="ssoButtonLabel" maxlength="40" value="${esc(c.buttonLabel || '使用 SSO 登录')}" autocomplete="off">
-            <span class="field-hint">显示在登录页 SSO 按钮上的文字（最多 40 字符）</span>
-          </label>
-        </div>
-        <div class="grid-2">
-          <label class="field">
-            <span class="field-label">Scopes</span>
-            <input type="text" name="ssoScopes" value="${esc(scopes.join(' '))}" autocomplete="off" spellcheck="false">
-            <span class="field-hint">空格或逗号分隔；必须包含 openid（服务端会自动补齐并置首）</span>
-          </label>
-          <label class="field">
-            <span class="field-label">允许的邮箱域名（可选）</span>
-            <textarea name="ssoDomains" rows="2" placeholder="example.com">${esc(domains.join('\n'))}</textarea>
-            <span class="field-hint">每行一个；填写后只允许「已验证」邮箱属于这些域名的用户登录</span>
-          </label>
-        </div>
-        <div class="grid-2">
-          <div class="field">
-            <span class="field-label">自动开通与默认角色</span>
-            <label class="check"><input type="checkbox" name="ssoAutoProvision" ${c.autoProvision ? 'checked' : ''}><span>首次 SSO 登录且没有匹配成员时，自动创建团队成员（需要邮箱声明）</span></label>
-            <div data-s="margin-top:8px">${selectField('自动开通成员的默认角色', 'ssoDefaultRole', curRole, roleOpts)}</div>
-          </div>
-          <div class="field">
-            <span class="field-label">登录开关</span>
-            <label class="check"><input type="checkbox" name="ssoEnabled" ${c.enabled ? 'checked' : ''}><span>启用 SSO 登录（登录页显示 SSO 按钮；关闭后不影响密码登录）</span></label>
-            <p class="field-hint">SSO 自动开通的成员没有可用密码，只能走 SSO 登录；主账号按已验证邮箱匹配。修改配置后请先「保存」再「测试连接」。</p>
-          </div>
-        </div>
-        <div class="form-actions" data-s="justify-content:space-between">
-          <span id="ssoStatus" class="field-hint" role="status"></span>
-          <span data-s="display:flex;gap:8px">
-            <button class="btn" id="ssoTestBtn" type="button">测试连接</button>
-            <button class="btn primary" type="submit">保存 SSO 配置</button>
-          </span>
-        </div>
-      </form>
-    </section>`;
+            <span class="field-label">Client Secret$${c.clientSecretSet ? '（已保存，留空保持不变）' : '（可选，公共客户端留空）'}</span>
+            <input type="password" name="ssoClientSecret" value="" placeholder="$${c.clientSecretSet ? '••••••••（留空不修改）' : '客户端密钥'}" autocomplete="new-password">
+            $${c.clientSecretSet ? '<label class="check" data-s="margin-top:6px"><input type="checkbox" name="ssoClearSecret"><span>清除已保存的密钥（改用 PKCE 公共客户端）</span></label>' : ''}${tr("\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">登录按钮文案</span>\n            <input type=\"text\" name=\"ssoButtonLabel\" maxlength=\"40\" value=\"")}${esc(c.buttonLabel || '使用 SSO 登录')}${tr("\" autocomplete=\"off\">\n            <span class=\"field-hint\">显示在登录页 SSO 按钮上的文字（最多 40 字符）</span>\n          </label>\n        </div>\n        <div class=\"grid-2\">\n          <label class=\"field\">\n            <span class=\"field-label\">Scopes</span>\n            <input type=\"text\" name=\"ssoScopes\" value=\"")}${esc(scopes.join(' '))}${tr("\" autocomplete=\"off\" spellcheck=\"false\">\n            <span class=\"field-hint\">空格或逗号分隔；必须包含 openid（服务端会自动补齐并置首）</span>\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">允许的邮箱域名（可选）</span>\n            <textarea name=\"ssoDomains\" rows=\"2\" placeholder=\"example.com\">")}${esc(domains.join('\n'))}${tr("</textarea>\n            <span class=\"field-hint\">每行一个；填写后只允许「已验证」邮箱属于这些域名的用户登录</span>\n          </label>\n        </div>\n        <div class=\"grid-2\">\n          <div class=\"field\">\n            <span class=\"field-label\">自动开通与默认角色</span>\n            <label class=\"check\"><input type=\"checkbox\" name=\"ssoAutoProvision\" ")}${c.autoProvision ? 'checked' : ''}${tr("><span>首次 SSO 登录且没有匹配成员时，自动创建团队成员（需要邮箱声明）</span></label>\n            <div data-s=\"margin-top:8px\">")}${selectField('自动开通成员的默认角色', 'ssoDefaultRole', curRole, roleOpts)}${tr("</div>\n          </div>\n          <div class=\"field\">\n            <span class=\"field-label\">登录开关</span>\n            <label class=\"check\"><input type=\"checkbox\" name=\"ssoEnabled\" ")}${c.enabled ? 'checked' : ''}${tr("><span>启用 SSO 登录（登录页显示 SSO 按钮；关闭后不影响密码登录）</span></label>\n            <p class=\"field-hint\">SSO 自动开通的成员没有可用密码，只能走 SSO 登录；主账号按已验证邮箱匹配。修改配置后请先「保存」再「测试连接」。</p>\n          </div>\n        </div>\n        <label class=\"field\">\n          <span class=\"field-label\">额外租户身份源（每行一个，可选）</span>\n          <textarea name=\"ssoProviders\" rows=\"3\" spellcheck=\"false\" placeholder=\"tenant-b | 租户 B | https://idp2.example.com | client-b | 密钥（留空保持不变） | operator | tenant-b.example | true\">")}${esc((Array.isArray(c.providers) ? c.providers : []).map((p) => [p.id, p.name || '', p.issuer || '', p.clientId || '', '', p.defaultRole || 'viewer', (p.allowedDomains || []).join(','), p.enabled ? 'true' : 'false'].join(' | ')).join('\n'))}${tr("</textarea>\n          <span class=\"field-hint\">格式：<code>id | 名称 | Issuer | ClientID | ClientSecret | 默认角色 | 邮箱域名(逗号分隔) | true/false</code>；每个身份源对应一个组织/租户，登录页会显示各自的登录按钮，主体按租户隔离。</span>\n        </label>\n        <div class=\"form-actions\" data-s=\"justify-content:space-between\">\n          <span id=\"ssoStatus\" class=\"field-hint\" role=\"status\"></span>\n          <span data-s=\"display:flex;gap:8px\">\n            <button class=\"btn\" id=\"ssoTestBtn\" type=\"button\">测试连接</button>\n            <button class=\"btn primary\" type=\"submit\">保存 SSO 配置</button>\n          </span>\n        </div>\n      </form>\n    </section>")}`;
 }
 
-function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows = '', owner = true, teamMax = 50, sso = null }) {
+// samlSectionHTML 渲染 SAML 2.0 SSO 配置区块（仅主账号可见；证书只回显是否已设置）。
+function samlSectionHTML(saml) {
+  const c = saml || {};
+  const roles = Array.isArray(c.roles) && c.roles.length ? c.roles : ['admin', 'operator', 'viewer'];
+  const roleOpts = roles.map((r) => ({ v: r, t: (ROLE_LABELS[r] || r) + '（' + r + '）' }));
+  const curRole = c.defaultRole || 'viewer';
+  const domains = Array.isArray(c.allowedDomains) ? c.allowedDomains : [];
+  return `${tr("<section class=\"section\" id=\"samlSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">SAML 2.0 单点登录</h2>\n        ")}${sectionActions('对接企业 IdP（ADFS / Keycloak / Azure AD / Okta 等）的 SAML 2.0 Web SSO：HTTP-Redirect 发起 AuthnRequest，HTTP-POST 回调校验 XML 签名断言，断言 ID 一次性防重放', `<span class="badge ${c.enabled ? 'ok' : 'mute'}">${c.enabled ? 'SAML 已启用' : 'SAML 未启用'}</span>`)}
+      </div>
+      <form id="samlForm" class="form-stack">
+        <div class="grid-2">
+          <label class="field">
+            <span class="field-label">IdP Entity ID</span>
+            <input type="text" name="samlIdpEntityId" value="$${esc(c.idpEntityId || '')}${tr("\" placeholder=\"https://idp.example.com/saml\" autocomplete=\"off\" spellcheck=\"false\">\n            <span class=\"field-hint\">提供方元数据里的 entityID，回调时校验断言 Issuer 必须与它一致</span>\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">IdP SSO URL（HTTP-Redirect 绑定）</span>\n            <input type=\"text\" name=\"samlIdpSsoUrl\" value=\"")}${esc(c.idpSsoUrl || '')}${tr("\" placeholder=\"https://idp.example.com/sso/saml\" autocomplete=\"off\" spellcheck=\"false\">\n            <span class=\"field-hint\">仅支持 HTTPS（本机回环可用 HTTP）；AuthnRequest 会 302 跳转到这里</span>\n          </label>\n        </div>\n        <div class=\"grid-2\">\n          <label class=\"field\">\n            <span class=\"field-label\">SP Entity ID（可选，默认取面板地址）</span>\n            <input type=\"text\" name=\"samlSpEntityId\" value=\"")}${esc(c.spEntityId || '')}" placeholder="$${esc(c.defaultSpId || 'https://panel.example.com')}${tr("\" autocomplete=\"off\" spellcheck=\"false\">\n            <span class=\"field-hint\">在 IdP 侧登记的本服务标识；断言的 Audience 必须包含它。ACS 回调地址：<code>")}${esc(c.acsUrl || '')}${tr("</code></span>\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">登录按钮文案</span>\n            <input type=\"text\" name=\"samlButtonLabel\" maxlength=\"40\" value=\"")}${esc(c.buttonLabel || '使用 SAML SSO 登录')}${tr("\" autocomplete=\"off\">\n          </label>\n        </div>\n        <label class=\"field\">\n          <span class=\"field-label\">IdP 签名证书（PEM 或 base64 DER")}${c.idpCertSet ? '，已保存，留空保持不变' : ''}）</span>
+          <textarea name="samlIdpCert" rows="3" spellcheck="false" placeholder="$${c.idpCertSet ? '••••••••（留空不修改已保存的证书）' : '-----BEGIN CERTIFICATE-----'}"></textarea>
+          $${c.idpCertSet ? `<label class="check" data-s="margin-top:6px"><input type="checkbox" name="samlClearCert"><span>清除已保存的证书</span></label>` : ''}${tr("\n          <span class=\"field-hint\">用于校验 SAMLResponse 的 XML 数字签名（RSA / ECDSA）；不接受未签名或签名证书不匹配的断言</span>\n        </label>\n        <div class=\"grid-2\">\n          <div class=\"field\">\n            <span class=\"field-label\">自动开通与默认角色</span>\n            <label class=\"check\"><input type=\"checkbox\" name=\"samlAutoProvision\" ")}${c.autoProvision ? 'checked' : ''}${tr("><span>首次 SAML 登录且没有匹配成员时，自动创建团队成员（需要邮箱属性）</span></label>\n            <div data-s=\"margin-top:8px\">")}${selectField('自动开通成员的默认角色', 'samlDefaultRole', curRole, roleOpts)}${tr("</div>\n          </div>\n          <div class=\"field\">\n            <span class=\"field-label\">允许的邮箱域名（可选）</span>\n            <textarea name=\"samlDomains\" rows=\"2\" placeholder=\"example.com\">")}${esc(domains.join('\n'))}${tr("</textarea>\n            <span class=\"field-hint\">每行一个；填写后只允许这些域名的邮箱登录</span>\n          </div>\n        </div>\n        <div class=\"grid-2\">\n          <div class=\"field\">\n            <span class=\"field-label\">登录开关</span>\n            <label class=\"check\"><input type=\"checkbox\" name=\"samlEnabled\" ")}${c.enabled ? 'checked' : ''}${tr("><span>启用 SAML SSO 登录（登录页显示 SAML 按钮；关闭后不影响密码登录）</span></label>\n          </div>\n          <div class=\"field\">\n            <span class=\"field-label\">属性映射</span>\n            <p class=\"field-hint\">NameID / 属性 <code>email</code> / <code>mail</code> 作为邮箱；<code>username</code> / <code>uid</code> / <code>preferred_username</code> 作为用户名候选；成员主体按 <code>IdP Entity ID + NameID</code> 绑定。</p>\n          </div>\n        </div>\n        <div class=\"form-actions\" data-s=\"justify-content:space-between\">\n          <span id=\"samlStatus\" class=\"field-hint\" role=\"status\"></span>\n          <span data-s=\"display:flex;gap:8px\">\n            <button class=\"btn\" id=\"samlTestBtn\" type=\"button\">检查配置</button>\n            <button class=\"btn primary\" type=\"submit\">保存 SAML 配置</button>\n          </span>\n        </div>\n      </form>\n    </section>")}`;
+}
+
+// rolesSectionHTML 渲染自定义角色定义区块（每行：名称 | 显示名 | 权限）。
+function rolesSectionHTML(rolesData) {
+  const d = rolesData || {};
+  const items = Array.isArray(d.items) ? d.items : [];
+  const lines = items.map((r) => [r.name, r.label || '', (r.permissions || []).join(',')].join(' | ')).join('\n');
+  return `${tr("<section class=\"section\" id=\"rolesSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">自定义角色</h2>\n        ")}${sectionActions('在内置的 admin / operator / viewer 之外定义角色：权限按 operate（运维级）、manage（管理级）、users（用户级，等同主账号管理 API）三档粗粒度授予；读权限对所有已登录成员隐含', `<span class="badge ${items.length ? 'ok' : 'mute'}">${items.length ? items.length + ' 个自定义角色' : '未定义自定义角色'}</span>`)}${tr("\n      </div>\n      <form id=\"rolesForm\" class=\"form-stack\">\n        <label class=\"field\">\n          <span class=\"field-label\">角色列表（每行一个）</span>\n          <textarea name=\"rolesLines\" rows=\"3\" spellcheck=\"false\" placeholder=\"auditor | 审计员 | operate\">")}${esc(lines)}${tr("</textarea>\n          <span class=\"field-hint\">格式：<code>名称(2–24 位小写字母/数字/-/_) | 显示名 | 权限(逗号分隔: operate,manage,users)</code>；仍被成员使用的角色不能删除（请先调整成员角色）。内置角色：admin（manage,operate）、operator（operate）、viewer（只读）。</span>\n        </label>\n        <div class=\"form-actions\" data-s=\"justify-content:space-between\">\n          <span id=\"rolesStatus\" class=\"field-hint\" role=\"status\"></span>\n          <button class=\"btn primary\" type=\"submit\">保存角色定义</button>\n        </div>\n      </form>\n    </section>")}`;
+}
+
+function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows = '', owner = true, teamMax = 50, sso = null, saml = null, rolesCfg = null }) {
   const rb = remoteBk || { config: {}, status: {}, autoBackup: false };
   const rbCfg = rb.config || {};
   const rbStatus = rb.status || {};
   const rbOn = !!rbCfg.enabled && !!rbCfg.kind;
   const rbAuto = !!rb.autoBackup;
   const rbKindNow = rbCfg.kind || '';
-  return `
-    <nav class="settings-tabs" id="settingsTabs" role="tablist" aria-label="设置分类">
-      <button type="button" role="tab" id="stab-health" aria-controls="tp-health" aria-selected="${tabId === 'health'}" tabindex="${tabId === 'health' ? 0 : -1}" class="settings-tab${tabId === 'health' ? ' active' : ''}" data-tab="health">实例状态</button>
-      <button type="button" role="tab" id="stab-nodes" aria-controls="tp-nodes" aria-selected="${tabId === 'nodes'}" tabindex="${tabId === 'nodes' ? 0 : -1}" class="settings-tab${tabId === 'nodes' ? ' active' : ''}" data-tab="nodes">节点管理</button>
-      <button type="button" role="tab" id="stab-monitor" aria-controls="tp-monitor" aria-selected="${tabId === 'monitor'}" tabindex="${tabId === 'monitor' ? 0 : -1}" class="settings-tab${tabId === 'monitor' ? ' active' : ''}" data-tab="monitor">监控告警</button>
-      <button type="button" role="tab" id="stab-webhooks" aria-controls="tp-webhooks" aria-selected="${tabId === 'webhooks'}" tabindex="${tabId === 'webhooks' ? 0 : -1}" class="settings-tab${tabId === 'webhooks' ? ' active' : ''}" data-tab="webhooks">事件订阅</button>
-      <button type="button" role="tab" id="stab-account" aria-controls="tp-account" aria-selected="${tabId === 'account'}" tabindex="${tabId === 'account' ? 0 : -1}" class="settings-tab${tabId === 'account' ? ' active' : ''}" data-tab="account">账号安全</button>
-      <button type="button" role="tab" id="stab-appearance" aria-controls="tp-appearance" aria-selected="${tabId === 'appearance'}" tabindex="${tabId === 'appearance' ? 0 : -1}" class="settings-tab${tabId === 'appearance' ? ' active' : ''}" data-tab="appearance">外观主题</button>
-      <button type="button" role="tab" id="stab-storage" aria-controls="tp-storage" aria-selected="${tabId === 'storage'}" tabindex="${tabId === 'storage' ? 0 : -1}" class="settings-tab${tabId === 'storage' ? ' active' : ''}" data-tab="storage">存储备份</button>
-    </nav>
-    <div class="tab-page${tabId === 'health' ? ' active' : ''}" data-tp="health" id="tp-health" role="tabpanel" aria-labelledby="stab-health">
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">实例健康</h2>
-        <span class="section-meta">运行状态与快照成本 · 每 5 秒刷新</span>
-      </div>
-      <div class="panel panel-pad" id="healthBody">${healthBody(health)}</div>
+  return `${tr("\n    <nav class=\"settings-tabs\" id=\"settingsTabs\" role=\"tablist\" aria-label=\"设置分类\">\n      <button type=\"button\" role=\"tab\" id=\"stab-health\" aria-controls=\"tp-health\" aria-selected=\"")}${tabId === 'health'}" tabindex="$${tabId === 'health' ? 0 : -1}" class="settings-tab$${tabId === 'health' ? ' active' : ''}${tr("\" data-tab=\"health\">实例状态</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-nodes\" aria-controls=\"tp-nodes\" aria-selected=\"")}${tabId === 'nodes'}" tabindex="$${tabId === 'nodes' ? 0 : -1}" class="settings-tab$${tabId === 'nodes' ? ' active' : ''}${tr("\" data-tab=\"nodes\">节点管理</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-monitor\" aria-controls=\"tp-monitor\" aria-selected=\"")}${tabId === 'monitor'}" tabindex="$${tabId === 'monitor' ? 0 : -1}" class="settings-tab$${tabId === 'monitor' ? ' active' : ''}${tr("\" data-tab=\"monitor\">监控告警</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-webhooks\" aria-controls=\"tp-webhooks\" aria-selected=\"")}${tabId === 'webhooks'}" tabindex="$${tabId === 'webhooks' ? 0 : -1}" class="settings-tab$${tabId === 'webhooks' ? ' active' : ''}${tr("\" data-tab=\"webhooks\">事件订阅</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-account\" aria-controls=\"tp-account\" aria-selected=\"")}${tabId === 'account'}" tabindex="$${tabId === 'account' ? 0 : -1}" class="settings-tab$${tabId === 'account' ? ' active' : ''}${tr("\" data-tab=\"account\">账号安全</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-appearance\" aria-controls=\"tp-appearance\" aria-selected=\"")}${tabId === 'appearance'}" tabindex="$${tabId === 'appearance' ? 0 : -1}" class="settings-tab$${tabId === 'appearance' ? ' active' : ''}${tr("\" data-tab=\"appearance\">外观主题</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-storage\" aria-controls=\"tp-storage\" aria-selected=\"")}${tabId === 'storage'}" tabindex="$${tabId === 'storage' ? 0 : -1}" class="settings-tab$${tabId === 'storage' ? ' active' : ''}${tr("\" data-tab=\"storage\">存储备份</button>\n    </nav>\n    <div class=\"tab-page")}${tabId === 'health' ? ' active' : ''}${tr("\" data-tp=\"health\" id=\"tp-health\" role=\"tabpanel\" aria-labelledby=\"stab-health\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">实例健康</h2>\n        <span class=\"section-meta\">运行状态与快照成本 · 每 5 秒刷新</span>\n      </div>\n      <div class=\"panel panel-pad\" id=\"healthBody\">")}${healthBody(health)}</div>
       <div id="ucSlot"></div>
     </section>
-    ${capMatrixHTML()}
+    $${capMatrixHTML()}
     </div>
 
-    <div class="tab-page${tabId === 'nodes' ? ' active' : ''}" data-tp="nodes" id="tp-nodes" role="tabpanel" aria-labelledby="stab-nodes">
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">节点管理</h2>
-        <span class="section-meta">${nodes.length} 台${serverVersion ? ' · 控制端 ' + esc(serverVersion) : ''}</span>
-      </div>
-      <div class="table-wrap" data-s="margin-bottom:12px"><table class="settings-nodes-table" data-page-size="10">
-        <thead><tr><th>名称</th><th>服务商</th><th>位置</th><th>分组</th><th>到期</th><th title="节点上报的 Agent 版本">Agent</th><th class="num">操作</th></tr></thead>
-        <tbody>${nodes.map((n) => `<tr>
+    <div class="tab-page$${tabId === 'nodes' ? ' active' : ''}${tr("\" data-tp=\"nodes\" id=\"tp-nodes\" role=\"tabpanel\" aria-labelledby=\"stab-nodes\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点管理</h2>\n        <span class=\"section-meta\">")}${nodes.length}${tr(" 台")}${serverVersion ? ' · 控制端 ' + esc(serverVersion) : ''}${tr("</span>\n      </div>\n      <div class=\"table-wrap\" data-s=\"margin-bottom:12px\"><table class=\"settings-nodes-table\" data-page-size=\"10\">\n        <thead><tr><th>名称</th><th>服务商</th><th>位置</th><th>分组</th><th>到期</th><th title=\"节点上报的 Agent 版本\">Agent</th><th class=\"num\">操作</th></tr></thead>\n        <tbody>")}${nodes.map((n) => `<tr>
           <td class="strong">${esc(n.name)}</td>
           <td>${esc(n.provider || '—')}</td>
           <td>${esc(n.region || '—')}</td>
@@ -396,99 +326,26 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           <td class="num"><button class="btn tiny" data-agent-node="${esc(n.id)}">接入</button>
             <button class="btn tiny" data-edit-node="${esc(n.id)}">编辑</button>
             <button class="btn tiny danger" data-del-node="${esc(n.id)}">删除</button></td>
-        </tr>`).join('') || `<tr><td colspan="7"><div class="empty">暂无节点</div></td></tr>`}</tbody>
-      </table></div>
-      <p class="field-hint" data-s="margin:0 0 12px">
-        Agent 版本低于控制端时会标记「可升级」。在目标节点执行
-        <code>curl -fsSL ${esc(panelBase)}/agent/install.sh | sudo sh -s -- ${installInsecureFlag(panelBase)}--upgrade</code>
-        即可只替换二进制、保留现有配置（需服务端启用 <code>-agent-dir</code>）。
-      </p>
-      <details class="panel panel-pad">
-        <summary class="sum">⚙ 面板对外地址（域名反代）</summary>
-        <p class="field-hint" data-s="margin:8px 0">
-          用域名反代到 <code>ip:端口</code> 时填这里：<b>告警通知里的链接</b>与
-          <b>Agent 接入命令里的地址</b>都会用它。留空表示用当前浏览器访问的地址。
-          只支持站点根路径（<code>https://monitor.example.com</code>），不支持
-          <code>/rollcall/</code> 这类子路径部署。
-        </p>
-        <form id="panelLinkForm" class="form-grid">
-          <label class="field">
-            <span class="field-label">对外地址</span>
-            <input type="text" name="link" value="${esc(state.panelLink || '')}"
-              placeholder="https://monitor.example.com" autocomplete="off">
-            <span class="field-hint">
-              生效前提：反代要传 <code>X-Forwarded-Proto</code>，且服务端用
-              <code>-trusted-proxies</code> 信任该代理地址；否则记不到真实客户端 IP，
-              登录 Cookie 也不会带 Secure。
-            </span>
-          </label>
-          <div class="form-actions"><button class="btn primary" type="submit">保存地址</button></div>
-        </form>
-        <p class="field-hint" id="panelLinkHint" data-s="margin:6px 0 0"></p>
-        <p class="field-hint" data-s="margin:8px 0 0">
-          服务器时区：<code>${esc(timezoneLabel())}</code>
-          —— 日报/周报的发送时刻、免打扰窗口、流量周期的每月起始日都按它算。
-          服务器（尤其容器）默认是 <code>UTC</code>：此时「每天 9 点」会在另一个时刻触发。
-          用启动参数 <code>-timezone Asia/Shanghai</code> 或环境变量 <code>TZ</code> 指定。
-        </p>
-      </details>
-      <details class="panel panel-pad">
-        <summary class="sum">⇪ 批量导入（迁移用）</summary>
-        <p class="field-hint" data-s="margin:8px 0">
-          一行一台，逗号或制表符分隔：<code>名称,服务商,地区,国家,分组</code>（后四项可留空）。
-          重名或格式不对的行会被跳过并逐行列出，不会打断整批。导入后每台都会生成一行接入命令。
-        </p>
-        <form id="nodeImportForm">
-          <label class="field">
-            <span class="field-label">节点列表</span>
-            <textarea name="list" rows="5" placeholder="香港-01,腾讯云,香港,CN,prod
-东京-02,棉花云,东京,JP,prod"></textarea>
-          </label>
-          <div class="form-actions"><button class="btn primary" type="submit">导入并生成接入命令</button></div>
-        </form>
-      </details>
-      <details class="panel panel-pad">
-        <summary class="sum">＋ 新增节点</summary>
-        <form id="nodeForm" class="form-grid">
-          ${field('名称', 'name', '', { required: true, placeholder: '例如 prod-01', hint: '会显示在公开状态页，勿填主机名/IP' })}
-          ${field('服务商', 'provider', '', { placeholder: '棉花云 / 腾讯云 …' })}
-          ${field('位置', 'region', '', { placeholder: '美国 / 香港 …' })}
-          ${field('国家代码', 'country', '', { placeholder: 'US / JP / DE', hint: '两位 ISO 代码，用于公开页分布图' })}
-          ${field('分组', 'group', '', { placeholder: 'prod / test' })}
-          ${field('到期日', 'expireAt', '', { placeholder: '2027-06-01' })}
-          ${field('年付价', 'price', '', { type: 'number', placeholder: '11.00' })}
-          ${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
-          ${field('月度流量配额（GB）', 'trafficQuotaGb', '', { type: 'number', placeholder: '0 = 不限制' })}
-          ${field('流量重置日', 'trafficResetDay', '1', { type: 'number', hint: '每月 1–28 日' })}
-          ${selectField('流量计费口径', 'trafficMode', 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}
-          ${field('备注', 'note', '', { placeholder: '可选' })}
-          ${field('标签', 'tags', '', { placeholder: 'cn2, 高防', hint: '逗号分隔，最多 8 个' })}
-          ${field('排序权重', 'weight', '', { type: 'number', placeholder: '0' })}
-          ${checkbox('收藏（对比页优先展示）', 'favorite', false)}
-          <div class="form-actions"><button class="btn primary" type="submit">创建并获取令牌</button></div>
-        </form>
-      </details>
-    </section>
-
-    <section class="section" id="agentUpgradesSection">
-      <div class="section-head">
-        <h2 class="section-title">Agent 升级批次</h2>
-        ${sectionActions('只记录清单与基线版本，不远程执行升级', '<button class="btn sm primary" id="upBatchAdd">＋ 新建升级清单</button>')}
-      </div>
-      <p class="section-note">节点升级完成后会随下一次上报写入新版本，这里按「当前版本 ≠ 创建时版本」自动标记完成。控制端当前版本 ${esc(upgrades.serverVersion || serverVersion || '—')}。</p>
-      <div id="upgradeList">${upgradeCards}</div>
+        </tr>`).join('') || `<tr><td colspan="7"><div class="empty">暂无节点</div></td></tr>`}${tr("</tbody>\n      </table></div>\n      <p class=\"field-hint\" data-s=\"margin:0 0 12px\">\n        Agent 版本低于控制端时会标记「可升级」。在目标节点执行\n        <code>curl -fsSL ")}${esc(panelBase)}/agent/install.sh | sudo sh -s -- $${installInsecureFlag(panelBase)}${tr("--upgrade</code>\n        即可只替换二进制、保留现有配置（需服务端启用 <code>-agent-dir</code>）。\n      </p>\n      <details class=\"panel panel-pad\">\n        <summary class=\"sum\">⚙ 面板对外地址（域名反代）</summary>\n        <p class=\"field-hint\" data-s=\"margin:8px 0\">\n          用域名反代到 <code>ip:端口</code> 时填这里：<b>告警通知里的链接</b>与\n          <b>Agent 接入命令里的地址</b>都会用它。留空表示用当前浏览器访问的地址。\n          只支持站点根路径（<code>https://monitor.example.com</code>），不支持\n          <code>/rollcall/</code> 这类子路径部署。\n        </p>\n        <form id=\"panelLinkForm\" class=\"form-grid\">\n          <label class=\"field\">\n            <span class=\"field-label\">对外地址</span>\n            <input type=\"text\" name=\"link\" value=\"")}${esc(state.panelLink || '')}${tr("\"\n              placeholder=\"https://monitor.example.com\" autocomplete=\"off\">\n            <span class=\"field-hint\">\n              生效前提：反代要传 <code>X-Forwarded-Proto</code>，且服务端用\n              <code>-trusted-proxies</code> 信任该代理地址；否则记不到真实客户端 IP，\n              登录 Cookie 也不会带 Secure。\n            </span>\n          </label>\n          <div class=\"form-actions\"><button class=\"btn primary\" type=\"submit\">保存地址</button></div>\n        </form>\n        <p class=\"field-hint\" id=\"panelLinkHint\" data-s=\"margin:6px 0 0\"></p>\n        <p class=\"field-hint\" data-s=\"margin:8px 0 0\">\n          服务器时区：<code>")}${esc(timezoneLabel())}${tr("</code>\n          —— 日报/周报的发送时刻、免打扰窗口、流量周期的每月起始日都按它算。\n          服务器（尤其容器）默认是 <code>UTC</code>：此时「每天 9 点」会在另一个时刻触发。\n          用启动参数 <code>-timezone Asia/Shanghai</code> 或环境变量 <code>TZ</code> 指定。\n        </p>\n      </details>\n      <details class=\"panel panel-pad\">\n        <summary class=\"sum\">⇪ 批量导入（迁移用）</summary>\n        <p class=\"field-hint\" data-s=\"margin:8px 0\">\n          一行一台，逗号或制表符分隔：<code>名称,服务商,地区,国家,分组</code>（后四项可留空）。\n          重名或格式不对的行会被跳过并逐行列出，不会打断整批。导入后每台都会生成一行接入命令。\n        </p>\n        <form id=\"nodeImportForm\">\n          <label class=\"field\">\n            <span class=\"field-label\">节点列表</span>\n            <textarea name=\"list\" rows=\"5\" placeholder=\"香港-01,腾讯云,香港,CN,prod\n东京-02,棉花云,东京,JP,prod\"></textarea>\n          </label>\n          <div class=\"form-actions\"><button class=\"btn primary\" type=\"submit\">导入并生成接入命令</button></div>\n        </form>\n      </details>\n      <details class=\"panel panel-pad\">\n        <summary class=\"sum\">＋ 新增节点</summary>\n        <form id=\"nodeForm\" class=\"form-grid\">\n          ")}${field('名称', 'name', '', { required: true, placeholder: '例如 prod-01', hint: '会显示在公开状态页，勿填主机名/IP' })}
+          $${field('服务商', 'provider', '', { placeholder: '棉花云 / 腾讯云 …' })}
+          $${field('位置', 'region', '', { placeholder: '美国 / 香港 …' })}
+          $${field('国家代码', 'country', '', { placeholder: 'US / JP / DE', hint: '两位 ISO 代码，用于公开页分布图' })}
+          $${field('分组', 'group', '', { placeholder: 'prod / test' })}
+          $${field('到期日', 'expireAt', '', { placeholder: '2027-06-01' })}
+          $${field('年付价', 'price', '', { type: 'number', placeholder: '11.00' })}
+          $${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
+          $${field('月度流量配额（GB）', 'trafficQuotaGb', '', { type: 'number', placeholder: '0 = 不限制' })}
+          $${field('流量重置日', 'trafficResetDay', '1', { type: 'number', hint: '每月 1–28 日' })}
+          $${selectField('流量计费口径', 'trafficMode', 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}
+          $${field('备注', 'note', '', { placeholder: '可选' })}
+          $${field('标签', 'tags', '', { placeholder: 'cn2, 高防', hint: '逗号分隔，最多 8 个' })}
+          $${field('排序权重', 'weight', '', { type: 'number', placeholder: '0' })}
+          $${checkbox('收藏（对比页优先展示）', 'favorite', false)}${tr("\n          <div class=\"form-actions\"><button class=\"btn primary\" type=\"submit\">创建并获取令牌</button></div>\n        </form>\n      </details>\n    </section>\n\n    <section class=\"section\" id=\"agentUpgradesSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">Agent 升级批次</h2>\n        ")}${sectionActions('只记录清单与基线版本，不远程执行升级', '<button class="btn sm primary" id="upBatchAdd">＋ 新建升级清单</button>')}${tr("\n      </div>\n      <p class=\"section-note\">节点升级完成后会随下一次上报写入新版本，这里按「当前版本 ≠ 创建时版本」自动标记完成。控制端当前版本 ")}${esc(upgrades.serverVersion || serverVersion || '—')}。</p>
+      <div id="upgradeList">$${upgradeCards}</div>
     </section>
     </div>
 
-    <div class="tab-page${tabId === 'monitor' ? ' active' : ''}" data-tp="monitor" id="tp-monitor" role="tabpanel" aria-labelledby="stab-monitor">
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">服务探测</h2>
-        ${sectionActions(`${services.length} 个目标 · 与「服务」页共用同一份配置`, '<button class="btn sm primary" id="settingsSvcAdd">＋ 新增探测</button>')}
-      </div>
-      <div class="table-wrap"><table class="settings-services-table" data-page-size="10">
-        <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th><th class="num">间隔</th><th class="num">操作</th></tr></thead>
-        <tbody>${services.map((s) => {
+    <div class="tab-page$${tabId === 'monitor' ? ' active' : ''}${tr("\" data-tp=\"monitor\" id=\"tp-monitor\" role=\"tabpanel\" aria-labelledby=\"stab-monitor\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">服务探测</h2>\n        ")}${sectionActions(`${services.length} 个目标 · 与「服务」页共用同一份配置`, '<button class="btn sm primary" id="settingsSvcAdd">＋ 新增探测</button>')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"settings-services-table\" data-page-size=\"10\">\n        <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th><th class=\"num\">间隔</th><th class=\"num\">操作</th></tr></thead>\n        <tbody>")}${services.map((s) => {
           const on = s.enabled !== false;
           return `<tr>
           <td><span class="dot ${on ? 'ok' : 'off'}"></span>${on ? '' : ' <span class="badge mute">已停用</span>'}</td>
@@ -503,96 +360,26 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
             <button class="btn tiny danger" data-del-svc="${esc(s.id)}">删除</button>
           </div></td>
         </tr>`;
-        }).join('') || `<tr><td colspan="6"><div class="empty">暂无探测目标</div></td></tr>`}</tbody>
-      </table></div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">告警通知</h2>
-        <span class="section-meta">${chans.length ? '已启用：' + chans.join(' / ') : '尚未配置通道'}</span>
-      </div>
-
-      <div class="panel panel-pad" data-s="margin-bottom:12px">
-        <div class="sub-title" data-s="margin-bottom:10px">基础</div>
-        <div class="form-grid">
-          ${checkbox('启用通知', 'nEnabled', !!cfg.enabled)}
-          ${selectField('最低严重度', 'nMinSeverity', cfg.minSeverity || 'warn',
+        }).join('') || `<tr><td colspan="6"><div class="empty">暂无探测目标</div></td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警通知</h2>\n        <span class=\"section-meta\">")}${chans.length ? '已启用：' + chans.join(' / ') : '尚未配置通道'}${tr("</span>\n      </div>\n\n      <div class=\"panel panel-pad\" data-s=\"margin-bottom:12px\">\n        <div class=\"sub-title\" data-s=\"margin-bottom:10px\">基础</div>\n        <div class=\"form-grid\">\n          ")}${checkbox('启用通知', 'nEnabled', !!cfg.enabled)}
+          $${selectField('最低严重度', 'nMinSeverity', cfg.minSeverity || 'warn',
             [{ v: 'info', t: '信息及以上' }, { v: 'warn', t: '警告及以上' }, { v: 'critical', t: '仅严重' }])}
-          ${field('重复提醒间隔（秒）', 'nRepeat', cfg.repeatInterval || 0,
+          $${field('重复提醒间隔（秒）', 'nRepeat', cfg.repeatInterval || 0,
             { type: 'number', hint: '0 = 只通知一次，不重复' })}
-          ${field('离线宽限下限（秒）', 'nOfflineGrace', cfg.offlineGraceSec || 0,
+          $${field('离线宽限下限（秒）', 'nOfflineGrace', cfg.offlineGraceSec || 0,
             { type: 'number', hint: '0 = 不干预；「节点失联」规则至少持续这么久才告警（规则设得更长以规则为准）' })}
-          ${field('未确认升级阈值（分钟）', 'nEscalate', cfg.escalateMins || 0,
+          $${field('未确认升级阈值（分钟）', 'nEscalate', cfg.escalateMins || 0,
             { type: 'number', hint: '0 = 关闭；告警持续超过该分钟数仍未在面板确认时，追加一次升级提醒' })}
-        </div>
-        <div class="sub-title" data-s="margin:16px 0 10px">降噪、摘要与到期提醒</div>
-        <div class="form-grid">
-          ${selectField('免打扰开始', 'quietStart', String(quietStart),
+          $${selectField('通知文案语言', 'nLang', cfg.lang === 'en' ? 'en' : 'zh',
+            [{ v: 'zh', t: '中文（默认）' }, { v: 'en', t: 'English' }])}${tr("\n        </div>\n        <div class=\"sub-title\" data-s=\"margin:16px 0 10px\">降噪、摘要与到期提醒</div>\n        <div class=\"form-grid\">\n          ")}${selectField('免打扰开始', 'quietStart', String(quietStart),
             [{ v: '-1', t: '关闭免打扰' }].concat(hourOpts))}
-          ${selectField('免打扰结束', 'quietEnd', String(quietEnd), hourOpts)}
-          ${field('摘要聚合窗口（分钟）', 'digestMins', cfg.digestMins || 0,
+          $${selectField('免打扰结束', 'quietEnd', String(quietEnd), hourOpts)}
+          $${field('摘要聚合窗口（分钟）', 'digestMins', cfg.digestMins || 0,
             { type: 'number', hint: '0 = 逐条发送；5–1440 内的告警合并为一条摘要' })}
-          ${field('到期提醒提前天数', 'expiryDays', cfg.expiryDays == null ? 7 : cfg.expiryDays,
-            { type: 'number', hint: '-1 关闭；0 表示仅到期当天提醒' })}
-        </div>
-        <label class="field" data-s="margin-top:10px">
-          <span class="field-label">未确认升级渠道（可多选，留空 = 沿用规则自己的渠道）</span>
-          <select name="nEscalateChannels" multiple size="3">
-            ${(cfg.channels || []).map((c) => `<option value="${esc(c.id)}"${(cfg.escalateChannels || []).includes(c.id) ? ' selected' : ''}>${esc(c.name || c.type)}（${esc(c.type)}${c.enabled ? '' : '，已停用'}）</option>`).join('')}
-          </select>
-          <span class="field-hint">仅在「未确认升级阈值」大于 0 时生效；留空表示升级提醒仍发到触发规则的通知渠道。已确认的告警不会再提醒或升级。</span>
-        </label>
-        <p class="field-hint" data-s="margin:6px 0 0">
-          免打扰期间严重告警与恢复通知仍会发送；普通告警延后到窗口结束。窗口跨午夜时（例如 22 → 7）自动按次日计算。
-        </p>
-        <div class="sub-title" data-s="margin:16px 0 10px">消息模板</div>
-        <div class="form-grid">
-          <label class="field">
-            <span class="field-label">标题模板</span>
-            <input name="titleFormat" value="${esc(cfg.titleFormat || '')}" maxlength="500" placeholder="留空使用默认标题">
-            <span class="field-hint">可用变量：{status} {node} {title} {rule} {value} {severity} {time}</span>
-          </label>
-          <label class="field">
-            <span class="field-label">正文模板</span>
-            <input name="bodyFormat" value="${esc(cfg.bodyFormat || '')}" maxlength="2000" placeholder="留空使用默认正文">
-            <span class="field-hint">可用变量：{status} {node} {title} {rule} {value} {detail} {time} {link}</span>
-          </label>
-        </div>
-        <div class="sub-title" data-s="margin:16px 0 10px">运行报告</div>
-        <div class="form-grid">
-          ${checkbox('每日运行报告', 'reportDaily', !!cfg.reportDaily)}
-          ${checkbox('每周运行报告（周一）', 'reportWeekly', !!cfg.reportWeekly)}
-          ${checkbox('每月运行报告（1 日）', 'reportMonthly', !!cfg.reportMonthly)}
-          ${selectField('报告发送时间', 'reportHour', String(cfg.reportHour == null ? 9 : cfg.reportHour), hourOpts)}
-        </div>
-        <p class="field-hint" data-s="margin:6px 0 0">报告经由通知通道发送，包含节点状态、均值、活跃告警、流量、成本与 30 天内到期资产。</p>
-      </div>
-
-      <div id="chList"></div>
-
-      <div class="panel panel-pad">
-        <div class="ch-add">
-          <select id="chType">
-            ${defs.map((d) => `<option value="${esc(d.type)}">${esc(d.label)}</option>`).join('')}
-          </select>
-          <button class="btn" id="addCh" type="button">＋ 添加通道</button>
-          <span data-s="flex:1"></span>
-          <button class="btn" id="testAll" type="button">测试全部</button>
-          <button class="btn primary" id="saveNotify" type="button">保存通知配置</button>
-        </div>
-        <p class="field-hint" id="chDesc" data-s="margin:8px 0 0">${esc((defs[0] || {}).desc || '')}</p>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">通知队列</h2>
-        ${sectionActions(`待投递 ${qStats.pending || 0} · 失败 ${qStats.failed || 0} · 已送达 ${qStats.sent || 0} · 重试 ${qStats.retries || 0} · 拒收 ${qStats.rejected || 0}`, '<button class="btn sm" id="qJobsAllBtn">全部记录</button>')}
-      </div>
-      <div class="table-wrap"><table class="queue-table" data-page-size="10">
-        <thead><tr><th>状态</th><th>通知</th><th>规则 / 节点</th><th class="num" title="已投递尝试次数">尝试</th><th>创建时间</th><th>最近错误</th><th class="num">操作</th></tr></thead>
-        <tbody>${qJobs.map((j) => {
+          $${field('到期提醒提前天数', 'expiryDays', cfg.expiryDays == null ? 7 : cfg.expiryDays,
+            { type: 'number', hint: '-1 关闭；0 表示仅到期当天提醒' })}${tr("\n        </div>\n        <label class=\"field\" data-s=\"margin-top:10px\">\n          <span class=\"field-label\">未确认升级渠道（可多选，留空 = 沿用规则自己的渠道）</span>\n          <select name=\"nEscalateChannels\" multiple size=\"3\">\n            ")}${(cfg.channels || []).map((c) => `<option value="${esc(c.id)}"${(cfg.escalateChannels || []).includes(c.id) ? ' selected' : ''}>${esc(c.name || c.type)}（${esc(c.type)}${c.enabled ? '' : '，已停用'}）</option>`).join('')}${tr("\n          </select>\n          <span class=\"field-hint\">仅在「未确认升级阈值」大于 0 时生效；留空表示升级提醒仍发到触发规则的通知渠道。已确认的告警不会再提醒或升级。</span>\n        </label>\n        <p class=\"field-hint\" data-s=\"margin:6px 0 0\">\n          免打扰期间严重告警与恢复通知仍会发送；普通告警延后到窗口结束。窗口跨午夜时（例如 22 → 7）自动按次日计算。\n        </p>\n        <div class=\"sub-title\" data-s=\"margin:16px 0 10px\">消息模板</div>\n        <div class=\"form-grid\">\n          <label class=\"field\">\n            <span class=\"field-label\">标题模板</span>\n            <input name=\"titleFormat\" value=\"")}${esc(cfg.titleFormat || '')}${tr("\" maxlength=\"500\" placeholder=\"留空使用默认标题\">\n            <span class=\"field-hint\">可用变量：{status} {node} {title} {rule} {value} {severity} {time}</span>\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">正文模板</span>\n            <input name=\"bodyFormat\" value=\"")}${esc(cfg.bodyFormat || '')}${tr("\" maxlength=\"2000\" placeholder=\"留空使用默认正文\">\n            <span class=\"field-hint\">可用变量：{status} {node} {title} {rule} {value} {detail} {time} {link}</span>\n          </label>\n        </div>\n        <div class=\"sub-title\" data-s=\"margin:16px 0 10px\">运行报告</div>\n        <div class=\"form-grid\">\n          ")}${checkbox('每日运行报告', 'reportDaily', !!cfg.reportDaily)}
+          $${checkbox('每周运行报告（周一）', 'reportWeekly', !!cfg.reportWeekly)}
+          $${checkbox('每月运行报告（1 日）', 'reportMonthly', !!cfg.reportMonthly)}
+          $${selectField('报告发送时间', 'reportHour', String(cfg.reportHour == null ? 9 : cfg.reportHour), hourOpts)}${tr("\n        </div>\n        <p class=\"field-hint\" data-s=\"margin:6px 0 0\">报告经由通知通道发送，包含节点状态、均值、活跃告警、流量、成本与 30 天内到期资产。</p>\n      </div>\n\n      <div id=\"chList\"></div>\n\n      <div class=\"panel panel-pad\">\n        <div class=\"ch-add\">\n          <select id=\"chType\">\n            ")}${defs.map((d) => `<option value="${esc(d.type)}">${esc(d.label)}</option>`).join('')}${tr("\n          </select>\n          <button class=\"btn\" id=\"addCh\" type=\"button\">＋ 添加通道</button>\n          <span data-s=\"flex:1\"></span>\n          <button class=\"btn\" id=\"testAll\" type=\"button\">测试全部</button>\n          <button class=\"btn primary\" id=\"saveNotify\" type=\"button\">保存通知配置</button>\n        </div>\n        <p class=\"field-hint\" id=\"chDesc\" data-s=\"margin:8px 0 0\">")}${esc((defs[0] || {}).desc || '')}${tr("</p>\n      </div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">通知队列</h2>\n        ")}${sectionActions(`待投递 ${qStats.pending || 0} · 失败 ${qStats.failed || 0} · 已送达 ${qStats.sent || 0} · 重试 ${qStats.retries || 0} · 拒收 ${qStats.rejected || 0}`, '<button class="btn sm" id="qJobsAllBtn">全部记录</button>')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"queue-table\" data-page-size=\"10\">\n        <thead><tr><th>状态</th><th>通知</th><th>规则 / 节点</th><th class=\"num\" title=\"已投递尝试次数\">尝试</th><th>创建时间</th><th>最近错误</th><th class=\"num\">操作</th></tr></thead>\n        <tbody>")}${qJobs.map((j) => {
           const [cls, label] = qBadge[j.status] || ['mute', j.status];
           const canRetry = j.status === 'failed' || j.status === 'suppressed';
           return `<tr>
@@ -604,69 +391,23 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
             <td data-s="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.lastError || '')}">${esc(j.lastError || '—')}</td>
             <td class="num">${canRetry ? `<button class="btn tiny" data-retry-job="${esc(j.id)}">重试</button>` : '<span class="state-text">—</span>'}</td>
           </tr>`;
-        }).join('') || `<tr><td colspan="7"><div class="empty">队列为空</div></td></tr>`}</tbody>
-      </table></div>
-      <p class="field-hint" data-s="margin:8px 0 0">
-        失败或被静默拦截的任务可在修复通道后手动重试，重试会重置尝试次数；此处仅显示最近 100 条，
-        更早的记录用「全部记录」分页查看，累计计数见 /metrics。
-      </p>
-    </section>
-
-    <section class="section" id="heartbeatSection">
-      <div class="section-head">
-        <h2 class="section-title">心跳监控（被动监测）</h2>
-        ${sectionActions('外部脚本 / 定时任务 / 设备定期调用公开 URL；超时未上报触发「心跳超时未上报」规则', '<button class="btn sm primary" id="hbAddBtn" type="button">＋ 新增心跳项</button>')}
-      </div>
-      <div id="hbPanel"></div>
-    </section>
-
-    <section class="section" id="vantageSection">
-      <div class="section-head">
-        <h2 class="section-title">多视角探测节点</h2>
-        ${sectionActions('独立 worker 从其他网络位置探测同一批服务；只拉取目标并上报结果，不复用 Agent 通道', '<button class="btn sm primary" id="vgAddBtn" type="button">＋ 新增探测节点</button>')}
+        }).join('') || `<tr><td colspan="7"><div class="empty">队列为空</div></td></tr>`}${tr("</tbody>\n      </table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">\n        失败或被静默拦截的任务可在修复通道后手动重试，重试会重置尝试次数；此处仅显示最近 100 条，\n        更早的记录用「全部记录」分页查看，累计计数见 /metrics。\n      </p>\n    </section>\n\n    <section class=\"section\" id=\"heartbeatSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">心跳监控（被动监测）</h2>\n        ")}${sectionActions('外部脚本 / 定时任务 / 设备定期调用公开 URL；超时未上报触发「心跳超时未上报」规则', '<button class="btn sm primary" id="hbAddBtn" type="button">＋ 新增心跳项</button>')}${tr("\n      </div>\n      <div id=\"hbPanel\"></div>\n    </section>\n\n    <section class=\"section\" id=\"vantageSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">多视角探测节点</h2>\n        ")}${sectionActions('独立 worker 从其他网络位置探测同一批服务；只拉取目标并上报结果，不复用 Agent 通道', '<button class="btn sm primary" id="vgAddBtn" type="button">＋ 新增探测节点</button>')}
       </div>
       <div id="vgPanel"></div>
     </section>
     </div>
 
-    <div class="tab-page${tabId === 'webhooks' ? ' active' : ''}" data-tp="webhooks" id="tp-webhooks" role="tabpanel" aria-labelledby="stab-webhooks">
-    <section class="section" id="webhookSection">
-      <div class="section-head">
-        <h2 class="section-title">事件订阅（Webhook）</h2>
-        ${sectionActions('事件发生时向订阅地址发送带 HMAC 签名的 JSON POST；失败自动退避重试', '<button class="btn sm" id="whRefreshBtn" type="button">刷新</button><button class="btn sm primary" id="whAddBtn" type="button">＋ 新增订阅</button>')}
-      </div>
-      <div id="whPanel"><div class="panel panel-pad"><div class="empty">正在读取事件订阅…</div></div></div>
-      <div id="whDeliveries" data-s="margin-top:14px"></div>
-    </section>
-    </div>
-
-    <div class="tab-page${tabId === 'account' ? ' active' : ''}" data-tp="account" id="tp-account" role="tabpanel" aria-labelledby="stab-account">
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">管理员账号</h2>
-        <span class="section-meta">密码仅以 PBKDF2 哈希保存在服务端</span>
-      </div>
-      <div class="panel panel-pad account-panel">
-        <span class="account-avatar" aria-hidden="true">${esc(accountInitial)}</span>
+    <div class="tab-page$${tabId === 'webhooks' ? ' active' : ''}${tr("\" data-tp=\"webhooks\" id=\"tp-webhooks\" role=\"tabpanel\" aria-labelledby=\"stab-webhooks\">\n    <section class=\"section\" id=\"webhookSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">事件订阅（Webhook）</h2>\n        ")}${sectionActions('事件发生时向订阅地址发送带 HMAC 签名的 JSON POST；失败自动退避重试', '<button class="btn sm" id="whRefreshBtn" type="button">刷新</button><button class="btn sm primary" id="whAddBtn" type="button">＋ 新增订阅</button>')}${tr("\n      </div>\n      <div id=\"whPanel\"><div class=\"panel panel-pad\"><div class=\"empty\">正在读取事件订阅…</div></div></div>\n      <div id=\"whDeliveries\" data-s=\"margin-top:14px\"></div>\n    </section>\n    </div>\n\n    <div class=\"tab-page")}${tabId === 'account' ? ' active' : ''}${tr("\" data-tp=\"account\" id=\"tp-account\" role=\"tabpanel\" aria-labelledby=\"stab-account\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">管理员账号</h2>\n        <span class=\"section-meta\">密码仅以 PBKDF2 哈希保存在服务端</span>\n      </div>\n      <div class=\"panel panel-pad account-panel\">\n        <span class=\"account-avatar\" aria-hidden=\"true\">")}${esc(accountInitial)}</span>
         <div class="account-info">
-          <div class="account-name">${esc(accountName)}</div>
-          <div class="field-hint">${esc(accountEmail)} · 会话有效期 7 天</div>
-        </div>
-        <div class="account-actions">
-          ${owner ? `<button class="btn" id="editAccountBtn" type="button">编辑账号</button>
-          <button class="btn" id="changePasswordBtn" type="button">修改密码</button>` : ''}
-          <a class="btn" href="/status" target="_blank" rel="noopener">公开状态页 ↗</a>
-          <button class="btn danger" id="logoutBtn" type="button">退出登录</button>
-        </div>
-      </div>
-      <p class="field-hint section-hint">
-        ${owner
+          <div class="account-name">$${esc(accountName)}</div>
+          <div class="field-hint">$${esc(accountEmail)}${tr(" · 会话有效期 7 天</div>\n        </div>\n        <div class=\"account-actions\">\n          ")}${owner ? `<button class="btn" id="editAccountBtn" type="button">编辑账号</button>
+          <button class="btn" id="changePasswordBtn" type="button">修改密码</button>` : ''}${tr("\n          <a class=\"btn\" href=\"/status\" target=\"_blank\" rel=\"noopener\">公开状态页 ↗</a>\n          <button class=\"btn danger\" id=\"logoutBtn\" type=\"button\">退出登录</button>\n        </div>\n      </div>\n      <p class=\"field-hint section-hint\">\n        ")}${owner
     ? '账号资料与密码可在此直接修改，保存时需验证当前密码；修改后当前浏览器自动续签，其他设备需重新登录。忘记密码时需在服务器上停止服务，执行 <code>rollcall-server -reset-admin-password</code> 重置一次后再启动（见 README「重置管理员密码」）。'
     : `团队成员账号的角色、邮箱、密码与启用状态由主账号在下方「团队成员」中管理；当前角色为 <b>${esc(ROLE_LABELS[userRole()] || userRole())}</b>。`}
       </p>
     </section>
 
-    ${owner ? `<section class="section" id="teamSection">
+    $${owner ? `<section class="section" id="teamSection">
       <div class="section-head">
         <h2 class="section-title">团队成员</h2>
         ${sectionActions(`多用户与角色：管理员 / 运维 / 只读（最多 ${esc(String(teamMax))} 个）；成员使用独立密码登录，改密、改角色或禁用会立即使其旧会话失效`, '<button class="btn sm primary" id="teamAddBtn" type="button">＋ 新建成员</button>')}
@@ -677,14 +418,11 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
       </table></div>
     </section>` : ''}
 
-    ${owner ? ssoSectionHTML(sso || {}) : ''}
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">安全与自动化</h2>
-        <span class="section-meta">${owner ? '两步验证与范围化 API 令牌' : '范围化 API 令牌'}</span>
+    $${owner ? ssoSectionHTML(sso || {}) : ''}
+    $${owner ? samlSectionHTML(saml || {}) : ''}
+    $${owner ? rolesSectionHTML(rolesCfg || {}) : ''}${tr("\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">安全与自动化</h2>\n        <span class=\"section-meta\">")}${owner ? '两步验证与范围化 API 令牌' : '范围化 API 令牌'}</span>
       </div>
-      ${owner ? `<div class="panel panel-pad inline-panel">
+      $${owner ? `<div class="panel panel-pad inline-panel">
         <span class="badge ${totpOn ? 'ok' : 'mute'}">${totpOn ? '两步验证已启用' : '两步验证未启用'}</span>
         <span class="section-meta">登录时在密码之外额外校验身份验证器动态码（TOTP，30 秒轮换）。</span>
         <button class="btn ${totpOn ? 'danger' : 'primary'}" id="totpBtn" type="button">${totpOn ? '停用两步验证' : '启用两步验证'}</button>
@@ -704,142 +442,29 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           </div>`).join('')}</div>` : ''}
       </div>` : ''}
       <div class="panel panel-pad inline-panel">
-        <span class="badge ${repSec && repSec.requireSignature ? 'ok' : 'mute'}">${repSec && repSec.requireSignature ? '已要求签名上报' : '未强制签名上报'}</span>
-        <span class="section-meta">
-          上报带时间戳与 HMAC-SHA256 签名，服务端只接受 ±${repSec ? repSec.windowSeconds : 90} 秒内的请求，重复 nonce 直接拒绝。
-          关闭时未签名的旧 Agent 仍可上报${repSec && repSec.signedCount ? `（当前 ${repSec.signedCount} 台已签名` : ''}${repSec && (repSec.unsignedNodes || []).length ? `，未签名：${esc((repSec.unsignedNodes || []).join('、'))}）` : repSec && repSec.signedCount ? '）' : ''}。
+        <span class="badge $${repSec && repSec.requireSignature ? 'ok' : 'mute'}">$${repSec && repSec.requireSignature ? '已要求签名上报' : '未强制签名上报'}${tr("</span>\n        <span class=\"section-meta\">\n          上报带时间戳与 HMAC-SHA256 签名，服务端只接受 ±")}${repSec ? repSec.windowSeconds : 90}${tr(" 秒内的请求，重复 nonce 直接拒绝。\n          关闭时未签名的旧 Agent 仍可上报")}${repSec && repSec.signedCount ? `（当前 ${repSec.signedCount} 台已签名` : ''}$${repSec && (repSec.unsignedNodes || []).length ? `，未签名：${esc((repSec.unsignedNodes || []).join('、'))}）` : repSec && repSec.signedCount ? '）' : ''}。
         </span>
-        <button class="btn ${repSec && repSec.requireSignature ? 'danger' : 'primary'}" id="repSigBtn" type="button">${repSec && repSec.requireSignature ? '取消强制' : '要求签名上报'}</button>
-      </div>
-      <div class="panel panel-pad">
-        <div class="toolbar token-form">
-          <input id="tokenName" type="text" maxlength="64" placeholder="令牌名称，例如 CI 只读" class="w-name">
-          <select id="tokenScope">
-            <option value="read">只读（read）</option>
-            <option value="admin">管理（admin）</option>
-          </select>
-          <input id="tokenPaths" type="text" maxlength="400" placeholder="路径限定（可选，逗号分隔）" class="w-paths">
-          <select id="tokenTTL">
-            <option value="30">30 分钟</option>
-            <option value="120">2 小时</option>
-            <option value="1440">24 小时</option>
-            <option value="10080">7 天</option>
-            <option value="43200" selected>30 天</option>
-            <option value="0">永不过期</option>
-          </select>
-          <button class="btn primary" id="createTokenBtn" type="button">创建令牌</button>
-        </div>
-        <p class="field-hint section-hint">
-          使用 <code>Authorization: Bearer rct_…</code> 调用 API；令牌只保存 SHA-256 摘要，明文仅在创建时显示一次。
-          管理范围可执行写操作，请仅授予可信自动化。路径限定可把令牌收窄到
-          <code>/api/overview</code>、<code>/api/nodes/n1</code> 等前缀（留空=全部）。
-        </p>
-        <div class="table-wrap"><table class="queue-table" data-page-size="10">
-          <thead><tr><th>名称</th><th>前缀</th><th>范围</th><th>路径限定</th><th>创建时间</th><th>过期时间</th><th>最近使用</th><th class="num">操作</th></tr></thead>
-          <tbody>${tokenRows}</tbody>
+        <button class="btn $${repSec && repSec.requireSignature ? 'danger' : 'primary'}" id="repSigBtn" type="button">$${repSec && repSec.requireSignature ? '取消强制' : '要求签名上报'}${tr("</button>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div class=\"toolbar token-form\">\n          <input id=\"tokenName\" type=\"text\" maxlength=\"64\" placeholder=\"令牌名称，例如 CI 只读\" class=\"w-name\">\n          <select id=\"tokenScope\">\n            <option value=\"read\">只读（read）</option>\n            <option value=\"admin\">管理（admin）</option>\n          </select>\n          <input id=\"tokenPaths\" type=\"text\" maxlength=\"400\" placeholder=\"路径限定（可选，逗号分隔）\" class=\"w-paths\">\n          <select id=\"tokenTTL\">\n            <option value=\"30\">30 分钟</option>\n            <option value=\"120\">2 小时</option>\n            <option value=\"1440\">24 小时</option>\n            <option value=\"10080\">7 天</option>\n            <option value=\"43200\" selected>30 天</option>\n            <option value=\"0\">永不过期</option>\n          </select>\n          <button class=\"btn primary\" id=\"createTokenBtn\" type=\"button\">创建令牌</button>\n        </div>\n        <p class=\"field-hint section-hint\">\n          使用 <code>Authorization: Bearer rct_…</code> 调用 API；令牌只保存 SHA-256 摘要，明文仅在创建时显示一次。\n          管理范围可执行写操作，请仅授予可信自动化。路径限定可把令牌收窄到\n          <code>/api/overview</code>、<code>/api/nodes/n1</code> 等前缀（留空=全部）。\n        </p>\n        <div class=\"table-wrap\"><table class=\"queue-table\" data-page-size=\"10\">\n          <thead><tr><th>名称</th><th>前缀</th><th>范围</th><th>路径限定</th><th>创建时间</th><th>过期时间</th><th>最近使用</th><th class=\"num\">操作</th></tr></thead>\n          <tbody>")}${tokenRows}</tbody>
         </table></div>
       </div>
     </section>
     </div>
 
-    <div class="tab-page${tabId === 'appearance' ? ' active' : ''}" data-tp="appearance" id="tp-appearance" role="tabpanel" aria-labelledby="stab-appearance">
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">外观主题</h2>
-        <span class="section-meta">仅固定字段，不下发 CSS 文本</span>
-      </div>
-      <div class="panel panel-pad">
-        <form id="themeForm" class="form-grid">
-          ${selectField('默认模式', 'mode', themeCfg.mode || 'auto',
-            [{ v: 'auto', t: '跟随系统' }, { v: 'light', t: '浅色' }, { v: 'dark', t: '深色' }])}
-          <label class="field">
-            <span class="field-label">浅色强调色</span>
-            <input type="color" name="accent" value="${esc(themeCfg.accent || THEME_DEFAULT_ACCENT)}">
+    <div class="tab-page$${tabId === 'appearance' ? ' active' : ''}${tr("\" data-tp=\"appearance\" id=\"tp-appearance\" role=\"tabpanel\" aria-labelledby=\"stab-appearance\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">外观主题</h2>\n        <span class=\"section-meta\">仅固定字段，不下发 CSS 文本</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <form id=\"themeForm\" class=\"form-grid\">\n          ")}${selectField('默认模式', 'mode', themeCfg.mode || 'auto',
+            [{ v: 'auto', t: '跟随系统' }, { v: 'light', t: '浅色' }, { v: 'dark', t: '深色' }])}${tr("\n          <label class=\"field\">\n            <span class=\"field-label\">浅色强调色</span>\n            <input type=\"color\" name=\"accent\" value=\"")}${esc(themeCfg.accent || THEME_DEFAULT_ACCENT)}${tr("\">\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">深色强调色</span>\n            <input type=\"color\" name=\"accentDark\" value=\"")}${esc(themeCfg.accentDark || THEME_DEFAULT_ACCENT_DARK)}${tr("\">\n          </label>\n          <label class=\"field\">\n            <span class=\"field-label\">圆角（px）</span>\n            <input type=\"number\" name=\"radius\" min=\"0\" max=\"24\" value=\"")}${themeCfg.radius == null ? 10 : esc(themeCfg.radius)}">
           </label>
-          <label class="field">
-            <span class="field-label">深色强调色</span>
-            <input type="color" name="accentDark" value="${esc(themeCfg.accentDark || THEME_DEFAULT_ACCENT_DARK)}">
-          </label>
-          <label class="field">
-            <span class="field-label">圆角（px）</span>
-            <input type="number" name="radius" min="0" max="24" value="${themeCfg.radius == null ? 10 : esc(themeCfg.radius)}">
-          </label>
-          ${checkbox('紧凑布局', 'themeCompact', !!themeCfg.compact)}
-          <div class="form-actions">
-            <button class="btn" type="button" id="themePreview">预览</button>
-            <button class="btn" type="button" id="themeReset">恢复默认</button>
-            <button class="btn primary" type="submit">保存外观</button>
-          </div>
-        </form>
-        <p class="field-hint section-hint">
-          强调色、圆角与紧凑密度对仪表盘和公开状态页生效；默认模式只是访客的初始值，右上角手动切换过则优先本机选择。
-        </p>
-      </div>
-      <div class="panel panel-pad" data-s="margin-top:10px">
-        <form id="themePackForm" class="form-grid">
-          ${selectField('公开状态页主题包', 'statusTheme', themePacks.active || '', packOpts)}
-          <div class="form-actions">
-            <button class="btn" type="button" id="themePackRefresh">重新扫描</button>
-            <button class="btn primary" type="submit">应用主题包</button>
-          </div>
-        </form>
-        <p class="field-hint section-hint">
-          主题包放在 <code>${esc(themeDirHint)}</code>：每个目录一个 <code>theme.json</code>，
-          可含 <code>status.css</code> 与 <code>status.js</code>（至少一个），仅作用于公开状态页。
-          <strong>主题脚本与站点同源运行，安装主题等同授予管理员权限，只使用可信来源。</strong>
-        </p>
-        ${themePacks.warning ? `<p class="field-hint" data-s="color:var(--warn)">${esc(themePacks.warning)}</p>` : ''}
-        ${badPacks.length ? `<p class="field-hint" data-s="color:var(--warn)">未通过校验：${badPacks.map((p) => esc(p.name) + '（' + esc(p.error) + '）').join('；')}</p>` : ''}
+          $${checkbox('紧凑布局', 'themeCompact', !!themeCfg.compact)}${tr("\n          <div class=\"form-actions\">\n            <button class=\"btn\" type=\"button\" id=\"themePreview\">预览</button>\n            <button class=\"btn\" type=\"button\" id=\"themeReset\">恢复默认</button>\n            <button class=\"btn primary\" type=\"submit\">保存外观</button>\n          </div>\n        </form>\n        <p class=\"field-hint section-hint\">\n          强调色、圆角与紧凑密度对仪表盘和公开状态页生效；默认模式只是访客的初始值，右上角手动切换过则优先本机选择。\n        </p>\n      </div>\n      <div class=\"panel panel-pad\" data-s=\"margin-top:10px\">\n        <form id=\"themePackForm\" class=\"form-grid\">\n          ")}${selectField('公开状态页主题包', 'statusTheme', themePacks.active || '', packOpts)}${tr("\n          <div class=\"form-actions\">\n            <button class=\"btn\" type=\"button\" id=\"themePackRefresh\">重新扫描</button>\n            <button class=\"btn primary\" type=\"submit\">应用主题包</button>\n          </div>\n        </form>\n        <p class=\"field-hint section-hint\">\n          主题包放在 <code>")}${esc(themeDirHint)}${tr("</code>：每个目录一个 <code>theme.json</code>，\n          可含 <code>status.css</code> 与 <code>status.js</code>（至少一个），仅作用于公开状态页。\n          <strong>主题脚本与站点同源运行，安装主题等同授予管理员权限，只使用可信来源。</strong>\n        </p>\n        ")}${themePacks.warning ? `<p class="field-hint" data-s="color:var(--warn)">${esc(themePacks.warning)}</p>` : ''}
+        $${badPacks.length ? `<p class="field-hint" data-s="color:var(--warn)">未通过校验：${badPacks.map((p) => esc(p.name) + '（' + esc(p.error) + '）').join('；')}</p>` : ''}
       </div>
     </section>
 
     </div>
 
-    <div class="tab-page${tabId === 'storage' ? ' active' : ''}" data-tp="storage" id="tp-storage" role="tabpanel" aria-labelledby="stab-storage">
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">加密备份与恢复</h2>
-        <span class="section-meta">AES-256-GCM · 仅配置文件，不含监控历史</span>
-      </div>
-      <div class="panel panel-pad">
-        <div class="grid-2">
-          <div>
-            <div class="sub-title">导出备份</div>
-            <div class="form-grid">
-              ${field('备份密码', 'backupPwd', '', { type: 'password', hint: '至少 8 个字符；恢复时需要同一密码' })}
-            </div>
-            <div class="form-actions start">
-              <button class="btn primary" id="backupBtn" type="button">下载加密备份</button>
-            </div>
-          </div>
-          <div>
-            <div class="sub-title">导入备份</div>
-            <div class="form-grid">
-              ${field('备份密码', 'restorePwd', '', { type: 'password' })}
-              <label class="field">
-                <span class="field-label">备份文件（.rcbk）</span>
-                <input type="file" id="restoreFile" accept=".rcbk,text/plain">
-              </label>
-              ${checkbox('我确认导入会覆盖备份中包含的配置项', 'restoreConfirm', false)}
-            </div>
-            <div class="form-actions start">
-              <button class="btn danger" id="restoreBtn" type="button">导入并覆盖配置</button>
-            </div>
-          </div>
-        </div>
-        <p class="field-hint section-hint">
-          备份包含节点、探测、规则、静默、续费、设置（含节点令牌）与聚合监控历史（v1.42.0 起，365 天可用率/负载曲线）。
-          导入会整体覆盖以上内容；告警记录与通知队列不在备份内。导入后通知配置与节点令牌立即生效，请妥善保管备份文件与密码。
-        </p>
-      </div>
-      <div class="panel panel-pad" data-s="margin-top:10px">
-        <div class="section-head" data-s="margin-bottom:10px">
-          <div class="sub-title">自动备份</div>
-          <span class="badge ${ab.enabled ? 'ok' : 'mute'}">${ab.enabled ? '已启用' : '未启用'}</span>
-          ${sectionActions(ab.enabled ? `每 ${dur(ab.intervalSeconds || 86400)} · 保留 ${ab.keep || 0} 份` : '',
+    <div class="tab-page$${tabId === 'storage' ? ' active' : ''}${tr("\" data-tp=\"storage\" id=\"tp-storage\" role=\"tabpanel\" aria-labelledby=\"stab-storage\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">加密备份与恢复</h2>\n        <span class=\"section-meta\">AES-256-GCM · 仅配置文件，不含监控历史</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div class=\"grid-2\">\n          <div>\n            <div class=\"sub-title\">导出备份</div>\n            <div class=\"form-grid\">\n              ")}${field('备份密码', 'backupPwd', '', { type: 'password', hint: '至少 8 个字符；恢复时需要同一密码' })}${tr("\n            </div>\n            <div class=\"form-actions start\">\n              <button class=\"btn primary\" id=\"backupBtn\" type=\"button\">下载加密备份</button>\n            </div>\n          </div>\n          <div>\n            <div class=\"sub-title\">导入备份</div>\n            <div class=\"form-grid\">\n              ")}${field('备份密码', 'restorePwd', '', { type: 'password' })}${tr("\n              <label class=\"field\">\n                <span class=\"field-label\">备份文件（.rcbk）</span>\n                <input type=\"file\" id=\"restoreFile\" accept=\".rcbk,text/plain\">\n              </label>\n              ")}${checkbox('我确认导入会覆盖备份中包含的配置项', 'restoreConfirm', false)}${tr("\n            </div>\n            <div class=\"form-actions start\">\n              <button class=\"btn danger\" id=\"restoreBtn\" type=\"button\">导入并覆盖配置</button>\n            </div>\n          </div>\n        </div>\n        <p class=\"field-hint section-hint\">\n          备份包含节点、探测、规则、静默、续费、设置（含节点令牌）与聚合监控历史（v1.42.0 起，365 天可用率/负载曲线）。\n          导入会整体覆盖以上内容；告警记录与通知队列不在备份内。导入后通知配置与节点令牌立即生效，请妥善保管备份文件与密码。\n        </p>\n      </div>\n      <div class=\"panel panel-pad\" data-s=\"margin-top:10px\">\n        <div class=\"section-head\" data-s=\"margin-bottom:10px\">\n          <div class=\"sub-title\">自动备份</div>\n          <span class=\"badge ")}${ab.enabled ? 'ok' : 'mute'}">$${ab.enabled ? '已启用' : '未启用'}</span>
+          $${sectionActions(ab.enabled ? `每 ${dur(ab.intervalSeconds || 86400)} · 保留 ${ab.keep || 0} 份` : '',
             ab.enabled ? '<button class="btn tiny primary" id="autoBackupRun" type="button">立即备份</button>' : '')}
         </div>
-        ${ab.enabled ? `
+        $${ab.enabled ? `
           <div class="grid-2" data-s="gap:18px">
             <div>
               <div class="kv-row"><span class="kv-key">最近运行</span><span class="kv-val">${ab.lastAt ? clock(ab.lastAt) : '尚未运行'}</span></div>
@@ -859,17 +484,12 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
             自动备份使用服务端配置的备份密码加密，写入前会解密回读比对，确认文件可用后才计为成功；失败会进入通知队列。
             调整间隔与保留份数请修改服务端启动参数 <code class="code-inline">-backup-interval</code> / <code class="code-inline">-backup-keep</code>。
           </p>` : `
-          <p class="field-hint section-hint">${esc(ab.reason || '未启用：启动时需提供备份密码（-backup-password-file 或 ROLLCALL_BACKUP_PASSWORD）。')}</p>`}
-      </div>
-      <div class="panel panel-pad" data-s="margin-top:10px" id="remoteBackupPanel">
-        <div class="section-head" data-s="margin-bottom:10px">
-          <div class="sub-title">异地备份</div>
-          <span class="badge ${rbOn && rbStatus.enabled ? 'ok' : 'mute'}">${rbOn && rbStatus.enabled ? '已启用 · ' + (rbCfg.kind === 's3' ? 'S3 兼容' : 'WebDAV') : '未启用'}</span>
-          ${sectionActions(rbOn && rbStatus.enabled ? `远端保留 ${rbCfg.keep || 14} 份` : '',
+          <p class="field-hint section-hint">${esc(ab.reason || '未启用：启动时需提供备份密码（-backup-password-file 或 ROLLCALL_BACKUP_PASSWORD）。')}</p>`}${tr("\n      </div>\n      <div class=\"panel panel-pad\" data-s=\"margin-top:10px\" id=\"remoteBackupPanel\">\n        <div class=\"section-head\" data-s=\"margin-bottom:10px\">\n          <div class=\"sub-title\">异地备份</div>\n          <span class=\"badge ")}${rbOn && rbStatus.enabled ? 'ok' : 'mute'}">$${rbOn && rbStatus.enabled ? '已启用 · ' + (rbCfg.kind === 's3' ? 'S3 兼容' : 'WebDAV') : '未启用'}</span>
+          $${sectionActions(rbOn && rbStatus.enabled ? `远端保留 ${rbCfg.keep || 14} 份` : '',
             rbOn && rbStatus.enabled ? '<button class="btn tiny primary" id="rbRunBtn" type="button">立即上传</button> <button class="btn tiny" id="rbListBtn" type="button">远端恢复</button>' : '')}
         </div>
-        ${!rbAuto ? '<p class="field-hint" data-s="color:var(--warn)">自动备份未启用：需要先在服务端配置备份密码（-backup-password-file 或 ROLLCALL_BACKUP_PASSWORD），启用后才能保存并上传到远端。</p>' : ''}
-        ${rbOn && rbStatus.enabled ? `
+        $${!rbAuto ? '<p class="field-hint" data-s="color:var(--warn)">自动备份未启用：需要先在服务端配置备份密码（-backup-password-file 或 ROLLCALL_BACKUP_PASSWORD），启用后才能保存并上传到远端。</p>' : ''}
+        $${rbOn && rbStatus.enabled ? `
           <div class="grid-2" data-s="gap:18px;margin-bottom:10px">
             <div>
               <div class="kv-row"><span class="kv-key">最近上传</span><span class="kv-val">${rbStatus.lastAt ? clock(rbStatus.lastAt) : '尚未上传'}</span></div>
@@ -881,100 +501,16 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
             </div>
           </div>` : ''}
         <form id="rbForm" class="form-grid">
-          ${selectField('类型', 'rbKind', rbKindNow, [{ v: '', t: '关闭' }, { v: 'webdav', t: 'WebDAV（Nextcloud / 坚果云 / Alist 等）' }, { v: 's3', t: 'S3 兼容（R2 / OSS / COS / MinIO / B2）' }])}
-          ${field('远端保留份数', 'rbKeep', rbCfg.keep || 14, { type: 'number', hint: '1–365；超出后自动删除最旧的远端备份' })}
-          <div class="field" id="rbDavFields">
-            <label class="field"><span class="field-label">WebDAV 地址</span><input name="rbUrl" value="${esc(rbCfg.url || '')}" placeholder="https://dav.example.com/path/to/rollcall"></label>
-            <label class="field"><span class="field-label">用户名</span><input name="rbUser" value="${esc(rbCfg.username || '')}" autocomplete="off"></label>
-            <label class="field"><span class="field-label">密码 / 应用专用密码</span><input name="rbPass" type="password" value="${esc(rbCfg.password || '')}" autocomplete="new-password"></label>
+          $${selectField('类型', 'rbKind', rbKindNow, [{ v: '', t: '关闭' }, { v: 'webdav', t: 'WebDAV（Nextcloud / 坚果云 / Alist 等）' }, { v: 's3', t: 'S3 兼容（R2 / OSS / COS / MinIO / B2）' }])}
+          $${field('远端保留份数', 'rbKeep', rbCfg.keep || 14, { type: 'number', hint: '1–365；超出后自动删除最旧的远端备份' })}${tr("\n          <div class=\"field\" id=\"rbDavFields\">\n            <label class=\"field\"><span class=\"field-label\">WebDAV 地址</span><input name=\"rbUrl\" value=\"")}${esc(rbCfg.url || '')}${tr("\" placeholder=\"https://dav.example.com/path/to/rollcall\"></label>\n            <label class=\"field\"><span class=\"field-label\">用户名</span><input name=\"rbUser\" value=\"")}${esc(rbCfg.username || '')}${tr("\" autocomplete=\"off\"></label>\n            <label class=\"field\"><span class=\"field-label\">密码 / 应用专用密码</span><input name=\"rbPass\" type=\"password\" value=\"")}${esc(rbCfg.password || '')}" autocomplete="new-password"></label>
           </div>
           <div class="field" id="rbS3Fields">
-            <label class="field"><span class="field-label">Endpoint</span><input name="rbEndpoint" value="${esc(rbCfg.endpoint || '')}" placeholder="https://account.r2.cloudflarestorage.com"></label>
-            <label class="field"><span class="field-label">Region</span><input name="rbRegion" value="${esc(rbCfg.region || '')}" placeholder="auto 或 us-east-1"></label>
-            <label class="field"><span class="field-label">Bucket</span><input name="rbBucket" value="${esc(rbCfg.bucket || '')}" placeholder="rollcall-backups"></label>
-            <label class="field"><span class="field-label">前缀（可选）</span><input name="rbPrefix" value="${esc(rbCfg.prefix || '')}" placeholder="rollcall"></label>
-            <label class="field"><span class="field-label">Access Key</span><input name="rbAk" value="${esc(rbCfg.accessKey || '')}" autocomplete="off"></label>
-            <label class="field"><span class="field-label">Secret Key</span><input name="rbSk" type="password" value="${esc(rbCfg.secretKey || '')}" autocomplete="new-password"></label>
-            ${checkbox('路径风格（Path-Style，MinIO 常用）', 'rbPathStyle', !!rbCfg.pathStyle)}
+            <label class="field"><span class="field-label">Endpoint</span><input name="rbEndpoint" value="$${esc(rbCfg.endpoint || '')}" placeholder="https://account.r2.cloudflarestorage.com"></label>
+            <label class="field"><span class="field-label">Region</span><input name="rbRegion" value="$${esc(rbCfg.region || '')}${tr("\" placeholder=\"auto 或 us-east-1\"></label>\n            <label class=\"field\"><span class=\"field-label\">Bucket</span><input name=\"rbBucket\" value=\"")}${esc(rbCfg.bucket || '')}${tr("\" placeholder=\"rollcall-backups\"></label>\n            <label class=\"field\"><span class=\"field-label\">前缀（可选）</span><input name=\"rbPrefix\" value=\"")}${esc(rbCfg.prefix || '')}" placeholder="rollcall"></label>
+            <label class="field"><span class="field-label">Access Key</span><input name="rbAk" value="$${esc(rbCfg.accessKey || '')}" autocomplete="off"></label>
+            <label class="field"><span class="field-label">Secret Key</span><input name="rbSk" type="password" value="$${esc(rbCfg.secretKey || '')}" autocomplete="new-password"></label>
+            $${checkbox('路径风格（Path-Style，MinIO 常用）', 'rbPathStyle', !!rbCfg.pathStyle)}
           </div>
           <div class="form-actions">
-            <button class="btn primary" type="submit"${rbAuto ? '' : ' disabled'}>保存异地备份配置</button>
-            <button class="btn" type="button" id="rbTestBtn"${rbAuto ? '' : ' disabled'}>测试连接</button>
-            <button class="btn" type="button" id="rbClearBtn">清空并关闭</button>
-          </div>
-        </form>
-        <p class="field-hint section-hint">
-          每次自动备份成功后上传加密的 .rcbk（仍受备份密码保护），远端只保留最近 N 份。目标默认拒绝回环/私网地址，自建内网 WebDAV/MinIO 需以 <code class="code-inline">-allow-private-offsite</code> 启动；凭据保存在服务端配置里，并随加密配置备份一起导出。密码/Secret Key 显示为掩码时表示保持不变。
-        </p>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">存储与容量</h2>
-        <span class="section-meta">数据目录 ${esc(stg.dataDir || '—')} · 合计 ${bytes(stgTotal)}</span>
-      </div>
-      <div class="panel panel-pad">
-        <div class="grid-2" data-s="gap:18px">
-          <div>
-            <div class="sub-title" data-s="margin-bottom:8px">目录占用</div>
-            ${storageBars}
-          </div>
-          <div>
-            <div class="sub-title" data-s="margin-bottom:8px">历史与保留</div>
-            <div class="kv-row"><span class="kv-key">1 分钟粒度</span><span class="kv-val">${stgTotals['1m'] || 0} 点 · 保留 ${stgDays['1m'] || 0} 天</span></div>
-            <div class="kv-row"><span class="kv-key">5 分钟粒度</span><span class="kv-val">${stgTotals['5m'] || 0} 点 · 保留 ${stgDays['5m'] || 0} 天</span></div>
-            <div class="kv-row"><span class="kv-key">1 小时粒度</span><span class="kv-val">${stgTotals['1h'] || 0} 点 · 保留 ${stgDays['1h'] || 0} 天</span></div>
-            <div class="kv-row"><span class="kv-key">审计日志</span><span class="kv-val">${stgAudit.count || 0} 条 · ${bytes(stgAudit.bytes || 0)} · 保留 ${stgAudit.retentionDays || 0} 天</span></div>
-            <div class="kv-row"><span class="kv-key">自动备份</span><span class="kv-val">${stg.backup && stg.backup.enabled ? `${stg.backup.files || 0} 份 · ${bytes(stg.backup.totalBytes || 0)}` : '未启用'}</span></div>
-          </div>
-        </div>
-        <details data-s="margin-top:10px">
-          <summary class="sum">按节点查看历史点数</summary>
-          <div class="table-wrap" data-s="margin-top:8px"><table class="maint-table" data-page-size="10">
-            <thead><tr><th>节点</th><th class="num">1 分钟</th><th class="num">5 分钟</th><th class="num">1 小时</th></tr></thead>
-            <tbody>${histNodeRows}</tbody>
-          </table></div>
-        </details>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">数据导出</h2>
-        <span class="section-meta">CSV 带 BOM，Excel 可直接打开；指标导出含 24 小时全量采样</span>
-      </div>
-      <div class="panel panel-pad">
-        <div class="toolbar">
-          <button class="btn" data-exp="assets">资产台账 CSV</button>
-          <button class="btn" data-exp="alerts">告警历史 CSV</button>
-          <select id="expNode">
-            ${nodes.map((n) => `<option value="${esc(n.id)}">${esc(n.name)}</option>`).join('')}
-          </select>
-          <select id="expRange">
-            <option value="1h">最近 1 小时</option>
-            <option value="6h">最近 6 小时</option>
-            <option value="24h" selected>最近 24 小时</option>
-            <option value="7d">最近 7 天</option>
-            <option value="30d">最近 30 天</option>
-            <option value="365d">最近 365 天</option>
-          </select>
-          <button class="btn" data-exp="metrics">指标 CSV</button>
-        </div>
-        <div class="toolbar" data-s="margin-top:9px">
-          <select id="expArchiveRange" aria-label="归档时间范围">
-            <option value="24h" selected>归档：最近 24 小时（5 分钟粒度）</option>
-            <option value="7d">归档：最近 7 天（1 小时粒度）</option>
-            <option value="30d">归档：最近 30 天（1 小时粒度）</option>
-            <option value="365d">归档：最近一年（1 小时粒度）</option>
-          </select>
-          <button class="btn" data-exp="history">全机群历史归档 CSV</button>
-        </div>
-        <p class="field-hint section-hint">
-          Prometheus 抓取端点：<code class="code-inline">GET /metrics</code>
-          （Basic Auth 密码填管理令牌，用户名任意）；接口延迟、5xx 与 SSE 连接数均已输出。
-        </p>
-      </div>
-    </section>
-    </div>`;
+            <button class="btn primary" type="submit"$${rbAuto ? '' : ' disabled'}${tr(">保存异地备份配置</button>\n            <button class=\"btn\" type=\"button\" id=\"rbTestBtn\"")}${rbAuto ? '' : ' disabled'}${tr(">测试连接</button>\n            <button class=\"btn\" type=\"button\" id=\"rbClearBtn\">清空并关闭</button>\n          </div>\n        </form>\n        <p class=\"field-hint section-hint\">\n          每次自动备份成功后上传加密的 .rcbk（仍受备份密码保护），远端只保留最近 N 份。目标默认拒绝回环/私网地址，自建内网 WebDAV/MinIO 需以 <code class=\"code-inline\">-allow-private-offsite</code> 启动；凭据保存在服务端配置里，并随加密配置备份一起导出。密码/Secret Key 显示为掩码时表示保持不变。\n        </p>\n      </div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">存储与容量</h2>\n        <span class=\"section-meta\">数据目录 ")}${esc(stg.dataDir || '—')}${tr(" · 合计 ")}${bytes(stgTotal)}${tr("</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div class=\"grid-2\" data-s=\"gap:18px\">\n          <div>\n            <div class=\"sub-title\" data-s=\"margin-bottom:8px\">目录占用</div>\n            ")}${storageBars}${tr("\n          </div>\n          <div>\n            <div class=\"sub-title\" data-s=\"margin-bottom:8px\">历史与保留</div>\n            <div class=\"kv-row\"><span class=\"kv-key\">1 分钟粒度</span><span class=\"kv-val\">")}${stgTotals['1m'] || 0}${tr(" 点 · 保留 ")}${stgDays['1m'] || 0}${tr(" 天</span></div>\n            <div class=\"kv-row\"><span class=\"kv-key\">5 分钟粒度</span><span class=\"kv-val\">")}${stgTotals['5m'] || 0}${tr(" 点 · 保留 ")}${stgDays['5m'] || 0}${tr(" 天</span></div>\n            <div class=\"kv-row\"><span class=\"kv-key\">1 小时粒度</span><span class=\"kv-val\">")}${stgTotals['1h'] || 0}${tr(" 点 · 保留 ")}${stgDays['1h'] || 0}${tr(" 天</span></div>\n            <div class=\"kv-row\"><span class=\"kv-key\">审计日志</span><span class=\"kv-val\">")}${stgAudit.count || 0}${tr(" 条 · ")}${bytes(stgAudit.bytes || 0)}${tr(" · 保留 ")}${stgAudit.retentionDays || 0}${tr(" 天</span></div>\n            <div class=\"kv-row\"><span class=\"kv-key\">自动备份</span><span class=\"kv-val\">")}${stg.backup && stg.backup.enabled ? `${stg.backup.files || 0} 份 · ${bytes(stg.backup.totalBytes || 0)}` : '未启用'}${tr("</span></div>\n          </div>\n        </div>\n        <details data-s=\"margin-top:10px\">\n          <summary class=\"sum\">按节点查看历史点数</summary>\n          <div class=\"table-wrap\" data-s=\"margin-top:8px\"><table class=\"maint-table\" data-page-size=\"10\">\n            <thead><tr><th>节点</th><th class=\"num\">1 分钟</th><th class=\"num\">5 分钟</th><th class=\"num\">1 小时</th></tr></thead>\n            <tbody>")}${histNodeRows}${tr("</tbody>\n          </table></div>\n        </details>\n      </div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">数据导出</h2>\n        <span class=\"section-meta\">CSV 带 BOM，Excel 可直接打开；指标导出含 24 小时全量采样</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div class=\"toolbar\">\n          <button class=\"btn\" data-exp=\"assets\">资产台账 CSV</button>\n          <button class=\"btn\" data-exp=\"alerts\">告警历史 CSV</button>\n          <select id=\"expNode\">\n            ")}${nodes.map((n) => `<option value="${esc(n.id)}">${esc(n.name)}</option>`).join('')}${tr("\n          </select>\n          <select id=\"expRange\">\n            <option value=\"1h\">最近 1 小时</option>\n            <option value=\"6h\">最近 6 小时</option>\n            <option value=\"24h\" selected>最近 24 小时</option>\n            <option value=\"7d\">最近 7 天</option>\n            <option value=\"30d\">最近 30 天</option>\n            <option value=\"365d\">最近 365 天</option>\n          </select>\n          <button class=\"btn\" data-exp=\"metrics\">指标 CSV</button>\n        </div>\n        <div class=\"toolbar\" data-s=\"margin-top:9px\">\n          <select id=\"expArchiveRange\" aria-label=\"归档时间范围\">\n            <option value=\"24h\" selected>归档：最近 24 小时（5 分钟粒度）</option>\n            <option value=\"7d\">归档：最近 7 天（1 小时粒度）</option>\n            <option value=\"30d\">归档：最近 30 天（1 小时粒度）</option>\n            <option value=\"365d\">归档：最近一年（1 小时粒度）</option>\n          </select>\n          <button class=\"btn\" data-exp=\"history\">全机群历史归档 CSV</button>\n        </div>\n        <p class=\"field-hint section-hint\">\n          Prometheus 抓取端点：<code class=\"code-inline\">GET /metrics</code>\n          （Basic Auth 密码填管理令牌，用户名任意）；接口延迟、5xx 与 SSE 连接数均已输出。\n        </p>\n      </div>\n    </section>\n    </div>")}`;
 }

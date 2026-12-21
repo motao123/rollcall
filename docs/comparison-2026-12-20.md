@@ -390,4 +390,13 @@
 - `FuzzParseCaps` 发现 `ParseCaps` 的超长上限可被非法 UTF-8 绕过（64 字节输入规整后膨胀到约 192 字节）→ 已修复为在 token 边界截断，并保留回归种子。
 - `staticcheck` 当前有 11 条存量告警（SA1019 crypto 弃用、未使用符号/变量、3 条错误文案大小写等），暂以 advisory 运行；清零后应去掉 `continue-on-error` 转为门禁。
 
-**未开始 / 待资源**：P1 其余（P1-1 的 `tsc --checkJs` 因无类型标注未引入——ESLint 已作为 CI 门禁落地；采集深度第三批——磁盘健康（生产为 VMware 虚拟盘且 Agent 禁 `os/exec`，无法实机验证 SMART）；i18n 后续批次——管理台与后端 API/通知文案英文）；P1-6（文档站 + 在线 Demo）已全部完成；P2 其余条目（持久化演进、SSO 后续（自定义角色、SAML、成员级 Passkey）、Agent 平台）。P2-2 第二阶段（OIDC / SSO 单点登录、成员 TOTP 两步验证与主视图角色化呈现）已完成；P2-3（状态徽章 / 自定义域名 / 多状态页）已全部完成；P2-6 已完成；P2-7 第一批（主题 CLI / 示例 / 开发指南）已完成，官方市场与管理台主题化明确延后。
+| P1-3 磁盘健康 SMART（第四十三批次） | 已完成（v1.73.0） | Linux Agent 只读 ioctl（ATA `HDIO_DRIVE_CMD` / NVMe `NVME_IOCTL_ADMIN_CMD`），不调用外部命令、不 import `os/exec`；`Metrics.Disks` 服务端清洗；能力头 `smart`；节点详情展示；虚拟盘/无权限静默为空；`smart_test.go` 注入测试覆盖解析与降级 |
+| P1-4 i18n 收口（第四十四批次） | 已完成（v1.73.0） | 后端错误词典 177 整句 + 34 前缀 + 动态句式（`?lang`/Cookie/Accept-Language）；通知英文（`notify.Config.Lang`，句式规则 + 英文模板标签，覆盖全部内置通知源）；管理台 `app-i18n.js` + AST 自动包裹 1121 处 + 870 条英文词典 + 顶栏/登录页语言切换；未收录文案回退中文 |
+| P1-1 tsc --checkJs（第四十五批次） | 已完成（v1.73.0） | `typescript` devDependency + `tsconfig.json`（checkJs/noEmit）+ `tools/admin-types.d.ts`；`npm run typecheck` 0 错误并接入 CI；保留 ESLint 门禁 |
+| P2-1 持久化演进（第四十六批次） | 已完成（v1.73.0） | series 追加日志（基础 `.json.gz` + `.log`，增量追加、同秒覆盖、阈值 compact、加载合并去重、损坏隔离）；可选 SQLite 后端（build tag `sqlite`，`-sqlite`，kv + series_points，自动迁移、增量 upsert、清理与回退） |
+| P2-2 阶段二收口（第四十七批次） | 已完成（v1.73.0） | 自定义角色（operate/manage/users 三档权限，路由级别折算、在用保护）；SAML 2.0 SP（标准库 XML DSig 验签 + Exclusive C14N + 条件校验 + 重放防护）；成员级 Passkey（自助注册/吊销、发现式登录、禁用拒绝、TOTP 成员需动态码）；OIDC 多租户身份源（最多 8 个，主体租户隔离）；数据面多租户按「明确不跟进」 |
+| P2-5 Agent 平台（第四十八批次） | 已完成（v1.73.0） | macOS（darwin amd64/arm64）与 FreeBSD 核心采集；Release agent 4 → 7（校验和 24 → 27）；自更新/回滚仅 Linux 的边界写入文档 |
+| P2-7 管理台主题与官方市场（第四十九批次） | 已完成（v1.73.0） | 管理台主题预设（default/midnight/paper/contrast）+ 9 个白名单 `--rc-*` 自定义变量（#RRGGBB 校验、CSSOM 写入）+ `/api/admin/admin-theme` + 外观设置面板；`themes/index.json` 注册表 + `rollcall-theme search/install`（摘要校验、固定文件、失败回滚、-force、URL/本地注册表） |
+| P2-3 按页监控与徽章（第五十批次） | 已完成（v1.73.0） | `/monitor/<slug>`、`/status/<slug>/badge.svg`（独立令牌与隐藏集合）、自定义域名 `/monitor` 与 `/badge.svg` 映射；monitor.js 按 `data-status-page` 切换数据/详情/SSE 基址 |
+
+**未开始 / 待资源**：无。v1.73.0 完成报告内全部剩余条目：P1-1 `tsc --checkJs`、P1-3 磁盘健康 SMART（只读 ioctl，虚拟盘自动为空）、P1-4 管理台/后端错误/通知英文；P2-1 series 追加日志 + 可选 SQLite 后端；P2-2 后续（自定义角色、SAML 2.0、成员级 Passkey、多租户身份接入——数据面多租户 SaaS 按「明确不跟进」维持单实例设计）；P2-5 macOS / FreeBSD Agent；P2-7 管理台主题化与官方主题市场；以及 `/monitor/<slug>`、`/status/<slug>/badge.svg` 按页版本与自定义域名映射。仍待外部资源/实机验证项仅两类：真实 macOS/FreeBSD 主机与真实物理盘 SMART 的实机采样（生产为虚拟盘，已用注入测试覆盖解析与降级路径）；成员多租户数据隔离（明确不做）。

@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：节点接入 / 导入结果 / 升级 / 远程恢复辅助
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -34,7 +35,7 @@ function agentServerURL() {
 export async function showNodeUpgrade(n) {
   const base = agentServerURL();
   const cmd = `curl -fsSL ${base}/agent/install.sh | sh -s -- --upgrade`;
-  const cur = n.agentVersion || '未上报';
+  const cur = n.agentVersion || tr("未上报");
   // 目标版本：列表接口不带 serverVersion（只有详情接口带），
   // state.serverVersion 也只在设置页加载过 —— 直接打开节点页时两者都可能是空。
   // 这里补一次详情请求（单台、走缓存，代价可忽略），拿不到就不写死错误文案。
@@ -46,28 +47,18 @@ export async function showNodeUpgrade(n) {
     } catch (err) { /* 拿不到就退化为不显示目标版本 */ }
   }
   const verLine = target
-    ? `当前 <span class="mono">${esc(cur)}</span> → 目标 <span class="mono">${esc(target)}</span>（控制端版本）。`
-    : `当前 <span class="mono">${esc(cur)}</span>。升级后与控制端版本一致。`;
-  const dlg = openDialog('升级 Agent · ' + n.name, `
-    <p class="modal-sub">${verLine}</p>
-    <div class="field">
-      <span class="field-label">在 ${esc(n.name)} 上以 root 执行</span>
-      <pre class="code" data-s="max-height:120px;overflow:auto;word-break:break-all">${esc(cmd)}</pre>
-    </div>
-    <div class="field-hint">脚本会：识别架构 → 从控制端下载 Agent → 校验 SHA-256 → 替换 /usr/local/bin/rollcall-agent → 重启服务。配置与上报令牌不受影响。</div>
-    <div class="field-hint">多台设备建议先用「加入升级清单」建立批次（只做进度跟踪），再逐台执行命令；清单会按 Agent 版本自动计算完成数。</div>
-    <div class="form-actions">
-      <button class="btn" type="button" data-close>关闭</button>
-      <button class="btn primary" type="button" id="upCmdCopy">复制命令</button>
-    </div>`);
+    ? `${tr("当前 <span class=\"mono\">")}${esc(cur)}${tr("</span> → 目标 <span class=\"mono\">")}${esc(target)}${tr("</span>（控制端版本）。")}`
+    : `${tr("当前 <span class=\"mono\">")}${esc(cur)}${tr("</span>。升级后与控制端版本一致。")}`;
+  const dlg = openDialog(tr("升级 Agent · ") + n.name, `
+    <p class="modal-sub">$${verLine}${tr("</p>\n    <div class=\"field\">\n      <span class=\"field-label\">在 ")}${esc(n.name)}${tr(" 上以 root 执行</span>\n      <pre class=\"code\" data-s=\"max-height:120px;overflow:auto;word-break:break-all\">")}${esc(cmd)}${tr("</pre>\n    </div>\n    <div class=\"field-hint\">脚本会：识别架构 → 从控制端下载 Agent → 校验 SHA-256 → 替换 /usr/local/bin/rollcall-agent → 重启服务。配置与上报令牌不受影响。</div>\n    <div class=\"field-hint\">多台设备建议先用「加入升级清单」建立批次（只做进度跟踪），再逐台执行命令；清单会按 Agent 版本自动计算完成数。</div>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n      <button class=\"btn primary\" type=\"button\" id=\"upCmdCopy\">复制命令</button>\n    </div>")}`);
   const copyBtn = dlg.querySelector('#upCmdCopy');
   if (copyBtn) {
     copyBtn.onclick = async () => {
       try {
         await navigator.clipboard.writeText(cmd);
-        toast('已复制升级命令');
+        toast(tr("已复制升级命令"));
       } catch (err) {
-        toast('复制失败，请手动选中命令文本', 'err');
+        toast(tr("复制失败，请手动选中命令文本"), 'err');
       }
     };
   }
@@ -81,7 +72,7 @@ export async function showNodeUpgrade(n) {
 // time.Local.String() 在 TZ 未设置时是 "Local"，单看它无法判断实际时区，
 // 所以带上偏移："Local (UTC+0)" / "Asia/Shanghai (UTC+8)"。
 export function timezoneLabel() {
-  const name = state.timezone || '跟随系统';
+  const name = state.timezone || tr("跟随系统");
   const off = state.timezoneOffsetMin;
   if (off === null || off === undefined) return name;
   const sign = off < 0 ? '-' : '+';
@@ -98,18 +89,12 @@ export function showImportResult(r) {
 ${c.command}`).join('\n');
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `<div class="modal" data-s="max-width:720px">
-    <div class="modal-title">批量导入结果</div>
-    <p class="modal-sub">已创建 <b>${created.length}</b> 个节点${skipped.length ? `，跳过 <b>${skipped.length}</b> 行` : ''}。
-      把下面的命令逐条贴到对应服务器的 root shell（每台一条，已含该节点自己的令牌）。</p>
-    ${created.length ? `<pre class="code" data-s="max-height:240px;overflow:auto">${esc(cmds)}</pre>
+  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:720px\">\n    <div class=\"modal-title\">批量导入结果</div>\n    <p class=\"modal-sub\">已创建 <b>")}${created.length}${tr("</b> 个节点")}${skipped.length ? `，跳过 <b>${skipped.length}</b> 行` : ''}${tr("。\n      把下面的命令逐条贴到对应服务器的 root shell（每台一条，已含该节点自己的令牌）。</p>\n    ")}${created.length ? `<pre class="code" data-s="max-height:240px;overflow:auto">${esc(cmds)}</pre>
       <div class="form-actions" data-s="justify-content:flex-start">
         <button class="btn tiny" id="copyImportCmds" type="button">复制全部命令</button>
       </div>` : ''}
-    ${skipped.length ? `<p class="modal-sub" data-s="color:var(--warn)">跳过的行：<br>${skipped
-      .map((x) => `第 ${x.index + 1} 行 ${esc(x.name || '(空)')} — ${esc(x.reason)}`).join('<br>')}</p>` : ''}
-    <div class="form-actions"><button class="btn primary" id="importDone" type="button">完成</button></div>
-  </div>`;
+    $${skipped.length ? `<p class="modal-sub" data-s="color:var(--warn)">跳过的行：<br>${skipped
+      .map((x) => `第 ${x.index + 1} 行 ${esc(x.name || '(空)')} — ${esc(x.reason)}`).join('<br>')}</p>` : ''}${tr("\n    <div class=\"form-actions\"><button class=\"btn primary\" id=\"importDone\" type=\"button\">完成</button></div>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => { dlg.remove(); viewSettings(); };
   dlg.querySelector('#importDone').onclick = close;
@@ -118,7 +103,7 @@ ${c.command}`).join('\n');
   if (cb) {
     cb.onclick = async () => {
       await navigator.clipboard.writeText(cmds);
-      toast('已复制 ' + created.length + ' 条命令');
+      toast(tr("已复制 ") + created.length + tr(" 条命令"));
     };
   }
 }
@@ -137,37 +122,12 @@ export function showAgentConfig(node) {
     interval: 30,
   }, null, 2);
 
-  const manual = `# 手动安装（脚本不可用时的备选路径）
-install -m 0755 rollcall-agent /usr/local/bin/rollcall-agent
-install -d -m 0700 /etc/rollcall
-# 将下面的 JSON 写入 /etc/rollcall/agent.json（权限 0600）
-# systemd 单元模板：curl -fsSLO https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-agent.service
-systemctl enable --now rollcall-agent`;
+  const manual = `${tr("# 手动安装（脚本不可用时的备选路径）\ninstall -m 0755 rollcall-agent /usr/local/bin/rollcall-agent\ninstall -d -m 0700 /etc/rollcall\n# 将下面的 JSON 写入 /etc/rollcall/agent.json（权限 0600）\n# systemd 单元模板：curl -fsSLO https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-agent.service\nsystemctl enable --now rollcall-agent")}`;
 
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `<div class="modal" data-s="max-width:640px">
-    <div class="modal-title">节点接入 · ${esc(node.name || node.id)}</div>
-    <p class="modal-sub">在目标服务器的 root shell 里执行这一行，Agent 会自动下载、注册为 systemd 服务并开始上报：</p>
-    <div class="onecmd">
-      <pre class="code" id="oneCmdText">${esc(oneCmd)}</pre>
-      <button class="btn primary" id="copyCmd" type="button">复制命令</button>
-    </div>
-    <p class="modal-sub" id="agentDirCheck" hidden></p>
-    <p class="modal-sub" id="tlsPinLine" hidden></p>
-    <p class="modal-sub" data-s="margin-top:10px">脚本会自动识别架构（amd64/arm64）；明文 HTTP 场景需显式加 --allow-insecure（上方命令已按当前地址自动补上）才会继续安装。约 30 秒后面板即可看到该节点。</p>
-    ${insecure ? '<p class="modal-sub" data-s="color:var(--warn)">注意：控制端当前是明文 HTTP，节点令牌会在链路上明文传输。长期使用建议上 TLS 或保持隧道。</p>' : ''}
-    <details data-s="margin-top:12px">
-      <summary class="modal-sub" data-s="cursor:pointer">手动安装（备选）</summary>
-      <pre class="code" data-s="margin-top:8px">${esc(manual)}</pre>
-      <pre class="code" id="manualCfg">${esc(cfg)}</pre>
-    </details>
-    <p class="modal-sub" data-s="color:var(--warn)">令牌等同于该节点的上报凭据：轮换后旧令牌立即失效，需同步更新 agent.json 并重启 Agent。</p>
-    <div class="form-actions">
-      <button class="btn danger" id="rotateTok" type="button">轮换令牌</button>
-      <button class="btn primary" id="dlgOk">完成</button>
-    </div>
-  </div>`;
+  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:640px\">\n    <div class=\"modal-title\">节点接入 · ")}${esc(node.name || node.id)}${tr("</div>\n    <p class=\"modal-sub\">在目标服务器的 root shell 里执行这一行，Agent 会自动下载、注册为 systemd 服务并开始上报：</p>\n    <div class=\"onecmd\">\n      <pre class=\"code\" id=\"oneCmdText\">")}${esc(oneCmd)}${tr("</pre>\n      <button class=\"btn primary\" id=\"copyCmd\" type=\"button\">复制命令</button>\n    </div>\n    <p class=\"modal-sub\" id=\"agentDirCheck\" hidden></p>\n    <p class=\"modal-sub\" id=\"tlsPinLine\" hidden></p>\n    <p class=\"modal-sub\" data-s=\"margin-top:10px\">脚本会自动识别架构（amd64/arm64）；明文 HTTP 场景需显式加 --allow-insecure（上方命令已按当前地址自动补上）才会继续安装。约 30 秒后面板即可看到该节点。</p>\n    ")}${insecure ? '<p class="modal-sub" data-s="color:var(--warn)">注意：控制端当前是明文 HTTP，节点令牌会在链路上明文传输。长期使用建议上 TLS 或保持隧道。</p>' : ''}${tr("\n    <details data-s=\"margin-top:12px\">\n      <summary class=\"modal-sub\" data-s=\"cursor:pointer\">手动安装（备选）</summary>\n      <pre class=\"code\" data-s=\"margin-top:8px\">")}${esc(manual)}</pre>
+      <pre class="code" id="manualCfg">$${esc(cfg)}${tr("</pre>\n    </details>\n    <p class=\"modal-sub\" data-s=\"color:var(--warn)\">令牌等同于该节点的上报凭据：轮换后旧令牌立即失效，需同步更新 agent.json 并重启 Agent。</p>\n    <div class=\"form-actions\">\n      <button class=\"btn danger\" id=\"rotateTok\" type=\"button\">轮换令牌</button>\n      <button class=\"btn primary\" id=\"dlgOk\">完成</button>\n    </div>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
   dlg.querySelector('#dlgOk').onclick = close;
@@ -182,7 +142,7 @@ systemctl enable --now rollcall-agent`;
       if (!p) return;
       p.hidden = false;
       p.style.color = 'var(--warn)';
-      p.textContent = '⚠ 服务端未启用 Agent 分发（启动参数 -agent-dir 未配置），上面的命令会下载失败。在服务端启动参数追加 -agent-dir <目录>、把 rollcall-agent-linux-<arch> 放进该目录并重启服务端后，这条命令即可使用；此前可先用下方「手动安装」。';
+      p.textContent = tr("⚠ 服务端未启用 Agent 分发（启动参数 -agent-dir 未配置），上面的命令会下载失败。在服务端启动参数追加 -agent-dir <目录>、把 rollcall-agent-linux-<arch> 放进该目录并重启服务端后，这条命令即可使用；此前可先用下方「手动安装」。");
     })
     .catch(() => {});
   // 控制端证书指纹：Agent 装了它就会校验服务端身份，而不是盲信任何自签证书。
@@ -197,8 +157,8 @@ systemctl enable --now rollcall-agent`;
       const pre = dlg.querySelector('#manualCfg');
       if (line) {
         line.hidden = false;
-        line.innerHTML = `服务端证书指纹 <code class="mono">${esc(pin)}</code>` +
-          `<br>安装脚本会自动写进 agent.json；Agent 会拒绝指纹不符的控制端。换证书后需同步更新各节点配置。`;
+        line.innerHTML = `${tr("服务端证书指纹 <code class=\"mono\">")}${esc(pin)}</code>` +
+          `${tr("<br>安装脚本会自动写进 agent.json；Agent 会拒绝指纹不符的控制端。换证书后需同步更新各节点配置。")}`;
       }
       if (pre) {
         pre.textContent = JSON.stringify({
@@ -210,29 +170,29 @@ systemctl enable --now rollcall-agent`;
   dlg.querySelector('#copyCmd').onclick = async (ev) => {
     try {
       await navigator.clipboard.writeText(oneCmd);
-      ev.target.textContent = '已复制 ✓';
-      setTimeout(() => { ev.target.textContent = '复制命令'; }, 1800);
+      ev.target.textContent = tr("已复制 ✓");
+      setTimeout(() => { ev.target.textContent = tr("复制命令"); }, 1800);
     } catch (e) {
       // 非 https / 无剪贴板权限时退化为选中文本
       const range = document.createRange();
       range.selectNodeContents(dlg.querySelector('#oneCmdText'));
       const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
-      toast('已选中命令文本，请 Ctrl+C 复制');
+      toast(tr("已选中命令文本，请 Ctrl+C 复制"));
     }
   };
   dlg.querySelector('#rotateTok').onclick = async (ev) => {
-    if (!(await modalConfirm('轮换节点令牌',
-      '确认轮换该节点的令牌？旧令牌会立即失效，现有 Agent 将停止上报，直到更新配置。',
-      { danger: true, okText: '轮换' }))) return;
+    if (!(await modalConfirm(tr("轮换节点令牌"),
+      tr("确认轮换该节点的令牌？旧令牌会立即失效，现有 Agent 将停止上报，直到更新配置。"),
+      { danger: true, okText: tr("轮换") }))) return;
     setBusy(ev.target, true);
     try {
       const updated = await adminApi('/api/admin/nodes/' + encodeURIComponent(node.id) + '/rotate-token', { method: 'POST' });
       close();
       showAgentConfig(updated);
-      toast('令牌已轮换，请更新节点配置');
+      toast(tr("令牌已轮换，请更新节点配置"));
     } catch (err) {
       setBusy(ev.target, false);
-      toast('轮换失败：' + err.message, 'err');
+      toast(tr("轮换失败：") + err.message, 'err');
     }
   };
 }
@@ -245,25 +205,15 @@ export function openRemoteRestoreDialog() {
       const r = await adminApi('/api/admin/backup/remote/list');
       items = r.items || [];
     } catch (e) {
-      toast('读取远端备份列表失败：' + e.message, 'err');
+      toast(tr("读取远端备份列表失败：") + e.message, 'err');
       return;
     }
-    if (!items.length) { toast('远端还没有备份文件', 'err'); return; }
-    const dlg = openDialog('从远端恢复备份', `
-      <p class="modal-sub">下载远端备份并用备份密码解密，然后与「导入配置备份」一样整体覆盖当前配置（节点、探测、规则、设置与聚合历史）。恢复前建议先做一次本地备份。</p>
-      <form id="rbRestoreForm" class="form-grid">
-        ${selectField('远端备份文件', 'rbName', items[0].name, items.map((o) => ({ v: o.name, t: o.name + ' · ' + bytes(o.size || 0) })))}
-        <label class="field"><span class="field-label">备份密码</span><input name="rbRestorePass" type="password" autocomplete="off" required></label>
-        ${checkbox('我确认恢复会覆盖当前配置', 'rbRestoreConfirm', false)}
-        <div class="form-actions">
-          <button class="btn danger" type="submit">下载并恢复</button>
-          <button class="btn" type="button" data-close>取消</button>
-        </div>
-      </form>`);
+    if (!items.length) { toast(tr("远端还没有备份文件"), 'err'); return; }
+    const dlg = openDialog(tr("从远端恢复备份"), `${tr("\n      <p class=\"modal-sub\">下载远端备份并用备份密码解密，然后与「导入配置备份」一样整体覆盖当前配置（节点、探测、规则、设置与聚合历史）。恢复前建议先做一次本地备份。</p>\n      <form id=\"rbRestoreForm\" class=\"form-grid\">\n        ")}${selectField('远端备份文件', 'rbName', items[0].name, items.map((o) => ({ v: o.name, t: o.name + ' · ' + bytes(o.size || 0) })))}${tr("\n        <label class=\"field\"><span class=\"field-label\">备份密码</span><input name=\"rbRestorePass\" type=\"password\" autocomplete=\"off\" required></label>\n        ")}${checkbox('我确认恢复会覆盖当前配置', 'rbRestoreConfirm', false)}${tr("\n        <div class=\"form-actions\">\n          <button class=\"btn danger\" type=\"submit\">下载并恢复</button>\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
     dlg.querySelector('#rbRestoreForm').onsubmit = async (e) => {
       e.preventDefault();
       const ck = e.target.querySelector('[name=rbRestoreConfirm]');
-      if (!ck || !ck.checked) { toast('请先勾选确认', 'err'); return; }
+      if (!ck || !ck.checked) { toast(tr("请先勾选确认"), 'err'); return; }
       const f = formData(e.target);
       const btn = e.target.querySelector('button[type=submit]');
       setBusy(btn, true);
@@ -273,10 +223,10 @@ export function openRemoteRestoreDialog() {
           body: JSON.stringify({ name: f.rbName, password: f.rbRestorePass, confirm: true }),
         });
         dlg.close();
-        toast('已从远端恢复：' + (r.nodes || 0) + ' 节点 / ' + (r.services || 0) + ' 服务 / ' + (r.rules || 0) + ' 规则');
+        toast(tr("已从远端恢复：") + (r.nodes || 0) + tr(" 节点 / ") + (r.services || 0) + tr(" 服务 / ") + (r.rules || 0) + tr(" 规则"));
         viewSettings();
       } catch (err) {
-        toast('恢复失败：' + err.message, 'err');
+        toast(tr("恢复失败：") + err.message, 'err');
         setBusy(btn, false);
       }
     };

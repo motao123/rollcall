@@ -210,6 +210,38 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 			ct.Pids = 0
 		}
 	}
+	// 磁盘健康（SMART）：Agent 自报值，条数、字符串与数值范围在入口收紧。
+	if len(m.Disks) > 8 {
+		m.Disks = m.Disks[:8]
+	}
+	for i := range m.Disks {
+		dk := &m.Disks[i]
+		dk.Name = sanitizetext.Text(dk.Name, 32)
+		dk.Model = sanitizetext.Text(dk.Model, 64)
+		switch dk.Health {
+		case "ok", "warning", "critical", "unknown":
+		default:
+			dk.Health = "unknown"
+		}
+		dk.TempC = clampRange(dk.TempC, 0, 200)
+		const maxDiskHours = uint64(100 * 365 * 24)
+		if dk.PowerOnHours > maxDiskHours {
+			dk.PowerOnHours = maxDiskHours
+		}
+		const maxDiskCount = uint64(1) << 40
+		if dk.Reallocated > maxDiskCount {
+			dk.Reallocated = maxDiskCount
+		}
+		if dk.PendingSectors > maxDiskCount {
+			dk.PendingSectors = maxDiskCount
+		}
+		if dk.MediaErrors > maxDiskCount {
+			dk.MediaErrors = maxDiskCount
+		}
+		if dk.WearPct > 100 {
+			dk.WearPct = 100
+		}
+	}
 	if m.DiskReadBytes > maxNetCounter {
 		m.DiskReadBytes = maxNetCounter
 	}

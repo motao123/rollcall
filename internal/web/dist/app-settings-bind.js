@@ -1,3 +1,4 @@
+import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：设置页事件绑定（bindSettingsEvents）
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
@@ -35,7 +36,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       try {
         const n = await adminApi('/api/admin/nodes/' + encodeURIComponent(b.dataset.nodeAgent));
         showAgentConfig(n);
-      } catch (err) { toast('读取接入信息失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("读取接入信息失败：") + err.message, 'err'); }
     };
   });
 
@@ -63,9 +64,9 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       const pending = (repSec && repSec.unsignedNodes) || [];
       // 开启会把没签名的节点踢下线（它们会一直 401），必须先说清楚。
       if (on && pending.length) {
-        const ok = await modalConfirm('这些节点会立刻失联',
-          `以下 ${pending.length} 台节点还没有签名上报，开启后会立刻被 401 拒绝、在面板上显示离线：${pending.join('、')}。建议先把它们升到 v1.16.0 再开启。`,
-          { danger: true, okText: '仍然开启' });
+        const ok = await modalConfirm(tr("这些节点会立刻失联"),
+          `${tr("以下 ")}${pending.length}${tr(" 台节点还没有签名上报，开启后会立刻被 401 拒绝、在面板上显示离线：")}${pending.join('、')}${tr("。建议先把它们升到 v1.16.0 再开启。")}`,
+          { danger: true, okText: tr("仍然开启") });
         if (!ok) return;
       }
       setBusy(repSigBtn, true);
@@ -73,10 +74,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
         await adminApi('/api/admin/report-security', {
           method: 'PUT', body: JSON.stringify({ requireSignature: on }),
         });
-        toast(on ? '已要求签名上报' : '已取消强制签名');
+        toast(on ? tr("已要求签名上报") : tr("已取消强制签名"));
         viewSettings();
       } catch (e) {
-        toast('保存失败：' + e.message, 'err');
+        toast(tr("保存失败：") + e.message, 'err');
       } finally {
         setBusy(repSigBtn, false);
       }
@@ -86,7 +87,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   /* ---- API 令牌 ---- */
   $('#createTokenBtn').onclick = async () => {
     const name = $('#tokenName').value.trim();
-    if (!name) { toast('请填写令牌名称', 'err'); return; }
+    if (!name) { toast(tr("请填写令牌名称"), 'err'); return; }
     const btn = $('#createTokenBtn');
     setBusy(btn, true);
     try {
@@ -102,27 +103,27 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       showRawToken(r.token, r.meta);
       viewSettings();
     } catch (e) {
-      toast('创建失败：' + e.message, 'err');
+      toast(tr("创建失败：") + e.message, 'err');
     } finally {
       setBusy(btn, false);
     }
   };
   $$('[data-del-token]').forEach((b) => {
     b.onclick = async () => {
-      if (!(await modalConfirm('删除 API 令牌', '删除该 API 令牌？使用它的自动化会立即失去访问权限。',
-        { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除 API 令牌"), tr("删除该 API 令牌？使用它的自动化会立即失去访问权限。"),
+        { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/tokens/' + encodeURIComponent(b.dataset.delToken), { method: 'DELETE' });
-        toast('令牌已删除');
+        toast(tr("令牌已删除"));
         viewSettings();
-      } catch (e) { toast('删除失败：' + e.message, 'err'); }
+      } catch (e) { toast(tr("删除失败：") + e.message, 'err'); }
     };
   });
 
   /* ---- 加密备份 ---- */
   $('#backupBtn').onclick = async () => {
     const pwd = $('#view [name="backupPwd"]').value;
-    if (pwd.length < 8) { toast('备份密码至少 8 个字符', 'err'); return; }
+    if (pwd.length < 8) { toast(tr("备份密码至少 8 个字符"), 'err'); return; }
     const btn = $('#backupBtn');
     setBusy(btn, true);
     try {
@@ -137,9 +138,9 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast('备份已生成（校验 ' + r.checksum + '）');
+      toast(tr("备份已生成（校验 ") + r.checksum + '）');
     } catch (e) {
-      toast('导出失败：' + e.message, 'err');
+      toast(tr("导出失败：") + e.message, 'err');
     } finally {
       setBusy(btn, false);
     }
@@ -148,12 +149,12 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     const pwd = $('#view [name="restorePwd"]').value;
     const file = $('#restoreFile').files[0];
     const confirmBox = $('#view [name="restoreConfirm"]');
-    if (!file) { toast('请选择备份文件', 'err'); return; }
-    if (!pwd) { toast('请输入备份密码', 'err'); return; }
-    if (!confirmBox.checked) { toast('请先勾选确认覆盖配置', 'err'); return; }
-    if (!(await modalConfirm('恢复配置备份',
-      '导入会覆盖备份中的节点、探测、规则与设置（本机独有的设置项保留），且无法撤销。继续？',
-      { danger: true, okText: '继续导入' }))) return;
+    if (!file) { toast(tr("请选择备份文件"), 'err'); return; }
+    if (!pwd) { toast(tr("请输入备份密码"), 'err'); return; }
+    if (!confirmBox.checked) { toast(tr("请先勾选确认覆盖配置"), 'err'); return; }
+    if (!(await modalConfirm(tr("恢复配置备份"),
+      tr("导入会覆盖备份中的节点、探测、规则与设置（本机独有的设置项保留），且无法撤销。继续？"),
+      { danger: true, okText: tr("继续导入") }))) return;
     const btn = $('#restoreBtn');
     setBusy(btn, true);
     try {
@@ -162,10 +163,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
         method: 'POST',
         body: JSON.stringify({ password: pwd, data, confirm: true }),
       });
-      toast('导入完成：' + r.nodes + ' 节点 / ' + r.services + ' 服务 / ' + r.rules + ' 规则');
+      toast(tr("导入完成：") + r.nodes + tr(" 节点 / ") + r.services + tr(" 服务 / ") + r.rules + tr(" 规则"));
       viewSettings();
     } catch (e) {
-      toast('导入失败：' + e.message, 'err');
+      toast(tr("导入失败：") + e.message, 'err');
     } finally {
       setBusy(btn, false);
     }
@@ -179,10 +180,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       try {
         const r = await adminApi('/api/admin/backup/auto/run', { method: 'POST' });
         const res = (r && r.result) || {};
-        toast('自动备份完成：' + (res.file || '已写入') + (res.checksum ? '（' + res.checksum + '）' : ''));
+        toast(tr("自动备份完成：") + (res.file || tr("已写入")) + (res.checksum ? '（' + res.checksum + '）' : ''));
         viewSettings();
       } catch (e) {
-        toast('自动备份失败：' + e.message, 'err');
+        toast(tr("自动备份失败：") + e.message, 'err');
         setBusy(autoBkRun, false);
       }
     };
@@ -225,44 +226,44 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       if (btn) setBusy(btn, true);
       try {
         await adminApi('/api/admin/backup/remote', { method: 'PUT', body: JSON.stringify(readCfg()) });
-        toast('异地备份配置已保存');
+        toast(tr("异地备份配置已保存"));
         viewSettings();
       } catch (err) {
-        toast('保存失败：' + err.message, 'err');
+        toast(tr("保存失败：") + err.message, 'err');
         if (btn) setBusy(btn, false);
       }
     };
     const rbTestBtn = $('#rbTestBtn');
     if (rbTestBtn) rbTestBtn.onclick = async () => {
       const cfg = readCfg();
-      if (!cfg.kind) { toast('请先选择异地备份类型（WebDAV 或 S3 兼容）', 'err'); return; }
+      if (!cfg.kind) { toast(tr("请先选择异地备份类型（WebDAV 或 S3 兼容）"), 'err'); return; }
       setBusy(rbTestBtn, true);
       try {
         await adminApi('/api/admin/backup/remote/test', { method: 'POST', body: JSON.stringify(cfg) });
-        toast('连接测试通过：远端可写');
+        toast(tr("连接测试通过：远端可写"));
       } catch (err) {
-        toast('连接测试失败：' + err.message, 'err');
+        toast(tr("连接测试失败：") + err.message, 'err');
       }
       setBusy(rbTestBtn, false);
     };
     const rbClearBtn = $('#rbClearBtn');
     if (rbClearBtn) rbClearBtn.onclick = async () => {
-      if (!(await modalConfirm('关闭异地备份', '确认清空异地备份配置并停止上传？远端已有文件不会被删除。', { danger: true, okText: '清空并关闭' }))) return;
+      if (!(await modalConfirm(tr("关闭异地备份"), tr("确认清空异地备份配置并停止上传？远端已有文件不会被删除。"), { danger: true, okText: tr("清空并关闭") }))) return;
       try {
         await adminApi('/api/admin/backup/remote', { method: 'PUT', body: JSON.stringify({ enabled: false, kind: '', keep: 14 }) });
-        toast('异地备份已关闭');
+        toast(tr("异地备份已关闭"));
         viewSettings();
-      } catch (err) { toast('关闭失败：' + err.message, 'err'); }
+      } catch (err) { toast(tr("关闭失败：") + err.message, 'err'); }
     };
     const rbRunBtn = $('#rbRunBtn');
     if (rbRunBtn) rbRunBtn.onclick = async () => {
       setBusy(rbRunBtn, true);
       try {
         await adminApi('/api/admin/backup/remote/run', { method: 'POST' });
-        toast('已上传最近一份自动备份到远端');
+        toast(tr("已上传最近一份自动备份到远端"));
         viewSettings();
       } catch (err) {
-        toast('上传失败：' + err.message, 'err');
+        toast(tr("上传失败：") + err.message, 'err');
         setBusy(rbRunBtn, false);
       }
     };
@@ -288,7 +289,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   };
   $('#themePreview').onclick = () => {
     previewTheme();
-    toast('已在本机预览，保存后对所有访客生效');
+    toast(tr("已在本机预览，保存后对所有访客生效"));
   };
   $('#themeReset').onclick = () => {
     themeForm.querySelector('[name=mode]').value = 'auto';
@@ -297,7 +298,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     themeForm.querySelector('[name=radius]').value = '10';
     themeForm.querySelector('[name=themeCompact]').checked = false;
     previewTheme();
-    toast('已恢复默认预览，保存后生效');
+    toast(tr("已恢复默认预览，保存后生效"));
   };
   themeForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -306,8 +307,8 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       const r = await adminApi('/api/admin/theme', { method: 'PUT', body: JSON.stringify(body) });
       setServerTheme(r.theme || body);
       applyThemeVars(document.documentElement.dataset.theme || 'light');
-      toast('外观配置已保存');
-    } catch (err) { toast('保存失败：' + err.message, 'err'); }
+      toast(tr("外观配置已保存"));
+    } catch (err) { toast(tr("保存失败：") + err.message, 'err'); }
   };
 
   const themePackForm = $('#themePackForm');
@@ -317,9 +318,9 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     const name = themePackForm.querySelector('[name=statusTheme]').value;
     try {
       await adminApi('/api/admin/theme-packs', { method: 'PUT', body: JSON.stringify({ name }) });
-      toast(name ? '已应用主题包' : '已恢复内置主题');
+      toast(name ? tr("已应用主题包") : tr("已恢复内置主题"));
       viewSettings();
-    } catch (err) { toast('应用失败：' + err.message, 'err'); }
+    } catch (err) { toast(tr("应用失败：") + err.message, 'err'); }
   };
 
   const qJobsAllBtn = $('#qJobsAllBtn');
@@ -329,10 +330,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       setBusy(b, true);
       try {
         await adminApi('/api/admin/notify/jobs/' + encodeURIComponent(b.dataset.retryJob) + '/retry', { method: 'POST' });
-        toast('已重新入队');
+        toast(tr("已重新入队"));
         viewSettings();
       } catch (e) {
-        toast('重试失败：' + e.message, 'err');
+        toast(tr("重试失败：") + e.message, 'err');
         setBusy(b, false);
       }
     };
@@ -345,7 +346,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       if (b.dataset.exp === 'metrics') {
         const nid = $('#expNode') ? $('#expNode').value : '';
         const rng = $('#expRange') ? $('#expRange').value : '24h';
-        if (!nid) { toast('没有可导出的节点', 'err'); return; }
+        if (!nid) { toast(tr("没有可导出的节点"), 'err'); return; }
         url += '?node=' + encodeURIComponent(nid) + '&range=' + rng;
       } else if (b.dataset.exp === 'history') {
         const rng = $('#expArchiveRange') ? $('#expArchiveRange').value : '24h';
@@ -365,9 +366,9 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-        toast('已开始下载');
+        toast(tr("已开始下载"));
       } catch (e) {
-        toast('导出失败：' + e.message, 'err');
+        toast(tr("导出失败：") + e.message, 'err');
       } finally {
         setBusy(b, false);
       }
@@ -379,7 +380,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       try {
         const n = await adminApi('/api/admin/nodes/' + encodeURIComponent(b.dataset.agentNode));
         showAgentConfig(n);
-      } catch (e) { toast('读取接入信息失败：' + e.message, 'err'); }
+      } catch (e) { toast(tr("读取接入信息失败：") + e.message, 'err'); }
     };
   });
 
@@ -392,22 +393,22 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
 
   $$('[data-del-node]').forEach((b) => {
     b.onclick = async () => {
-      if (!(await modalConfirm('删除节点', '确认删除该节点？其监控数据也会一并移除。',
-        { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除节点"), tr("确认删除该节点？其监控数据也会一并移除。"),
+        { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/nodes/' + b.dataset.delNode, { method: 'DELETE' });
-        toast('节点已删除'); viewSettings();
-      } catch (e) { toast('删除失败：' + e.message, 'err'); }
+        toast(tr("节点已删除")); viewSettings();
+      } catch (e) { toast(tr("删除失败：") + e.message, 'err'); }
     };
   });
 
   $$('[data-del-svc]').forEach((b) => {
     b.onclick = async () => {
-      if (!(await modalConfirm('删除探测目标', '确认删除该探测目标？', { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除探测目标"), tr("确认删除该探测目标？"), { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/services/' + b.dataset.delSvc, { method: 'DELETE' });
-        toast('探测目标已删除'); viewSettings();
-      } catch (e) { toast('删除失败：' + e.message, 'err'); }
+        toast(tr("探测目标已删除")); viewSettings();
+      } catch (e) { toast(tr("删除失败：") + e.message, 'err'); }
     };
   });
 
@@ -423,10 +424,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       });
       state.panelLink = r.panelLink || '';
       input.value = state.panelLink;
-      toast(state.panelLink ? '已保存：' + state.panelLink : '已清空，改用当前访问地址');
+      toast(state.panelLink ? tr("已保存：") + state.panelLink : tr("已清空，改用当前访问地址"));
     } catch (err) {
       // 后端会把「不支持子路径」「缺少 scheme」等原因原样返回，直接显示比笼统报错有用
-      toast('保存失败：' + err.message, 'err');
+      toast(tr("保存失败：") + err.message, 'err');
     } finally {
       setBusy(btn, false);
     }
@@ -436,7 +437,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     e.preventDefault();
     const raw = (e.target.querySelector('textarea[name=list]').value || '');
     const rows = raw.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
-    if (!rows.length) { toast('没有可导入的行', 'err'); return; }
+    if (!rows.length) { toast(tr("没有可导入的行"), 'err'); return; }
     // 列序固定：名称,服务商,地区,国家,分组；多余列忽略。
     const nodes = rows.map((line) => {
       const c = line.split(/[,\t]/).map((x) => x.trim());
@@ -449,7 +450,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       const r = await adminApi('/api/admin/nodes/import', { method: 'POST', body: JSON.stringify({ nodes }) });
       showImportResult(r);
     } catch (err) {
-      toast('导入失败：' + err.message, 'err');
+      toast(tr("导入失败：") + err.message, 'err');
     } finally {
       setBusy(btn, false);
     }
@@ -469,23 +470,23 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
         tags: splitTags(d.tags),
         note: d.note, weight: Number(d.weight) || 0, favorite: !!d.favorite,
       }) });
-      toast('节点已创建');
+      toast(tr("节点已创建"));
       showAgentConfig(r);
       viewSettings();
-    } catch (err) { toast('创建失败：' + err.message, 'err'); }
+    } catch (err) { toast(tr("创建失败：") + err.message, 'err'); }
   };
 
   const upAdd = $('#upBatchAdd');
   if (upAdd) upAdd.onclick = () => openUpgradeBatchDialog(nodes);
   $$('[data-upgrade-del]').forEach((b) => {
     b.onclick = async () => {
-      if (!(await modalConfirm('删除升级清单', '删除这条升级清单记录？不会影响节点本身。',
-        { danger: true, okText: '删除' }))) return;
+      if (!(await modalConfirm(tr("删除升级清单"), tr("删除这条升级清单记录？不会影响节点本身。"),
+        { danger: true, okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/agent-upgrades/' + encodeURIComponent(b.dataset.upgradeDel), { method: 'DELETE' });
-        toast('升级清单已删除');
+        toast(tr("升级清单已删除"));
         viewSettings();
-      } catch (e) { toast('删除失败：' + e.message, 'err'); }
+      } catch (e) { toast(tr("删除失败：") + e.message, 'err'); }
     };
   });
 
@@ -515,10 +516,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
             interval: svc.interval, nodeId: svc.nodeId || '', enabled: svc.enabled === false,
           }),
         });
-        toast(svc.enabled === false ? '探测已启用' : '探测已停用');
+        toast(svc.enabled === false ? tr("探测已启用") : tr("探测已停用"));
         viewSettings();
       } catch (e) {
-        toast('操作失败：' + e.message, 'err');
+        toast(tr("操作失败：") + e.message, 'err');
         setBusy(b, false);
       }
     };
@@ -533,16 +534,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   function channelCard(ch) {
     const d = defMap[ch.type];
     if (!d) return '';
-    return `<div class="ch-card" data-id="${esc(ch.id)}" data-type="${esc(ch.type)}">
+    return `<div class="ch-card" data-id="$${esc(ch.id)}" data-type="$${esc(ch.type)}">
       <div class="ch-head">
-        <span class="badge mute">${esc(d.label)}</span>
-        <input class="ch-name" value="${esc(ch.name || d.label)}" placeholder="通道名称">
-        <label class="check inline"><input type="checkbox" class="ch-en"${ch.enabled ? ' checked' : ''}><span>启用</span></label>
-        <button class="btn tiny" data-act="test" type="button">测试</button>
-        <button class="btn tiny danger" data-act="del" type="button">删除</button>
-      </div>
-      <div class="form-grid ch-fields">
-        ${d.fields.map((f) => `<label class="field">
+        <span class="badge mute">$${esc(d.label)}</span>
+        <input class="ch-name" value="$${esc(ch.name || d.label)}${tr("\" placeholder=\"通道名称\">\n        <label class=\"check inline\"><input type=\"checkbox\" class=\"ch-en\"")}${ch.enabled ? ' checked' : ''}${tr("><span>启用</span></label>\n        <button class=\"btn tiny\" data-act=\"test\" type=\"button\">测试</button>\n        <button class=\"btn tiny danger\" data-act=\"del\" type=\"button\">删除</button>\n      </div>\n      <div class=\"form-grid ch-fields\">\n        ")}${d.fields.map((f) => `<label class="field">
           <span class="field-label">${esc(f.label)}${f.required ? ' *' : ''}</span>
           <input type="${f.type === 'number' ? 'number' : (f.secret ? 'password' : 'text')}"
                  class="ch-opt" data-key="${esc(f.key)}"
@@ -557,9 +552,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   function renderChannels() {
     const box = $('#chList');
     if (!chState.length) {
-      box.innerHTML = `<div class="panel panel-pad" data-s="text-align:center;color:var(--fg-3);font-size:12.5px;margin-bottom:12px">
-        还没有通知通道。从下方选择类型后添加，支持企业微信 / 钉钉 / 飞书 / Telegram / Bark / Server酱 / PushPlus / Gotify / 邮件 / Webhook。
-      </div>`;
+      box.innerHTML = `${tr("<div class=\"panel panel-pad\" data-s=\"text-align:center;color:var(--fg-3);font-size:12.5px;margin-bottom:12px\">\n        还没有通知通道。从下方选择类型后添加，支持企业微信 / 钉钉 / 飞书 / Telegram / Bark / Server酱 / PushPlus / Gotify / 邮件 / Webhook。\n      </div>")}`;
       return;
     }
     box.innerHTML = chState.map(channelCard).join('');
@@ -571,7 +564,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       };
       card.querySelector('[data-act=test]').onclick = async (ev) => {
         const btn = ev.target;
-        setBusy(btn, true); btn.textContent = '发送中…';
+        setBusy(btn, true); btn.textContent = tr("发送中…");
         try {
           collectChannels();
           await apiSaveSettings(true); // 先保存再测，确保后端用的是最新配置
@@ -581,12 +574,12 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
           const res = r.results || [];
           const ok = res.filter((x) => x.ok);
           const bad = res.filter((x) => !x.ok);
-          if (ok.length) toast('测试通知已送达：' + ok.map((x) => x.channel).join(', '));
+          if (ok.length) toast(tr("测试通知已送达：") + ok.map((x) => x.channel).join(', '));
           if (bad.length) toast(bad.map((x) => x.channel + ' — ' + x.error).join('；'), 'err');
         } catch (e) {
-          toast('测试失败：' + e.message, 'err');
+          toast(tr("测试失败：") + e.message, 'err');
         } finally {
-          setBusy(btn, false); btn.textContent = '测试';
+          setBusy(btn, false); btn.textContent = tr("测试");
         }
       };
     });
@@ -621,6 +614,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       enabled: c('nEnabled'),
       minSeverity: v('nMinSeverity'),
       repeatInterval: Number(v('nRepeat')) || 0,
+      lang: v('nLang') === 'en' ? 'en' : 'zh',
       quietStart: Number(v('quietStart')),
       quietEnd: Number(v('quietEnd')),
       digestMins: Number(v('digestMins')) || 0,
@@ -641,7 +635,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     };
     const r = await adminApi('/api/admin/settings', { method: 'POST', body: JSON.stringify(body) });
     if (!silent) {
-      toast('通知配置已保存' + (r.channels && r.channels.length ? '（已启用：' + r.channels.join(' / ') + '）' : ''));
+      toast(tr("通知配置已保存") + (r.channels && r.channels.length ? tr("（已启用：") + r.channels.join(' / ') + '）' : ''));
       viewSettings();
     }
     return r;
@@ -668,28 +662,28 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       options: {},
     });
     renderChannels();
-    toast('已添加「' + d.label + '」，填写参数后保存');
+    toast(tr("已添加「") + d.label + tr("」，填写参数后保存"));
   };
 
   $('#saveNotify').onclick = async () => {
-    try { await apiSaveSettings(false); } catch (e) { toast('保存失败：' + e.message, 'err'); }
+    try { await apiSaveSettings(false); } catch (e) { toast(tr("保存失败：") + e.message, 'err'); }
   };
 
   $('#testAll').onclick = async () => {
     const btn = $('#testAll');
-    setBusy(btn, true); btn.textContent = '发送中…';
+    setBusy(btn, true); btn.textContent = tr("发送中…");
     try {
       await apiSaveSettings(true);
       const r = await adminApi('/api/admin/test-notify', { method: 'POST', body: '{}' });
       const res = r.results || [];
       const ok = res.filter((x) => x.ok);
       const bad = res.filter((x) => !x.ok);
-      if (ok.length) toast('已送达 ' + ok.length + ' 个通道：' + ok.map((x) => x.channel).join(', '));
+      if (ok.length) toast(tr("已送达 ") + ok.length + tr(" 个通道：") + ok.map((x) => x.channel).join(', '));
       if (bad.length) toast(bad.map((x) => x.channel + ' — ' + x.error).join('；'), 'err');
     } catch (e) {
-      toast('测试失败：' + e.message, 'err');
+      toast(tr("测试失败：") + e.message, 'err');
     } finally {
-      setBusy(btn, false); btn.textContent = '测试全部';
+      setBusy(btn, false); btn.textContent = tr("测试全部");
     }
   };
 }

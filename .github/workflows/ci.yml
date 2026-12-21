@@ -82,11 +82,14 @@ jobs:
 
       # 开发期 JS 静态检查（ESLint 仅 devDependency，不进运行时与 Go 二进制）：
       # 未定义引用、未使用变量/导入、重复键、不可达代码等逻辑错误；
-      # 覆盖管理台 18 个原生 ES 模块与 Node 侧工具脚本（tools / site / monitor-panel）。
-      - name: frontend eslint
+      # 覆盖管理台 21 个原生 ES 模块与 Node 侧工具脚本（tools / site / monitor-panel）；
+      # tsc --checkJs 以 JSDoc + tools/admin-types.d.ts 做增量类型检查；主题注册表需与示例同步。
+      - name: frontend lint, typecheck & registry guard
         run: |
           npm ci --no-audit --no-fund
           npm run lint:js
+          npm run typecheck
+          node tools/theme-registry.mjs --check
 
       # dist/monitor.* 是 monitor-panel/index.html 的生成物且被 go:embed 嵌入。
       # 改了源却忘记重跑 build.mjs 时，二进制里仍是旧页面，这里直接拦住。
@@ -270,14 +273,15 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS
-          # 24 = server/agent/mcp/vantage/theme/rollsign × amd64/arm64/arm/386。
+          # 27 = server/mcp/vantage/theme/rollsign × amd64/arm64/arm/386（24）
+          #    + agent × 7（linux×4 + darwin amd64/arm64 + freebsd amd64）。
           # rollsign 是签发 Agent 更新清单的工具，少一条校验和就等于
           # 发布包里留了一个没人核对的二进制（Makefile 曾用 rollcall-*
           # 通配，正好把它漏掉）。
           # ★ 这里的计数必须与 Makefile linux 目标的产物清单同步改，
           #   v1.21.0 加 rollcall-mcp 时漏改导致 tag CI 红而 main 绿
           #   （该 job 只在 tag 上跑）。
-          test "$(wc -l < SHA256SUMS)" -eq 24
+          test "$(wc -l < SHA256SUMS)" -eq 27
 
       - name: publish release
         env:

@@ -81,6 +81,7 @@ func main() {
 	cnyRate := flag.Float64("cny-rate", 7.2, "CNY 折算 USD 的汇率（用于成本聚合）")
 	configFile := flag.String("config", envStr("ROLLCALL_CONFIG", ""),
 		"配置文件路径（TOML 子集：平铺 key = value，见 deploy/rollcall.toml.example；优先级 显式参数 > 环境变量 > 配置文件 > 默认值；可用 ROLLCALL_CONFIG）")
+	sqlitePath := flag.String("sqlite", envStr("ROLLCALL_SQLITE", ""), "可选 SQLite 持久化后端（数据库文件路径；需用 -tags sqlite 构建；留空使用默认文件后端；可用 ROLLCALL_SQLITE）")
 	showVersion := flag.Bool("version", false, "打印版本后退出")
 	flag.Parse()
 
@@ -241,9 +242,25 @@ func main() {
 	}
 	log.Printf("面板账号登录已启用（用户 %s，会话有效期 %s）", panelUser.Username, auth.DefaultSessionTTL)
 
-	st := store.New(*dataDir)
-	if err := st.LoadErr(); err != nil {
-		log.Fatalf("载入持久化状态失败: %v", err)
+	var st *store.Store
+	if *sqlitePath != "" {
+		var serr error
+		st, serr = store.NewSQLite(*dataDir, *sqlitePath)
+		if serr != nil {
+			log.Fatalf("启用 SQLite 后端失败: %v", serr)
+		}
+		if st != nil {
+			defer func() { _ = st.Close() }()
+		}
+		if err := st.LoadErr(); err != nil {
+			log.Fatalf("载入 SQLite 持久化状态失败: %v", err)
+		}
+		log.Printf("持久化后端: SQLite (%s)", *sqlitePath)
+	} else {
+		st = store.New(*dataDir)
+		if err := st.LoadErr(); err != nil {
+			log.Fatalf("载入持久化状态失败: %v", err)
+		}
 	}
 	log.Printf("存储目录: %s", *dataDir)
 

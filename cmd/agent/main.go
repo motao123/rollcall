@@ -165,8 +165,10 @@ func main() {
 		fmt.Printf("rollcall-agent %s\n", version.Version)
 		return
 	}
-	if runtime.GOOS != "linux" {
-		log.Printf("⚠ 当前平台 %s 仅用于 UI 调试，采集指标将全部为 0；生产请使用 Linux", runtime.GOOS)
+	if !collect.Supported() {
+		log.Printf("⚠ 当前平台 %s 暂无真实采集实现，采集指标将全部为 0；支持 Linux / Windows / macOS / FreeBSD", runtime.GOOS)
+	} else if runtime.GOOS != "linux" {
+		log.Printf("当前平台 %s：核心指标采集已启用（自更新与 -rollback 仅 Linux 可用）", runtime.GOOS)
 	}
 
 	exePath, exeErr := os.Executable()
@@ -216,7 +218,7 @@ func main() {
 	var updater *selfupdate.Updater
 	if cfg.Update.Enabled {
 		if runtime.GOOS != "linux" || exePath == "" {
-			log.Fatal("自更新仅支持 Linux 且需要可定位的可执行文件")
+			log.Fatal("自更新仅支持 Linux 且需要可定位的可执行文件（macOS / FreeBSD 请手动替换二进制）")
 		}
 		updater, err = selfupdate.New(cfg.Update.ManifestURL, cfg.Update.PublicKey, *allowInsecure)
 		if err != nil {
@@ -321,7 +323,7 @@ func main() {
 		// 非 Linux 构建没有 /proc 采集实现，Collect 只能返回全零。
 		// 直接拒绝上报，避免面板把「没有数据」误当成「资源用量为 0」。
 		if !collect.Supported() {
-			return fmt.Errorf("当前平台 %s 不支持指标采集（仅 Linux），拒绝上报全零数据", runtime.GOOS)
+			return fmt.Errorf("当前平台 %s 不支持指标采集（支持 Linux / Windows / macOS / FreeBSD），拒绝上报全零数据", runtime.GOOS)
 		}
 		m := c.Collect()
 		// ★ 网卡指纹必须覆盖**参与求和的完整集合**：服务端拿指纹判断

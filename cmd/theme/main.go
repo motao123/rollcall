@@ -3,6 +3,8 @@
 //	rollcall-theme init [-dir 父目录] [-title 标题] [-author 作者] [-description 描述] [-version 1.0.0] <name>
 //	rollcall-theme validate [-json] <主题目录>
 //	rollcall-theme list [-data <数据目录>] [-json]
+//	rollcall-theme search [-registry <URL|文件>] [-json] [关键词...]
+//	rollcall-theme install [-registry <URL|文件>] [-data <数据目录>] [-force] <name>
 //	rollcall-theme version | help
 //
 // 校验完全复用 internal/themepack（与服务端加载同一份代码），本地 validate
@@ -53,6 +55,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdValidate(args[1:], stdout, stderr)
 	case "list":
 		return cmdList(args[1:], stdout, stderr)
+	case "search":
+		return cmdSearch(args[1:], stdout, stderr)
+	case "install":
+		return cmdInstall(args[1:], stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintf(stdout, "rollcall-theme %s\n", version.Version)
 		return 0
@@ -73,6 +79,8 @@ func usage(w io.Writer) {
   rollcall-theme init [选项] <name>        生成主题包骨架（theme.json / status.css / status.js / README.md）
   rollcall-theme validate [-json] <目录>   用服务端同款校验逻辑检查主题包
   rollcall-theme list [-data <目录>]       列出 <数据目录>/themes 下已安装的主题包
+  rollcall-theme search [-registry <源>] [-json] [关键词]   搜索官方主题市场
+  rollcall-theme install [-registry <源>] [-data <目录>] [-force] <name>  安装官方主题（校验摘要）
   rollcall-theme version                   打印版本
   rollcall-theme help                      显示本帮助
 
@@ -88,8 +96,9 @@ init 选项:
   rollcall-theme validate ./aurora-minimal
   rollcall-theme list -data ./data
 
-主题名只能包含小写字母、数字与连字符（1–32 位）。安装方式：把主题目录复制到
-<数据目录>/themes/<name>/，再在面板「设置 → 外观主题 → 公开状态页主题包」选择。
+主题名只能包含小写字母、数字与连字符（1–32 位）。安装方式：rollcall-theme install
+从官方注册表校验摘要后安装到 <数据目录>/themes/<name>/（或手工复制目录），再在面板
+「设置 → 外观主题 → 公开状态页主题包」选择。
 安全边界：status.js 与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。
 `)
 }

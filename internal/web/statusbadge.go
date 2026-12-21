@@ -170,6 +170,12 @@ func renderStatusBadge(label, message, color string) []byte {
 }
 
 func (s *Server) handleStatusBadge(w http.ResponseWriter, r *http.Request) {
+	s.handleStatusBadgePage(w, r, s.st.StatusPage())
+}
+
+// handleStatusBadgePage 用指定页面的配置输出状态徽章：隐藏集合、启停与令牌
+// 都由调用方按该页完成（主页面走路由上的 publicGate，附加页在分派处 gateStatusPage）。
+func (s *Server) handleStatusBadgePage(w http.ResponseWriter, r *http.Request, cfg model.StatusPage) {
 	q := r.URL.Query()
 	metric := strings.ToLower(strings.TrimSpace(q.Get("metric")))
 	if metric == "" {
@@ -180,7 +186,6 @@ func (s *Server) handleStatusBadge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	label := badgeLabel(q.Get("label"))
-	cfg := s.st.StatusPage()
 	now := time.Now().Unix()
 
 	var msg, color string

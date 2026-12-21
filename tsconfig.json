@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "tools/admin-types.d.ts",
+    "internal/web/dist/app-i18n.js",
+    "internal/web/dist/app-core.js",
+    "internal/web/dist/app-admin.js",
+    "internal/web/dist/app-ui.js",
+    "internal/web/dist/app-team.js",
+    "internal/web/dist/app-my.js",
+    "internal/web/dist/app-webhooks.js"
+  ]
+}
