@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，P2-2 阶段二：OIDC / SSO 单点登录）
+### v1.71.0（2026-12-21，OIDC / SSO 单点登录：发现文档与 JWKS 验签、授权码 + PKCE、自动开通与 SSO 面板）
 
 - **新增 `internal/oidc` 协议包（仅标准库）**：`NormalizeIssuer` / `ValidateEndpointURL`（仅 HTTPS，回环地址允许 HTTP 调试）、`Discover`（issuer 一致性与端点校验）、`FetchJWKS` / `ParseJWKS`（RSA ≥2048、EC P-256/384/521，跳过 `use=enc` 与未知 `kty`）、`VerifyIDToken`（支持 RS/PS/ES 256/384/512，拒绝 `none` 与 `HS*`；校验签名、iss、aud、exp（60 秒偏差）、nbf、nonce、sub；未知 kid 返回 `ErrUnknownKey` 供刷新 JWKS 重试）、`NewPKCE`（S256）。
 - **配置与管理接口**：settings 键 `oidc` 保存 `enabled / issuer / clientId / clientSecret / scopes / buttonLabel / autoProvision / defaultRole / allowedDomains`（scope 必含 `openid` 且置首；域名白名单复用统一主机名校验，最多 20 个；损坏配置按未启用处理）；`GET/PUT /api/admin/oidc`（GET 只返回 `clientSecretSet` 不回显密钥；PUT 为合并语义，`clientSecret` 留空保持原值，`clearSecret:true` 清空）与 `POST /api/admin/oidc/test`（强制刷新发现文档 + JWKS，返回端点 / 签名密钥数量 / 认证方式），两者均为 `authOwner`（仅主账号会话或管理令牌，API 令牌不可访问）。
