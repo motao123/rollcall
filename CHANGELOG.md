@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，P2-2 阶段二第二批：团队成员两步验证 TOTP 与主视图角色化呈现）
+### v1.72.0（2026-12-21，团队成员两步验证 TOTP、「我的账号」页与主视图角色化呈现）
 
 - **团队成员两步验证（TOTP）**：`auth.TeamUser` 新增 `totpSecret` / `totpEnabled` / `lastTotpStep`（omitempty，`team-users.json` 兼容既有格式）；`validate` 归一化并校验密钥（base32 ≥128 位），`PublicInfo` 的 `totpEnabled` 反映真实状态、`AdminView` 增加 `totpEnabled`，两者永不下发密钥与哈希。
 - **成员自助接口与鉴权级别**：新增 `authSelf`（`self`）鉴权级别与 `requireSessionOnly` 守卫——只接受有效面板会话 + `X-Requested-With`，管理令牌、Basic 凭据与 API 令牌一律 401；`POST /api/admin/me/totp`（`{action:"setup"|"enable"|"disable", currentPassword, code?}`）：每步验证当前密码，`setup` 生成密钥返回 `secret` / `otpauth`，`enable` 校验动态码，`disable` 校验并消费动态码后清空状态；不修改 `updatedAt`（不踢当前会话）；主账号调用返回 400 引导到账号安全页。
