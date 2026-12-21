@@ -270,8 +270,10 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - **Windows Agent（核心指标）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、系统提交内存（Swap 近似）、
   负载近似、运行时长、进程数、TCP 连接数、64 位网卡累计收发字节（`GetIfTable2` / `MIB_IF_ROW2`，不再有 4GB 回绕）与
   最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）。不执行外部命令、不监听端口；温度与自更新仍仅 Linux
-- **API v1 扩展与 OpenAPI**：新增 `/api/v1/nodes`、`/api/v1/services`、`/api/v1/rules` 分页接口与公开的
-  `/api/v1/openapi.json`（测试与路由表双向比对，新增 v1 路由漏写文档会失败）
+- **API v1 扩展与 OpenAPI**：`/api/v1/*` 已覆盖全部只读数据接口（告警 / 告警归档 / 节点台账 / 节点详情与序列 /
+  服务 / 规则 / 总览 / 趋势 / 实时 / 资产 / 续费 / 节点对比 / 服务对比 / 通知队列 / 审计），列表接口统一
+  `{items,total,limit,offset,hasMore}` 分页信封；公开的 `/api/v1/openapi.json` 与路由表双向比对（新增 v1 路由漏写文档会失败），
+  `TestEveryReadonlyLegacyRouteHasV1Counterpart` 锁定每个只读老端点都有鉴权级别相同的 v1 对应实现
 - **版本更新提示**：启动参数 `-update-check` 开启后，设置 → 实例状态显示是否有新版本（查询 GitHub Releases；只提示，
   不自动替换二进制，升级仍走 `rollcall-server-upgrade.sh` 验签链路；结果缓存 6 小时，默认关闭不发起任何外呼）
 
@@ -1877,10 +1879,21 @@ certificate_days_remaining,uptime_percent_24h}`
 | `GET /api/v1/nodes` | 节点台账分页 | `limit` `offset` `q` `group` |
 | `GET /api/v1/services` | 服务探测目标分页 | `limit` `offset` `nodeId` `q` |
 | `GET /api/v1/rules` | 告警规则分页 | `limit` `offset` |
+| `GET /api/v1/overview` | 机群总览（与 `/api/overview` 同构，单个对象） | — |
+| `GET /api/v1/overview/trend` | 机群趋势与资源 Top N（24h 用 5m 桶，7d 用 1h 桶） | `range=24h\|7d` |
+| `GET /api/v1/live` | 全部节点的轻量当前态（附 `rev` 版本号） | `limit` `offset` `group` `q` |
+| `GET /api/v1/assets` | 资产台账（附 `monthlyTotal` / `remainingTotal`，合计不随分页变化） | `limit` `offset` |
+| `GET /api/v1/renewals` | 续费记录（带 `nodeName`） | `limit` `offset` `nodeId` |
+| `GET /api/v1/compare` | 跨节点对比（附按过滤后全部节点计算的 `summary`） | `limit` `offset` `nodeIds` `group` `favorite=1` |
+| `GET /api/v1/services/compare` | 同目标服务探测对比（附 `vantage` / `note` / `singles` / `ungrouped`） | `limit` `offset` |
+| `GET /api/v1/nodes/{id}` | 单节点当前态（与 `/api/nodes/{id}` 同构，单个对象） | — |
+| `GET /api/v1/nodes/{id}/series` | 单节点历史序列（与 `/api/nodes/{id}/series` 同构） | `range=1h\|6h\|24h\|7d\|30d\|365d` |
 | `GET /api/v1/openapi.json` | OpenAPI 3.0.3 描述（公开，无敏感信息） | — |
 
 鉴权与同名老端点一致：`/api/v1/alerts` 等只读接口接受只读会话或令牌，
 `/api/v1/admin/*` 需要管理会话或 `X-Admin-Token`，`/api/v1/openapi.json` 公开。
+至此路由表中全部 `authReadonly` 只读数据接口都有 `/api/v1` 对应实现（`TestEveryReadonlyLegacyRouteHasV1Counterpart` 锁定覆盖）；
+`/api/v1` 与 legacy 处理器共用同一份数据构造函数，两条路由的数字始终一致。管理写接口仍走 `/api/admin/*`。
 
 **为什么保留老端点**：`/api/alerts`、`/api/admin/notify/jobs`、`/api/admin/audit`
 的响应形状（`items` / `entries` / `jobs` / `stats`）已被旧版前端与外部脚本依赖，

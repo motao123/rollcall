@@ -99,17 +99,36 @@ func TestV1NodesServicesRules(t *testing.T) {
 func TestOpenAPIDocumentsAllV1Routes(t *testing.T) {
 	srv, h := v1Setup(t)
 
-	// 路由表里全部 /api/v1/ 路由（含描述自身）
+	// 路由表里全部 /api/v1/ 路由（含描述自身）。
+	// 字面路由逐条对应文档路径；子树路由（以 / 结尾，如 /api/v1/nodes/）承接文档里的
+	// 模板路径（/api/v1/nodes/{id}、/api/v1/nodes/{id}/series），反之每个模板路径也必须
+	// 落在某个已登记的子树路由之下。
 	want := map[string]bool{}
+	var prefixes []string
 	for _, rt := range srv.routes(http.NotFoundHandler()) {
-		if strings.HasPrefix(rt.pattern, "/api/v1/") {
-			want[rt.pattern] = true
+		if !strings.HasPrefix(rt.pattern, "/api/v1/") {
+			continue
 		}
+		if strings.HasSuffix(rt.pattern, "/") {
+			prefixes = append(prefixes, rt.pattern)
+			continue
+		}
+		want[rt.pattern] = true
 	}
 	doc := v1OpenAPI()
 	paths := doc["paths"].(map[string]any)
 	have := map[string]bool{}
 	for p := range paths {
+		covered := false
+		for _, pre := range prefixes {
+			if strings.HasPrefix(p, pre) && strings.Contains(p[len(pre):], "{") {
+				covered = true
+				break
+			}
+		}
+		if covered {
+			continue
+		}
 		have[p] = true
 	}
 	var missing, extra []string
@@ -123,13 +142,28 @@ func TestOpenAPIDocumentsAllV1Routes(t *testing.T) {
 			extra = append(extra, p)
 		}
 	}
+	for p := range paths {
+		if !strings.Contains(p, "{") {
+			continue
+		}
+		okPrefix := false
+		for _, pre := range prefixes {
+			if strings.HasPrefix(p, pre) {
+				okPrefix = true
+				break
+			}
+		}
+		if !okPrefix {
+			extra = append(extra, p)
+		}
+	}
 	sort.Strings(missing)
 	sort.Strings(extra)
 	if len(missing) > 0 || len(extra) > 0 {
 		t.Fatalf("OpenAPI 与路由表不一致: 文档缺少 %v，文档多余 %v", missing, extra)
 	}
-	if len(want) < 8 {
-		t.Fatalf("v1 路由数量异常: %d", len(want))
+	if len(want) < 15 || len(paths) < 17 {
+		t.Fatalf("v1 路由/文档数量异常: 路由 %d，文档 %d", len(want), len(paths))
 	}
 	// 每个 path 都必须是 get 且带 summary/responses
 	for p, v := range paths {

@@ -15,22 +15,27 @@ type renewalView struct {
 	NodeName string `json:"nodeName"`
 }
 
-// handleRenewals 返回续费记录（只读视图）。
+// handleRenewals 返回续费记录（只读视图，legacy 路由；与 /api/v1/renewals 同源）。
 func (s *Server) handleRenewals(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	writeJSON(w, http.StatusOK, s.renewalViews(""))
+}
+
+// renewalViews 返回续费记录只读视图（带节点名；nodeID 为空表示全部节点）。
+func (s *Server) renewalViews(nodeID string) []renewalView {
 	nodes := map[string]string{}
 	for _, n := range s.st.Nodes() {
 		nodes[n.ID] = n.Name
 	}
-	rows := s.st.Renewals("")
+	rows := s.st.Renewals(nodeID)
 	out := make([]renewalView, 0, len(rows))
 	for _, rec := range rows {
 		out = append(out, renewalView{Renewal: *rec, NodeName: nodes[rec.NodeID]})
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }
 
 // handleAdminRenewals 登记一条续费记录。

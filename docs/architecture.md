@@ -199,3 +199,12 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 出站策略 | `eventsub.SetAllowPrivateTargets(*allowPrivateNotify)` | 拨号经 `netguard.Policy.DialContext`，默认拒绝回环/私网/CGNAT，与通知通道共用 `-allow-private-notify`；云元数据/链路本地地址在创建校验与发送前即拒绝；URL 不得包含用户名密码 |
 | 管理台界面 | `dist/app-webhooks.js`、设置页第 7 个页签「事件订阅」 | 列表（状态/名称/地址/事件徽标/测试/编辑/启停/删除）、新增/编辑弹窗（事件勾选、可选自定义密钥、复制现有密钥、重置密钥）、最近投递表；无剪贴板权限时回退为只读密钥弹窗；设置页签有效值列表（`app-settings-view.js` 的 `SETTINGS_TABS` 与 `app-settings-health.js` 的 `VALID`）同步加入 `webhooks` |
 | 测试 | `eventsub_test.go`、`webhook_test.go`、`alert/node_hook_test.go`、`frontend_src_test.go` | 签名/事件体/过滤/停用/重试共用 ID 与耗尽/证书档位/播种/CRUD 持久化与上限/私网策略/测试端点同步投递；管理接口 201/200/400/404/405/503 与 401 未授权；节点回调仅在失联/恢复且锁外触发；前端清单包含 `app-webhooks.js` |
+
+## 14. v1.65.0 v1 只读接口全覆盖（P2-6 第二批）
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 新增 v1 端点 | `internal/web/apiv1_ext.go`、`web.go routes()` | 7 个固定路径（`/api/v1/overview`、`/overview/trend`、`/live`、`/assets`、`/renewals`、`/compare`、`/services/compare`）+ 子树 `/api/v1/nodes/`（`/{id}`、`/{id}/series`），全部 `authReadonly`、仅 GET（其余 405）；列表资源走 `writePage` 统一信封并带各自附加字段（`rev` / `summary` / `monthlyTotal` / `remainingTotal` / `vantage` 等），聚合与单资源返回与 legacy 同构对象 |
+| 同源构造 | `views.go`（`buildOverview` / `buildAssetRows` / `nodeDetailPayload` / `nodeSeriesPayload`）、`stream.go`（`buildLiveNodes`）、`overviewtrend.go`（`buildOverviewTrend`）、`renewals.go`（`renewalViews`）、`compare.go`（`compareQuery` / `compareQueryFrom` / `buildCompare`）、`service_compare.go`（`buildServiceCompare`） | legacy 处理器改为调用同一份构造函数，只保留参数解析与错误码；两条路由的数字与排序不可能分叉。`compare` 分页只切 `items`，`summary` 按过滤后的全部节点计算；`assets` 的合计始终是全部资产，不随分页变化 |
+| OpenAPI 扩展 | `internal/web/openapi.go` | 新增 9 个 path（含 `/api/v1/nodes/{id}` 与 `/{id}/series` 模板路径）与 7 个 components schema（Overview / LiveNode / AssetRow / Renewal / CompareNode / CompareSummary / ServiceCompareGroup），配套 `oaPathParam` / `oaSchemaOf` / `oaObjGet` 辅助 |
+| 防漂移测试 | `apiv1_more_test.go`、`apiv1_ext_test.go` | 路由↔文档双向比对支持子树路由：以 `/` 结尾的路由承接文档中以它为前缀的模板路径，反之每个模板路径必须落在已登记子树路由下（文档 17 个 path / 15 个固定字面路由）；`TestEveryReadonlyLegacyRouteHasV1Counterpart` 要求路由表中每个 `authReadonly` 的 legacy 接口都登记并有同鉴权级别的 v1 实现；`TestV1ExtReadEndpointsParity` 对 9 个接口做 v1↔legacy 深比较、分页/过滤/排序、404/400/405/401 |

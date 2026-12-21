@@ -51,10 +51,15 @@ type serviceCompareResponse struct {
 	Ungrouped int                   `json:"ungrouped"`
 }
 
-// handleServiceCompare 按主机聚合探测目标，返回同目标并排数据。
+// handleServiceCompare 按主机聚合探测目标，返回同目标并排数据（legacy 路由）。
+func (s *Server) handleServiceCompare(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.buildServiceCompare())
+}
+
+// buildServiceCompare 按主机聚合探测目标（legacy 与 /api/v1/services/compare 共用）。
 // 只有包含至少两条探测的主机才会进入 groups；单条目标只计数，
 // 避免把普通服务列表原样重复一遍。
-func (s *Server) handleServiceCompare(w http.ResponseWriter, r *http.Request) {
+func (s *Server) buildServiceCompare() serviceCompareResponse {
 	now := time.Now().Unix()
 	nodeNames := make(map[string]string)
 	for _, n := range s.st.Nodes() {
@@ -141,10 +146,10 @@ func (s *Server) handleServiceCompare(w http.ResponseWriter, r *http.Request) {
 		return groups[i].Host < groups[j].Host
 	})
 
-	writeJSON(w, http.StatusOK, serviceCompareResponse{
+	return serviceCompareResponse{
 		Vantage: "control-server", Note: serviceCompareNote,
 		Groups: groups, Singles: singles, Ungrouped: ungrouped,
-	})
+	}
 }
 
 func (s *Server) serviceCompareRow(sv *model.Service, nodeNames map[string]string, now int64) serviceCompareRow {

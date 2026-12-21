@@ -203,8 +203,17 @@ type liveNode struct {
 	Alerts   int     `json:"alerts"`
 }
 
-// handleLive 返回全部节点的当前态（轻量）。
+// handleLive 返回全部节点的当前态（轻量，legacy 路由；与 /api/v1/live 同源）。
 func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
+	// 版本号让客户端可以"只在变化时重绘"，不用自己算签名。
+	writeJSON(w, http.StatusOK, map[string]any{
+		"rev":   s.events.Revision(),
+		"nodes": s.buildLiveNodes(),
+	})
+}
+
+// buildLiveNodes 生成全部节点的轻量当前态（legacy 与 /api/v1/live 共用）。
+func (s *Server) buildLiveNodes() []liveNode {
 	views := s.buildNodeViewsLite()
 	out := make([]liveNode, 0, len(views))
 	alerts := s.st.ActiveAlertsByNode()
@@ -222,9 +231,5 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 			Alerts:   alerts[v.ID],
 		})
 	}
-	// 版本号让客户端可以"只在变化时重绘"，不用自己算签名。
-	writeJSON(w, http.StatusOK, map[string]any{
-		"rev":   s.events.Revision(),
-		"nodes": out,
-	})
+	return out
 }

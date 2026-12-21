@@ -35,18 +35,28 @@ type topNode struct {
 // 直接用 1m 原始点会把 24 小时变成 1440 点 × N 台，
 // 前端画不下，传输也没必要。
 func (s *Server) handleOverviewTrend(w http.ResponseWriter, r *http.Request) {
+	payload, ok := s.buildOverviewTrend(r.URL.Query().Get("range"))
+	if !ok {
+		fail(w, http.StatusBadRequest, "未知的时间范围")
+		return
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// buildOverviewTrend 计算机群趋势与 Top N（legacy 与 /api/v1/overview/trend 共用）；
+// range 不合法时返回 ok=false。
+func (s *Server) buildOverviewTrend(rangeParam string) (map[string]any, bool) {
 	now := time.Now().Unix()
 	var window int64
 	res := store.HistoryResolution5m
-	switch r.URL.Query().Get("range") {
+	switch rangeParam {
 	case "", "24h":
 		window = 86400
 	case "7d":
 		window = 7 * 86400
 		res = store.HistoryResolution1h
 	default:
-		fail(w, http.StatusBadRequest, "未知的时间范围")
-		return
+		return nil, false
 	}
 	since := now - window
 	interval := 300.0
@@ -125,13 +135,13 @@ func (s *Server) handleOverviewTrend(w http.ResponseWriter, r *http.Request) {
 		top[k] = list
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"range":       r.URL.Query().Get("range"),
+	return map[string]any{
+		"range":       rangeParam,
 		"resolution":  res,
 		"points":      points,
 		"top":         top,
 		"generatedAt": now,
-	})
+	}, true
 }
 
 // nodeNetRate 从最近两个原始点估算当前网速（B/s）。

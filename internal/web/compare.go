@@ -59,6 +59,28 @@ type compareSummary struct {
 	Unavailable int        `json:"unavailable"`
 }
 
+// compareQuery 是节点对比的过滤条件（legacy 查询参数与 /api/v1/compare 共用）。
+type compareQuery struct {
+	IDs     []string
+	Group   string
+	OnlyFav bool
+}
+
+// compareQueryFrom 解析 ?nodeIds=a,b &group= &favorite=1。
+func compareQueryFrom(r *http.Request) compareQuery {
+	q := r.URL.Query()
+	cq := compareQuery{
+		Group:   strings.TrimSpace(q.Get("group")),
+		OnlyFav: q.Get("favorite") == "1" || q.Get("favorite") == "true",
+	}
+	for _, id := range strings.Split(q.Get("nodeIds"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			cq.IDs = append(cq.IDs, id)
+		}
+	}
+	return cq
+}
+
 // handleCompare 返回跨节点对比与按分组聚合。
 // 支持 ?nodeIds=a,b 限定范围、?group=xxx 过滤分组、?favorite=1 只看收藏。
 func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
@@ -66,15 +88,16 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	q := r.URL.Query()
+	rows, sum := s.buildCompare(compareQueryFrom(r))
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": rows, "summary": sum})
+}
+
+// buildCompare 计算对比行与汇总（汇总按过滤后的全部节点计算，不受分页影响）。
+func (s *Server) buildCompare(cq compareQuery) ([]compareNode, compareSummary) {
 	idFilter := map[string]bool{}
-	for _, id := range strings.Split(q.Get("nodeIds"), ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			idFilter[id] = true
-		}
+	for _, id := range cq.IDs {
+		idFilter[id] = true
 	}
-	groupFilter := strings.TrimSpace(q.Get("group"))
-	onlyFav := q.Get("favorite") == "1" || q.Get("favorite") == "true"
 
 	now := time.Now().Unix()
 	rows := make([]compareNode, 0)
@@ -86,10 +109,10 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 		if len(idFilter) > 0 && !idFilter[n.ID] {
 			continue
 		}
-		if groupFilter != "" && n.Group != groupFilter {
+		if cq.Group != "" && n.Group != cq.Group {
 			continue
 		}
-		if onlyFav && !n.Favorite {
+		if cq.OnlyFav && !n.Favorite {
 			continue
 		}
 		m, ts, _ := s.st.Latest(n.ID)
@@ -185,5 +208,5 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(sum.Groups, func(i, j int) bool { return sum.Groups[i].Group < sum.Groups[j].Group })
 
-	writeJSON(w, http.StatusOK, map[string]any{"nodes": rows, "summary": sum})
+	return rows, sum
 }

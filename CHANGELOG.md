@@ -3,6 +3,15 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，P2-6 第二批：v1 只读接口全覆盖与 OpenAPI 扩展）
+
+- **新增 9 个 `/api/v1` 只读端点**：`/api/v1/overview`、`/api/v1/overview/trend`（`range=24h|7d`）、`/api/v1/live`（分页 + `group`/`q` 过滤，附 `rev`）、`/api/v1/assets`（分页，附 `monthlyTotal`/`remainingTotal`，合计不随分页变化）、`/api/v1/renewals`（分页 + `nodeId` 过滤，带 `nodeName`）、`/api/v1/compare`（分页 + `nodeIds`/`group`/`favorite`，附按过滤后全部节点计算的 `summary`）、`/api/v1/services/compare`（分页，附 `vantage`/`note`/`singles`/`ungrouped`）、子树 `/api/v1/nodes/{id}` 与 `/api/v1/nodes/{id}/series`；全部 `authReadonly`、仅 GET，列表资源统一 `{items,total,limit,offset,hasMore}` 分页信封，聚合与单资源返回与 legacy 同构对象。
+- **legacy 处理器抽出共用构造函数**（无行为变更）：`buildOverview`、`buildAssetRows`、`nodeDetailPayload`、`nodeSeriesPayload`、`buildLiveNodes`、`buildOverviewTrend`、`renewalViews`、`compareQuery`/`compareQueryFrom`/`buildCompare`、`buildServiceCompare`；legacy 路由与 v1 路由调用同一份计算与排序，数字和顺序不会分叉。
+- **OpenAPI 扩展**：新增 9 个 path（含 `/api/v1/nodes/{id}`、`/api/v1/nodes/{id}/series` 模板路径）与 7 个 components schema（`Overview` / `LiveNode` / `AssetRow` / `Renewal` / `CompareNode` / `CompareSummary` / `ServiceCompareGroup`），新增 `oaPathParam` / `oaSchemaOf` / `oaObjGet` 辅助函数。
+- **防漂移测试**：`TestOpenAPIDocumentsAllV1Routes` 支持子树路由——以 `/` 结尾的路由承接文档中以它为前缀的模板路径，每个模板路径也必须落在已登记子树路由下（文档 17 个 path / 15 个固定字面路由）；新增 `TestEveryReadonlyLegacyRouteHasV1Counterpart` 要求路由表中每个 `authReadonly` 的 legacy 接口都登记并有同鉴权级别的 v1 实现；新增 `TestV1ExtReadEndpointsParity` 对全部新端点做 v1↔legacy 深比较、分页/过滤/排序以及 400/404/405/401 校验。
+- **文档同步**：`README.md`（功能清单、§十二 v1 端点表与鉴权说明）、`README_EN.md`（Automation）、`docs/architecture.md`（§14）、`docs/comparison-2026-12-20.md` 落地记录（P2-6 第二批，P2-6 收口）。
+- 至此 P2-6（事件 Webhook + v1 只读全覆盖）完成；管理写接口仍为 `/api/admin/*`，未纳入 v1。
+
 ### v1.64.0（2026-12-20，事件订阅 Webhook 与管理台「事件订阅」页签）
 
 - **新增 `internal/eventsub`（事件订阅 / Webhook 调度器）**：把节点上下线（`node.status`）、探测可用性翻转（`service.status`）、TLS 证书临期（`cert.expiring`，剩余天数跌破 14 / 7 / 3 / 1 / 0 天档位各触发一次，续期自动重置）与自动备份失败（`backup.failed`）推送给管理员配置的外部地址，另有仅由管理台「测试」按钮触发的 `webhook.test`。订阅存于 settings 键 `webhooks`（最多 32 条）；密钥留空自动生成 48 位十六进制随机值，也可自定义（8–128 字符）。

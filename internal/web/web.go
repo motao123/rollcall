@@ -389,6 +389,15 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/v1/openapi.json", authPublic, http.HandlerFunc(s.handleV1OpenAPI)},
 		// 告警历史归档（滚动 JSONL 文件，内存 500 条上限之外的可查历史）
 		{"/api/v1/alerts/archive", authReadonly, http.HandlerFunc(s.handleV1AlertsArchive)},
+		// v1 只读全覆盖（第二批）：legacy 只读数据接口全部有 v1 对应实现，数据同源。
+		{"/api/v1/overview", authReadonly, http.HandlerFunc(s.handleV1Overview)},
+		{"/api/v1/overview/trend", authReadonly, http.HandlerFunc(s.handleV1OverviewTrend)},
+		{"/api/v1/live", authReadonly, http.HandlerFunc(s.handleV1Live)},
+		{"/api/v1/assets", authReadonly, http.HandlerFunc(s.handleV1Assets)},
+		{"/api/v1/renewals", authReadonly, http.HandlerFunc(s.handleV1Renewals)},
+		{"/api/v1/compare", authReadonly, http.HandlerFunc(s.handleV1Compare)},
+		{"/api/v1/services/compare", authReadonly, http.HandlerFunc(s.handleV1ServiceCompare)},
+		{"/api/v1/nodes/", authReadonly, http.HandlerFunc(s.handleV1NodeDetail)},
 		{"/api/v1/admin/audit", authAdmin, http.HandlerFunc(s.handleV1Audit)},
 		{"/api/v1/admin/notify/jobs", authAdmin, http.HandlerFunc(s.handleV1NotifyJobs)},
 		{"/api/rules", authReadonly, http.HandlerFunc(s.handleRules)},

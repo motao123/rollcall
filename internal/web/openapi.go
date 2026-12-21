@@ -60,6 +60,42 @@ func oaGet(summary string, params []map[string]any, responses map[string]any) ma
 	}
 }
 
+// oaPathParam 描述路径参数（必填）。
+func oaPathParam(name, typ, desc string) map[string]any {
+	return map[string]any{
+		"name": name, "in": "path", "required": true, "description": desc,
+		"schema": map[string]any{"type": typ},
+	}
+}
+
+// oaSchemaOf 返回 {type: object, properties: props}（可选 required）。
+func oaSchemaOf(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+// oaObjGet 是「非分页对象」GET 接口描述：200 返回给定 schema，附统一鉴权错误响应。
+func oaObjGet(summary string, params []map[string]any, schema map[string]any, extraResp map[string]any) map[string]any {
+	resp := map[string]any{
+		"200": map[string]any{
+			"description": "OK",
+			"content":     map[string]any{"application/json": map[string]any{"schema": schema}},
+		},
+		"401": map[string]any{"description": "未认证（只读令牌 / 会话 / 管理令牌）"},
+		"403": map[string]any{"description": "权限不足（该接口需要管理员）"},
+	}
+	for k, v := range extraResp {
+		resp[k] = v
+	}
+	if params == nil {
+		params = []map[string]any{}
+	}
+	return map[string]any{"get": map[string]any{"summary": summary, "parameters": params, "responses": resp}}
+}
+
 func v1OpenAPI() map[string]any {
 	limit := oaParam("limit", "query", "integer", "每页条数（默认 20，上限 200）")
 	offset := oaParam("offset", "query", "integer", "偏移量（默认 0）")
@@ -106,6 +142,77 @@ func v1OpenAPI() map[string]any {
 			"/api/v1/rules": oaGet("分页列出告警规则", []map[string]any{
 				limit, offset,
 			}, oaPage("AlertRule")),
+			"/api/v1/overview": oaObjGet("机群总览（与 /api/overview 同构）", nil,
+				map[string]any{"$ref": "#/components/schemas/Overview"}, nil),
+			"/api/v1/overview/trend": oaObjGet("机群趋势与资源 Top N（24h 用 5m 桶，7d 用 1h 桶）", []map[string]any{
+				oaParam("range", "query", "string", "24h（默认）| 7d"),
+			}, oaSchemaOf(map[string]any{
+				"range":      map[string]any{"type": "string"},
+				"resolution": map[string]any{"type": "string", "description": "5m | 1h"},
+				"points": map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{
+					"t": map[string]any{"type": "integer"}, "cpu": map[string]any{"type": "number"}, "mem": map[string]any{"type": "number"},
+					"disk": map[string]any{"type": "number"}, "netIn": map[string]any{"type": "number"}, "netOut": map[string]any{"type": "number"},
+					"nodes": map[string]any{"type": "integer"},
+				}}},
+				"top":         map[string]any{"type": "object", "description": "cpu / mem / disk / net 四个维度的前 8 名：{id,name,state,value}"},
+				"generatedAt": map[string]any{"type": "integer"},
+			}), map[string]any{"400": map[string]any{"description": "未知的时间范围"}}),
+			"/api/v1/live": oaGet("分页列出全部节点的轻量当前态（附 rev 版本号）", []map[string]any{
+				limit, offset,
+				oaParam("group", "query", "string", "按分组精确过滤"),
+				oaParam("q", "query", "string", "按名称 / ID / 分组关键词过滤"),
+			}, oaPage("LiveNode", map[string]any{
+				"rev": map[string]any{"type": "integer", "description": "数据版本号：仅在变化时重绘"},
+			})),
+			"/api/v1/assets": oaGet("分页列出资产台账（附全部资产合计）", []map[string]any{
+				limit, offset,
+			}, oaPage("AssetRow", map[string]any{
+				"monthlyTotal":   map[string]any{"type": "number", "description": "全部资产月成本合计（与分页无关）"},
+				"remainingTotal": map[string]any{"type": "number", "description": "全部未到期资产剩余价值合计（与分页无关）"},
+			})),
+			"/api/v1/renewals": oaGet("分页列出续费记录（带节点名）", []map[string]any{
+				limit, offset,
+				oaParam("nodeId", "query", "string", "只看指定节点的续费记录"),
+			}, oaPage("Renewal")),
+			"/api/v1/compare": oaGet("分页返回跨节点对比（附按过滤后全部节点计算的汇总）", []map[string]any{
+				limit, offset,
+				oaParam("nodeIds", "query", "string", "逗号分隔的节点 ID，限定对比范围"),
+				oaParam("group", "query", "string", "按分组过滤"),
+				oaParam("favorite", "query", "string", "1 / true 只看收藏节点"),
+			}, oaPage("CompareNode", map[string]any{
+				"summary": map[string]any{"$ref": "#/components/schemas/CompareSummary"},
+			})),
+			"/api/v1/services/compare": oaGet("分页返回按主机聚合的同目标探测对比", []map[string]any{
+				limit, offset,
+			}, oaPage("ServiceCompareGroup", map[string]any{
+				"vantage":   map[string]any{"type": "string", "description": "固定为 control-server（探测均由控制服务器发起）"},
+				"note":      map[string]any{"type": "string"},
+				"singles":   map[string]any{"type": "integer", "description": "只有单条探测的主机数（不进入 groups）"},
+				"ungrouped": map[string]any{"type": "integer", "description": "无法解析出主机名的探测数"},
+			})),
+			"/api/v1/nodes/{id}": oaObjGet("单节点当前态（与 /api/nodes/{id} 同构）", []map[string]any{
+				oaPathParam("id", "string", "节点 ID"),
+			}, oaSchemaOf(map[string]any{
+				"node":          map[string]any{"$ref": "#/components/schemas/Node"},
+				"host":          map[string]any{"type": "object"},
+				"latest":        map[string]any{"type": "object"},
+				"traffic":       map[string]any{"type": "object"},
+				"lastSeen":      map[string]any{"type": "integer"},
+				"online":        map[string]any{"type": "boolean"},
+				"state":         map[string]any{"type": "string", "enum": []string{"online", "stale", "offline", "no_data"}},
+				"agentOutdated": map[string]any{"type": "boolean"},
+				"serverVersion": map[string]any{"type": "string"},
+			}), map[string]any{"404": map[string]any{"description": "节点不存在"}}),
+			"/api/v1/nodes/{id}/series": oaObjGet("单节点历史序列（与 /api/nodes/{id}/series 同构）", []map[string]any{
+				oaPathParam("id", "string", "节点 ID"),
+				oaParam("range", "query", "string", "1h（默认）| 6h | 24h | 7d | 30d | 365d"),
+			}, oaSchemaOf(map[string]any{
+				"node":       map[string]any{"$ref": "#/components/schemas/Node"},
+				"range":      map[string]any{"type": "string"},
+				"resolution": map[string]any{"type": "string"},
+				"points":     map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+				"fleet":      map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "同区间同粒度的机群均值参考线"},
+			}), map[string]any{"400": map[string]any{"description": "未知的时间范围"}, "404": map[string]any{"description": "节点不存在"}}),
 			"/api/v1/admin/audit": oaGet("分页查询管理审计日志（需管理员）", []map[string]any{
 				limit, offset,
 				oaParam("range", "query", "string", "24h | 7d | 30d | 90d"),
@@ -221,6 +328,90 @@ func v1OpenAPI() map[string]any {
 						"id": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"},
 						"channel": map[string]any{"type": "string"}, "attempts": map[string]any{"type": "integer"},
 						"lastError": map[string]any{"type": "string"}, "createdAt": map[string]any{"type": "integer"},
+					},
+				},
+				"Overview": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"nodes": map[string]any{"type": "integer"}, "online": map[string]any{"type": "integer"},
+						"stale": map[string]any{"type": "integer"}, "offline": map[string]any{"type": "integer"},
+						"noData": map[string]any{"type": "integer"}, "activeAlert": map[string]any{"type": "integer"},
+						"avgCpu": map[string]any{"type": "number"}, "avgMem": map[string]any{"type": "number"},
+						"services": map[string]any{"type": "integer"}, "svcDown": map[string]any{"type": "integer"},
+						"trafficIn": map[string]any{"type": "integer"}, "trafficOut": map[string]any{"type": "integer"},
+						"monthlyCost": map[string]any{"type": "number"}, "remainingValue": map[string]any{"type": "number"},
+						"rateIn": map[string]any{"type": "integer"}, "rateOut": map[string]any{"type": "integer"},
+						"periodUsed": map[string]any{"type": "integer"}, "periodQuota": map[string]any{"type": "integer"},
+						"expiring": map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "30 天内到期的节点视图"},
+					},
+				},
+				"LiveNode": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"id": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"},
+						"group": map[string]any{"type": "string"}, "state": map[string]any{"type": "string"},
+						"cpu": map[string]any{"type": "number"}, "memPct": map[string]any{"type": "number"},
+						"diskPct": map[string]any{"type": "number"}, "load1": map[string]any{"type": "number"},
+						"netRx": map[string]any{"type": "integer"}, "netTx": map[string]any{"type": "integer"},
+						"uptime": map[string]any{"type": "integer"}, "lastSeen": map[string]any{"type": "integer"},
+						"alerts": map[string]any{"type": "integer"},
+					},
+				},
+				"AssetRow": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"id": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"},
+						"provider": map[string]any{"type": "string"}, "region": map[string]any{"type": "string"},
+						"expireAt": map[string]any{"type": "string"}, "days": map[string]any{"type": "integer"},
+						"price": map[string]any{"type": "number"}, "currency": map[string]any{"type": "string"},
+						"monthly": map[string]any{"type": "number"}, "remaining": map[string]any{"type": "number"},
+						"os": map[string]any{"type": "string"},
+					},
+				},
+				"Renewal": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"id": map[string]any{"type": "string"}, "nodeId": map[string]any{"type": "string"},
+						"nodeName": map[string]any{"type": "string"}, "at": map[string]any{"type": "string", "description": "YYYY-MM-DD"},
+						"amount": map[string]any{"type": "number"}, "currency": map[string]any{"type": "string"},
+						"note": map[string]any{"type": "string"}, "createdAt": map[string]any{"type": "integer"},
+					},
+				},
+				"CompareNode": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"id": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"},
+						"group": map[string]any{"type": "string"}, "region": map[string]any{"type": "string"},
+						"country": map[string]any{"type": "string"}, "favorite": map[string]any{"type": "boolean"},
+						"state": map[string]any{"type": "string"}, "cpuPct": map[string]any{"type": "number"},
+						"memPct": map[string]any{"type": "number"}, "diskPct": map[string]any{"type": "number"},
+						"load1": map[string]any{"type": "number"}, "netRx": map[string]any{"type": "integer"},
+						"netTx": map[string]any{"type": "integer"}, "uptime": map[string]any{"type": "integer"},
+						"traffic": map[string]any{"type": "object"}, "price": map[string]any{"type": "number"},
+						"currency": map[string]any{"type": "string"}, "expireAt": map[string]any{"type": "string"},
+						"lastSeen": map[string]any{"type": "integer"},
+					},
+				},
+				"CompareSummary": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"nodes": map[string]any{"type": "integer"}, "online": map[string]any{"type": "integer"},
+						"avgCpu": map[string]any{"type": "number"}, "avgMem": map[string]any{"type": "number"},
+						"maxCpu": map[string]any{"type": "number"}, "maxMem": map[string]any{"type": "number"},
+						"cost": map[string]any{"type": "number"}, "remaining": map[string]any{"type": "number"},
+						"trafficIn": map[string]any{"type": "integer"}, "favorites": map[string]any{"type": "integer"},
+						"unavailable": map[string]any{"type": "integer"},
+						"groups":      map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "按分组聚合：{group,nodes,online,avgCpu,avgMem,cost,remaining,trafficIn}"},
+					},
+				},
+				"ServiceCompareGroup": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"host":    map[string]any{"type": "string"},
+						"verdict": map[string]any{"type": "string", "enum": []string{"up", "partial", "down", "unknown", "disabled"}},
+						"total":   map[string]any{"type": "integer"}, "enabled": map[string]any{"type": "integer"},
+						"probed": map[string]any{"type": "integer"}, "failing": map[string]any{"type": "integer"},
+						"services": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
 					},
 				},
 			},

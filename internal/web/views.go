@@ -69,7 +69,14 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.buildNodeViews())
 }
 
+// handleOverview 返回机群总览（legacy 路由；数据与 /api/v1/overview 同源同口径）。
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, s.buildOverview())
+}
+
+// buildOverview 计算机群总览。legacy /api/overview 与 /api/v1/overview 共用，
+// 保证两条路由的数字永远一致。
+func (s *Server) buildOverview() model.Overview {
 	views := s.buildNodeViews()
 	ov := model.Overview{Nodes: len(views)}
 	var cpuSum, memSum float64
@@ -126,7 +133,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Slice(ov.Expiring, func(i, j int) bool { return ov.Expiring[i].ExpireAt < ov.Expiring[j].ExpireAt })
-	writeJSON(w, 200, ov)
+	return ov
 }
 
 func (s *Server) handleNodeDetail(w http.ResponseWriter, r *http.Request) {
@@ -150,41 +157,55 @@ func (s *Server) handleNodeDetail(w http.ResponseWriter, r *http.Request) {
 		if rng == "" {
 			rng = "1h"
 		}
-		window, resolution, ok := historyRange(rng)
+		payload, ok := s.nodeSeriesPayload(n, rng)
 		if !ok {
 			fail(w, 400, "unknown range: "+rng)
 			return
 		}
-		since := time.Now().Unix() - window
-		var pts any
-		if resolution == store.HistoryResolutionRaw {
-			pts = s.st.Series(id, since)
-		} else {
-			pts = s.st.HistorySeries(id, resolution, since)
-		}
-		// 机群均值参考线：同区间、同粒度的全节点平均（概览 KPI 同口径）。
-		fleet := s.st.FleetSeries(resolution, since)
-		writeJSON(w, 200, map[string]any{
-			"node": n, "range": rng, "resolution": resolution, "points": pts,
-			"fleet": fleet,
-		})
+		writeJSON(w, 200, payload)
 		return
 	}
 
+	writeJSON(w, 200, s.nodeDetailPayload(n))
+}
+
+// nodeDetailPayload 组装单节点当前态响应体（legacy 与 /api/v1/nodes/{id} 共用）。
+func (s *Server) nodeDetailPayload(n *model.Node) map[string]any {
 	now := time.Now().Unix()
-	m, ts, _ := s.st.Latest(id)
+	m, ts, _ := s.st.Latest(n.ID)
 	state := store.NodeState(ts, now)
-	writeJSON(w, 200, map[string]any{
+	return map[string]any{
 		"node":          n,
-		"host":          s.st.Host(id),
+		"host":          s.st.Host(n.ID),
 		"latest":        m,
-		"traffic":       s.st.TrafficUsage(id),
+		"traffic":       s.st.TrafficUsage(n.ID),
 		"lastSeen":      ts,
 		"online":        state == model.NodeStateOnline,
 		"state":         state,
 		"agentOutdated": agentVersionOutdated(n.AgentVersion),
 		"serverVersion": version.Version,
-	})
+	}
+}
+
+// nodeSeriesPayload 组装单节点历史序列响应体；rng 非法时返回 ok=false。
+func (s *Server) nodeSeriesPayload(n *model.Node, rng string) (map[string]any, bool) {
+	window, resolution, ok := historyRange(rng)
+	if !ok {
+		return nil, false
+	}
+	since := time.Now().Unix() - window
+	var pts any
+	if resolution == store.HistoryResolutionRaw {
+		pts = s.st.Series(n.ID, since)
+	} else {
+		pts = s.st.HistorySeries(n.ID, resolution, since)
+	}
+	// 机群均值参考线：同区间、同粒度的全节点平均（概览 KPI 同口径）。
+	fleet := s.st.FleetSeries(resolution, since)
+	return map[string]any{
+		"node": n, "range": rng, "resolution": resolution, "points": pts,
+		"fleet": fleet,
+	}, true
 }
 
 // historyRange 把查询范围映射为时间窗口与分辨率：
@@ -258,31 +279,33 @@ func (s *Server) handleRules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.st.Rules())
 }
 
-func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
+// assetRow 是资产台账接口的单行（legacy /api/assets 与 /api/v1/assets 共用）。
+type assetRow struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Provider  string  `json:"provider"`
+	Region    string  `json:"region"`
+	ExpireAt  string  `json:"expireAt"`
+	Days      int     `json:"days"`
+	Price     float64 `json:"price"`
+	Currency  string  `json:"currency"`
+	Monthly   float64 `json:"monthly"`
+	Remaining float64 `json:"remaining"`
+	OS        string  `json:"os"`
+	hasExp    bool
+}
+
+// buildAssetRows 生成资产台账行与合计（legacy 与 /api/v1/assets 共用同一份排序与口径）。
+func (s *Server) buildAssetRows() (rows []assetRow, monthSum, remainingSum float64) {
 	nodes := s.st.Nodes()
-	type row struct {
-		ID        string  `json:"id"`
-		Name      string  `json:"name"`
-		Provider  string  `json:"provider"`
-		Region    string  `json:"region"`
-		ExpireAt  string  `json:"expireAt"`
-		Days      int     `json:"days"`
-		Price     float64 `json:"price"`
-		Currency  string  `json:"currency"`
-		Monthly   float64 `json:"monthly"`
-		Remaining float64 `json:"remaining"`
-		OS        string  `json:"os"`
-		hasExp    bool
-	}
-	rows := make([]row, 0, len(nodes))
-	var monthSum, remainingSum float64
+	rows = make([]assetRow, 0, len(nodes))
 	for _, n := range nodes {
 		d, hasExp := daysUntil(n.ExpireAt)
 		mv := monthly(n.Price, n.Currency, s.cnyRate)
 		rv := remainingValue(n.Price, n.Currency, s.cnyRate, n.ExpireAt)
 		monthSum += mv
 		remainingSum += rv
-		rows = append(rows, row{
+		rows = append(rows, assetRow{
 			ID: n.ID, Name: n.Name, Provider: n.Provider, Region: n.Region,
 			ExpireAt: n.ExpireAt, Days: d, Price: n.Price, Currency: n.Currency,
 			Monthly: mv, Remaining: rv, OS: s.st.Host(n.ID).OS, hasExp: hasExp,
@@ -299,6 +322,11 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].Days < rows[j].Days
 	})
+	return rows, monthSum, remainingSum
+}
+
+func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
+	rows, monthSum, remainingSum := s.buildAssetRows()
 	writeJSON(w, 200, map[string]any{"monthlyTotal": monthSum, "remainingTotal": remainingSum, "rows": rows})
 }
 
