@@ -146,6 +146,8 @@ export function showLoginGate() {
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="3.2"/><path d="M4.5 19c.8-2.8 2.5-4.2 4.5-4.2s3.7 1.4 4.5 4.2"/><path d="M15 9h2.2M15.6 12h2.6M16.8 15h2.4M18.2 6.5h1.6" opacity=".55"/></svg>
           使用 Passkey 登录
         </button>
+        <a class="login-btn login-passkey-btn" id="gateSSO" href="/api/auth/oidc/login" hidden
+           title="使用单点登录（OIDC）登录">使用 SSO 登录</a>
       </form>
       <div class="login-foot">
         <a href="/status" target="_blank" rel="noopener">公开状态页 ↗</a>
@@ -234,6 +236,18 @@ export function showLoginGate() {
       }
     };
   }
+  // SSO 登录：仅当服务端启用 OIDC 时显示入口（按钮文案可在设置里配置）。
+  const ssoBtn = layer.querySelector('#gateSSO');
+  if (ssoBtn) {
+    fetch('/api/auth/oidc/status', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && j.enabled) {
+          if (j.label) ssoBtn.textContent = j.label;
+          ssoBtn.hidden = false;
+        }
+      }).catch(() => { /* 探测失败不显示入口 */ });
+  }
   layer.querySelector('#loginTheme').onclick = () => {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   };
@@ -318,6 +332,25 @@ export function showLoginGate() {
     }
   };
 
+  // 从 SSO 回调失败跳回（/?oidc=error&code=...）：在登录层显示对应提示并清理地址栏。
+  const oidcParams = new URLSearchParams(location.search);
+  if (oidcParams.get('oidc') === 'error') {
+    const SSO_ERRORS = {
+      state: 'SSO 登录状态已失效或被中断，请重新点击 SSO 登录。',
+      denied: '已在身份提供方取消授权。',
+      provider: '暂时无法连接身份提供方，请稍后重试或改用密码登录。',
+      exchange: '身份提供方返回的授权无效，请重试。',
+      token: '身份令牌校验失败，请联系主账号检查 SSO 配置。',
+      domain: '该邮箱域名不在允许登录的范围内。',
+      disabled: '该账号已被禁用，请联系主账号。',
+      no_account: '该 SSO 账号尚未开通，请联系主账号创建成员或开启自动开通。',
+      limit: '团队成员数量已达上限，无法自动开通。',
+      account_conflict: '该邮箱与现有账号冲突，无法自动开通。',
+    };
+    const code = oidcParams.get('code') || '';
+    showErr(SSO_ERRORS[code] || ('SSO 登录失败（' + (code || '未知原因') + '），请重试或改用密码登录。'));
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (ex) { /* 隐私模式忽略 */ }
+  }
   markOffline();
 }
 

@@ -141,3 +141,63 @@ export function bindTeamUI(members) {
     };
   });
 }
+
+// bindSSOUI 绑定「单点登录（OIDC / SSO）」区块（仅主账号视图渲染该区块）。
+// 表单字段与服务端 /api/admin/oidc 的合并语义对应：Client Secret 留空保持原值，
+// 勾选「清除已保存的密钥」才清空；保存成功后重新进入设置页以刷新徽标与密钥状态。
+export function bindSSOUI() {
+  const form = $('#ssoForm');
+  if (!form) return;
+  const q = (n) => form.querySelector(`[name="${n}"]`);
+  const statusEl = $('#ssoStatus');
+  const setStatus = (text, ok) => {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.style.color = ok ? 'var(--ok)' : 'var(--crit)';
+  };
+  const testBtn = $('#ssoTestBtn');
+  if (testBtn) {
+    testBtn.onclick = async () => {
+      setBusy(testBtn, true);
+      setStatus('正在检查提供方发现文档与签名密钥…', true);
+      try {
+        const r = await adminApi('/api/admin/oidc/test', { method: 'POST' });
+        if (r && r.ok) {
+          setStatus(`连通正常：${r.issuer} · 发现端点齐全 · ${r.keys} 把签名密钥 · 认证方式 ${r.tokenAuthMethod || 'client_secret_post'}`, true);
+        } else {
+          setStatus('连接失败：' + ((r && r.error) || '未知错误'), false);
+        }
+      } catch (err) {
+        setStatus('连接失败：' + err.message, false);
+      }
+      setBusy(testBtn, false);
+    };
+  }
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = {
+      enabled: q('ssoEnabled').checked,
+      issuer: String(q('ssoIssuer').value || '').trim(),
+      clientId: String(q('ssoClientId').value || '').trim(),
+      scopes: String(q('ssoScopes').value || '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
+      buttonLabel: String(q('ssoButtonLabel').value || '').trim(),
+      autoProvision: q('ssoAutoProvision').checked,
+      defaultRole: q('ssoDefaultRole').value,
+      allowedDomains: String(q('ssoDomains').value || '').split(/[\r\n,]+/).map((x) => x.trim()).filter(Boolean),
+    };
+    const secret = String(q('ssoClientSecret').value || '');
+    if (secret) body.clientSecret = secret;
+    const clearBox = q('ssoClearSecret');
+    if (clearBox && clearBox.checked) body.clearSecret = true;
+    const btn = form.querySelector('button[type=submit]');
+    setBusy(btn, true);
+    try {
+      await adminApi('/api/admin/oidc', { method: 'PUT', body: JSON.stringify(body) });
+      toast('SSO 配置已保存');
+      viewSettings();
+    } catch (err) {
+      toast('保存失败：' + err.message, 'err');
+      setBusy(btn, false);
+    }
+  };
+}

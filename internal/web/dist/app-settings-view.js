@@ -9,7 +9,7 @@ import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, doLogout, showLoginGat
 import { activateSettingsTab, capMatrixHTML, healthBody, positionSettingsTabs, startHealthTimer } from './app-settings-health.js';
 import { bindSettingsEvents } from './app-settings-bind.js';
 import { installInsecureFlag, timezoneLabel } from './app-settings-agent.js';
-import { bindTeamUI } from './app-team.js';
+import { bindSSOUI, bindTeamUI } from './app-team.js';
 
 export async function viewSettings() {
   if (!state.authenticated) {
@@ -116,10 +116,15 @@ export async function viewSettings() {
   if (owner) {
     try { team = await adminApi('/api/admin/users'); } catch (ex) { /* 列表失败不阻塞设置页 */ }
   }
+  // 单点登录（OIDC / SSO）配置：仅主账号可读写（接口为 authOwner）。
+  let sso = null;
+  if (owner) {
+    try { sso = await adminApi('/api/admin/oidc'); } catch (ex) { /* 读取失败不阻塞设置页 */ }
+  }
   const TEAM_ROLE_LABELS = { admin: '管理员', operator: '运维', viewer: '只读' };
   const teamItems = (team && team.items) || [];
   const teamRows = teamItems.map((m) => `<tr>
-      <td class="strong">${esc(m.username)}</td>
+      <td class="strong">${esc(m.username)}${m.source === 'oidc' ? ' <span class="badge mute" title="通过 SSO 绑定或自动开通">SSO</span>' : ''}</td>
       <td>${esc(m.email || '—')}</td>
       <td><span class="badge ${m.role === 'admin' ? 'warn' : m.role === 'operator' ? 'ok' : 'mute'}">${esc(TEAM_ROLE_LABELS[m.role] || m.role)}</span></td>
       <td>${m.disabled ? '<span class="badge mute">已禁用</span>' : '<span class="badge ok">启用</span>'}</td>
@@ -223,7 +228,7 @@ export async function viewSettings() {
   }
   if (!SETTINGS_TABS.includes(tabId)) tabId = 'health';
 
-  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows, owner, teamMax: (team && team.max) || 50 });
+  $('#view').innerHTML = settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows, owner, teamMax: (team && team.max) || 50, sso });
 
   // 实例健康轮询：每次进入设置页重置定时器，避免离开后堆积多个 interval。
   startHealthTimer();
@@ -261,10 +266,88 @@ export async function viewSettings() {
   positionSettingsTabs();
 
   bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd });
-  if (owner) bindTeamUI(teamItems);
+  if (owner) {
+    bindTeamUI(teamItems);
+    bindSSOUI();
+  }
 }
 
-function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows = '', owner = true, teamMax = 50 }) {
+// ssoSectionHTML 渲染「单点登录（OIDC / SSO）」配置区块（仅主账号可见；
+// 字段与 PUT /api/admin/oidc 的合并语义对应，Client Secret 永不回显）。
+function ssoSectionHTML(sso) {
+  const c = sso || {};
+  const roles = Array.isArray(c.roles) && c.roles.length ? c.roles : ['admin', 'operator', 'viewer'];
+  const roleOpts = roles.map((r) => ({ v: r, t: (ROLE_LABELS[r] || r) + '（' + r + '）' }));
+  const curRole = c.defaultRole || 'viewer';
+  const scopes = Array.isArray(c.scopes) && c.scopes.length ? c.scopes : ['openid', 'profile', 'email'];
+  const domains = Array.isArray(c.allowedDomains) ? c.allowedDomains : [];
+  const redirectUri = c.redirectUri || (location.origin + '/api/auth/oidc/callback');
+  return `<section class="section" id="ssoSection">
+      <div class="section-head">
+        <h2 class="section-title">单点登录（OIDC / SSO）</h2>
+        ${sectionActions('用外部 OpenID Connect 身份提供方（Keycloak / Authentik / Dex 等）登录；按已绑定主体、已验证邮箱或用户名映射团队成员，可自动开通', `<span class="badge ${c.enabled ? 'ok' : 'mute'}">${c.enabled ? 'SSO 已启用' : 'SSO 未启用'}</span>`)}
+      </div>
+      <form id="ssoForm" class="form-stack">
+        <div class="grid-2">
+          <label class="field">
+            <span class="field-label">Issuer 地址</span>
+            <input type="text" name="ssoIssuer" value="${esc(c.issuer || '')}" placeholder="https://idp.example.com/realms/main" autocomplete="off" spellcheck="false">
+            <span class="field-hint">提供方的 Issuer（会请求 &lt;Issuer&gt;/.well-known/openid-configuration）；仅支持 HTTPS，本机回环地址可用 HTTP 调试</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Client ID</span>
+            <input type="text" name="ssoClientId" value="${esc(c.clientId || '')}" placeholder="rollcall" autocomplete="off" spellcheck="false">
+            <span class="field-hint">在提供方应用里登记的回调地址：<code>${esc(redirectUri)}</code></span>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span class="field-label">Client Secret${c.clientSecretSet ? '（已保存，留空保持不变）' : '（可选，公共客户端留空）'}</span>
+            <input type="password" name="ssoClientSecret" value="" placeholder="${c.clientSecretSet ? '••••••••（留空不修改）' : '客户端密钥'}" autocomplete="new-password">
+            ${c.clientSecretSet ? '<label class="check" data-s="margin-top:6px"><input type="checkbox" name="ssoClearSecret"><span>清除已保存的密钥（改用 PKCE 公共客户端）</span></label>' : ''}
+          </label>
+          <label class="field">
+            <span class="field-label">登录按钮文案</span>
+            <input type="text" name="ssoButtonLabel" maxlength="40" value="${esc(c.buttonLabel || '使用 SSO 登录')}" autocomplete="off">
+            <span class="field-hint">显示在登录页 SSO 按钮上的文字（最多 40 字符）</span>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span class="field-label">Scopes</span>
+            <input type="text" name="ssoScopes" value="${esc(scopes.join(' '))}" autocomplete="off" spellcheck="false">
+            <span class="field-hint">空格或逗号分隔；必须包含 openid（服务端会自动补齐并置首）</span>
+          </label>
+          <label class="field">
+            <span class="field-label">允许的邮箱域名（可选）</span>
+            <textarea name="ssoDomains" rows="2" placeholder="example.com">${esc(domains.join('\n'))}</textarea>
+            <span class="field-hint">每行一个；填写后只允许「已验证」邮箱属于这些域名的用户登录</span>
+          </label>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <span class="field-label">自动开通与默认角色</span>
+            <label class="check"><input type="checkbox" name="ssoAutoProvision" ${c.autoProvision ? 'checked' : ''}><span>首次 SSO 登录且没有匹配成员时，自动创建团队成员（需要邮箱声明）</span></label>
+            <div data-s="margin-top:8px">${selectField('自动开通成员的默认角色', 'ssoDefaultRole', curRole, roleOpts)}</div>
+          </div>
+          <div class="field">
+            <span class="field-label">登录开关</span>
+            <label class="check"><input type="checkbox" name="ssoEnabled" ${c.enabled ? 'checked' : ''}><span>启用 SSO 登录（登录页显示 SSO 按钮；关闭后不影响密码登录）</span></label>
+            <p class="field-hint">SSO 自动开通的成员没有可用密码，只能走 SSO 登录；主账号按已验证邮箱匹配。修改配置后请先「保存」再「测试连接」。</p>
+          </div>
+        </div>
+        <div class="form-actions" data-s="justify-content:space-between">
+          <span id="ssoStatus" class="field-hint" role="status"></span>
+          <span data-s="display:flex;gap:8px">
+            <button class="btn" id="ssoTestBtn" type="button">测试连接</button>
+            <button class="btn primary" type="submit">保存 SSO 配置</button>
+          </span>
+        </div>
+      </form>
+    </section>`;
+}
+
+function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePacks, queue, health, upgrades, storage, repSec, t, w, hourOpts, quietStart, quietEnd, qJobs, qStats, qBadge, account, accountName, accountEmail, accountInitial, serverVersion, panelBase, totpOn, passkeys, tokenRows, packOpts, badPacks, themeDirHint, ab, abLatest, remoteBk, upgradeCards, stg, stgTotal, stgTotals, stgDays, stgAudit, storageBars, histNodeRows, tabId, teamRows = '', owner = true, teamMax = 50, sso = null }) {
   const rb = remoteBk || { config: {}, status: {}, autoBackup: false };
   const rbCfg = rb.config || {};
   const rbStatus = rb.status || {};
@@ -593,6 +676,8 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
         <tbody>${teamRows}</tbody>
       </table></div>
     </section>` : ''}
+
+    ${owner ? ssoSectionHTML(sso || {}) : ''}
 
     <section class="section">
       <div class="section-head">

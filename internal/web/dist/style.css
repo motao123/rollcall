@@ -2200,6 +2200,10 @@ thead th[data-sort="desc"]::after { content: " ↓"; color: var(--accent); }
 }
 .login-passkey-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .login-passkey-btn:disabled { opacity: .6; }
+/* 作者样式的 display:inline-flex 会覆盖 UA 的 [hidden]{display:none}：
+   未注册 Passkey / 未启用 SSO 时两个次级登录入口必须显式隐藏
+   （与 #loginLayer[hidden]、.login-field[hidden] 同一类陷阱）。 */
+.login-passkey-btn[hidden] { display: none !important; }
 
 /* 宽表首列冻结：横向滚动后行标识（节点名/分组名）保持可见。
    只对首列即行标识的表启用；node-table 的标识列在第 3 列且前两列宽度不定，

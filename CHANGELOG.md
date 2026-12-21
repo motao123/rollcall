@@ -3,6 +3,19 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，P2-2 阶段二：OIDC / SSO 单点登录）
+
+- **新增 `internal/oidc` 协议包（仅标准库）**：`NormalizeIssuer` / `ValidateEndpointURL`（仅 HTTPS，回环地址允许 HTTP 调试）、`Discover`（issuer 一致性与端点校验）、`FetchJWKS` / `ParseJWKS`（RSA ≥2048、EC P-256/384/521，跳过 `use=enc` 与未知 `kty`）、`VerifyIDToken`（支持 RS/PS/ES 256/384/512，拒绝 `none` 与 `HS*`；校验签名、iss、aud、exp（60 秒偏差）、nbf、nonce、sub；未知 kid 返回 `ErrUnknownKey` 供刷新 JWKS 重试）、`NewPKCE`（S256）。
+- **配置与管理接口**：settings 键 `oidc` 保存 `enabled / issuer / clientId / clientSecret / scopes / buttonLabel / autoProvision / defaultRole / allowedDomains`（scope 必含 `openid` 且置首；域名白名单复用统一主机名校验，最多 20 个；损坏配置按未启用处理）；`GET/PUT /api/admin/oidc`（GET 只返回 `clientSecretSet` 不回显密钥；PUT 为合并语义，`clientSecret` 留空保持原值，`clearSecret:true` 清空）与 `POST /api/admin/oidc/test`（强制刷新发现文档 + JWKS，返回端点 / 签名密钥数量 / 认证方式），两者均为 `authOwner`（仅主账号会话或管理令牌，API 令牌不可访问）。
+- **登录端点（`authLogin`）**：`GET /api/auth/oidc/status`（登录层探测启用状态与按钮文案）、`GET /api/auth/oidc/login`（生成 state / nonce / PKCE，写 HttpOnly + SameSite=Lax 的 `rollcall_oidc_state` Cookie，302 到授权端点）、`GET /api/auth/oidc/callback`（state 双校验并单次消费 → 授权码换令牌（`client_secret_post`，提供方仅声明 basic 时用 RFC 6749 §2.3.1 编码的 `client_secret_basic`）→ 校验 id_token（未知 kid 自动刷新 JWKS 重试一次）→ 映射账号 → 写会话 Cookie → 302 回 `/`）；失败统一 302 到 `/?oidc=error&code=<原因>` 并写失败审计。
+- **账号映射与自动开通**：已绑定主体（`source=oidc` 且 `subject=sub`）→ 已验证邮箱匹配成员 / 用户名匹配且邮箱不冲突 → 主账号已验证邮箱匹配 → 开启自动开通时按 `preferred_username`（或邮箱本地部分）创建成员（`source=oidc`、`subject=sub`，角色取默认角色默认 `viewer`，随机 24 字节口令哈希使其无法密码登录，用户名冲突自动加 `-2/-3…` 或随机后缀）；禁用账号拒绝登录；可选邮箱域名白名单要求 `email_verified`；与主账号邮箱冲突返回 `account_conflict`；已有成员首次 SSO 登录绑定 `sub` 且不改 `updatedAt`（不踢已登录会话）。
+- **团队模型**：`auth.TeamUser` 新增 `source`（空或 `oidc`）与 `subject`（`source=oidc` 时必填，≤256），`AdminView` / `PublicInfo` 下发 `source`（不含哈希），`team-users.json` 兼容既有格式（omitempty）。
+- **出站安全**：OIDC HTTP 客户端固定 10 秒超时、不跟随重定向、拨号走 `netguard` 默认拒绝回环与私网，复用 `-allow-private-notify` 放行（自建 Keycloak / Dex 在同一内网时使用；参数说明同步更新）。
+- **管理台与登录层**：设置 → 账号安全新增「单点登录（OIDC / SSO）」区块（Issuer、Client ID、Client Secret 只显示已保存占位与清除勾选、按钮文案、Scopes、邮箱域名白名单、自动开通与默认角色、启用开关、回调地址提示、测试连接、保存；`app-settings-view.js` 的 `ssoSectionHTML` + `app-team.js` 的 `bindSSOUI`）；登录层新增 SSO 按钮（按 `/api/auth/oidc/status` 探测启用并显示自定义文案），失败跳回时按错误码显示中文提示并清理地址栏；团队成员列表对 SSO 成员显示 `SSO` 徽标；`style.css` 新增 `.login-passkey-btn[hidden]{display:none!important}`，一并修正 Passkey / SSO 次级登录按钮在未启用时因 `display:inline-flex` 覆盖 `[hidden]` 而误显示的问题。
+- **测试**：`internal/oidc/oidc_test.go`（Issuer / 端点校验、发现文档异常、RS256 / PS256 / ES256 验签、声明不匹配（nonce / aud / iss / sub / exp / nbf）、时钟偏差、alg=none 与 HS256 拒绝、JWKS 弱密钥与畸形条目、PKCE）；`internal/web/oidc_test.go`（管理接口权限 401/403、API 令牌不可访问、配置校验与合并保存、密钥不回显与清除、连通性测试、默认出站策略拒回环、完整登录流程（含 PKCE 参数、state Cookie 清理、成员绑定 sub、改邮箱后按 sub 登录）、`client_secret_basic`、10 类失败分支、自动开通 / 域名白名单 / 用户名去重、主账号邮箱匹配与未验证邮箱拒绝、成员存储未启用降级、纯函数规则）；浏览器端到端 22 项与 `tools/ui-check.mjs` 62/62。
+- **文档同步**：`README.md`（功能清单、权限矩阵、§5 单点登录、管理接口与登录端点表、鉴权级别、已知限制）、`README_EN.md`（对比表、功能清单、限制）、`docs/architecture.md`（§20）、`docs/comparison-2026-12-20.md` 落地记录（P2-2 第二批）。
+- 未含：自定义角色、成员级 TOTP / Passkey、SAML 与多租户（仍属后续阶段）；多副本部署下 state 需会话粘滞（默认单实例）。
+
 ### v1.70.0（2026-12-21，多用户与角色：团队成员账号、三级角色权限与成员管理）
 
 - **团队成员账号（最多 50 个）**：主账号仍保存在 `admin-user.json`（TOTP / Passkey / 账号资料修改全部保留）；新增 `data/team-users.json`（0600，原子写，拒绝符号链接 / 未知字段 / 超大文件，用户名与邮箱唯一），每个成员有独立 PBKDF2 密码哈希与会话版本号。成员只支持密码登录（无 TOTP / Passkey）；`/api/admin/account*` 与 `/api/admin/users*` 一律不可被成员访问。

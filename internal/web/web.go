@@ -89,6 +89,14 @@ type Server struct {
 	passkeyMu         sync.Mutex
 	passkeyChallenges map[string]passkeyChallenge
 
+	// OIDC / SSO（v1.71.0）：进行中的登录状态（state → nonce / PKCE）与提供方发现缓存。
+	// 状态只在内存：10 分钟过期、单次消费、上限 256 条。
+	oidcClient *http.Client
+	oidcMu     sync.Mutex
+	oidcStates map[string]oidcLoginState
+	oidcMetaMu sync.Mutex
+	oidcMeta   *oidcMetaCache
+
 	// trustedProxies 是允许提交 X-Forwarded-For 的反向代理网段。
 	// 为空时只信任回环（见 defaultTrustedProxies）。
 	trustedProxies []*net.IPNet
@@ -178,6 +186,9 @@ type Config struct {
 	Heartbeats *heartbeat.Manager
 	// Webhooks 为事件订阅（Webhook）调度器；nil 时订阅管理接口返回 503。
 	Webhooks *eventsub.Dispatcher
+	// OIDCAllowPrivate 允许 OIDC / SSO 提供方访问回环与私网目标
+	// （与通知通道共用 -allow-private-notify：自建 Keycloak / Dex 在内网时使用）。
+	OIDCAllowPrivate bool
 	// Vantages 为多视角探测管理器；nil 表示未启用。
 	Vantages *vantage.Manager
 	// UpdateCheck 为版本更新提示检查器；nil 表示未开启。
@@ -210,6 +221,7 @@ func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
 		webhooks:       cfg.Webhooks,
 		vantages:       cfg.Vantages,
 		updateCheck:    cfg.UpdateCheck,
+		oidcClient:     newOIDCHTTPClient(cfg.OIDCAllowPrivate),
 		events:         newEventHub(),
 		http:           newHTTPMetrics(),
 		startedAt:      time.Now()}
@@ -395,6 +407,11 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/api/auth/passkey/login", authLogin, http.HandlerFunc(s.handlePasskeyLoginFinish)},
 		{"/api/auth/session", authLogin, http.HandlerFunc(s.handleAuthSession)},
 		{"/api/auth/logout", authLogin, http.HandlerFunc(s.handleAuthLogout)},
+		// OIDC / SSO 单点登录（v1.71.0）：状态探测、跳转提供方授权、提供方回调；
+		// 门禁与失败限速走 authLogin 级别，state 与 nonce 双重校验。
+		{"/api/auth/oidc/status", authLogin, http.HandlerFunc(s.handleOIDCStatus)},
+		{"/api/auth/oidc/login", authLogin, http.HandlerFunc(s.handleOIDCLogin)},
+		{"/api/auth/oidc/callback", authLogin, http.HandlerFunc(s.handleOIDCCallback)},
 
 		// Agent 上报：handler 内校验 X-Node-Token
 		{"/api/report", authNodeToken, http.HandlerFunc(s.handleReport)},
@@ -466,6 +483,9 @@ func (s *Server) routes(static http.Handler) []route {
 		// 团队成员管理（多用户，v1.70.0）：仅主账号 / 管理令牌。
 		{"/api/admin/users", authOwner, http.HandlerFunc(s.handleAdminUsers)},
 		{"/api/admin/users/", authOwner, http.HandlerFunc(s.handleAdminUserByUsername)},
+		// 单点登录（OIDC / SSO）配置与连通性测试：同样仅主账号 / 管理令牌（authOwner）。
+		{"/api/admin/oidc", authOwner, http.HandlerFunc(s.handleAdminOIDC)},
+		{"/api/admin/oidc/test", authOwner, http.HandlerFunc(s.handleAdminOIDCTest)},
 		{"/api/admin/tokens", authAdmin, http.HandlerFunc(s.handleAdminTokens)},
 		{"/api/admin/tokens/", authAdmin, http.HandlerFunc(s.handleAdminTokenByID)},
 		{"/api/admin/backup", authAdmin, http.HandlerFunc(s.handleBackup)},

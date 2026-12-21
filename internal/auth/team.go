@@ -29,6 +29,10 @@ const (
 	// RoleViewer 是只读角色。
 	RoleViewer = "viewer"
 
+	// TeamSourceOIDC 表示成员由 OIDC / SSO 登录自动开通（Subject 为提供方 sub）。
+	// 空字符串表示主账号手动创建、使用密码登录的常规成员。
+	TeamSourceOIDC = "oidc"
+
 	teamSchema = 1
 	// MaxTeamUsers 是团队成员数量上限（含被禁用的账号）。
 	MaxTeamUsers = 50
@@ -57,6 +61,10 @@ type TeamUser struct {
 	CreatedAt    int64  `json:"createdAt"`
 	// UpdatedAt 同时是会话版本号：改密、改角色或禁用时递增，已签发的旧会话立即失效。
 	UpdatedAt int64 `json:"updatedAt"`
+	// Source 是账号来源：空表示手动创建的密码账号；"oidc" 表示 SSO 自动开通。
+	Source string `json:"source,omitempty"`
+	// Subject 是 OIDC 提供方的主体标识（sub），用于把 SSO 身份固定绑定到该成员。
+	Subject string `json:"subject,omitempty"`
 }
 
 // SessionVersion 与主账号 User.SessionVersion 同一语义。
@@ -75,6 +83,7 @@ func (u *TeamUser) PublicInfo() map[string]any {
 		"email":       u.Email,
 		"role":        u.Role,
 		"totpEnabled": false,
+		"source":      u.Source,
 	}
 }
 
@@ -87,6 +96,7 @@ func (u *TeamUser) AdminView() map[string]any {
 		"disabled":  u.Disabled,
 		"createdAt": u.CreatedAt,
 		"updatedAt": u.UpdatedAt,
+		"source":    u.Source,
 	}
 }
 
@@ -108,6 +118,20 @@ func (u *TeamUser) validate() error {
 	}
 	if u.CreatedAt < 0 || u.UpdatedAt < 0 {
 		return errors.New("团队成员时间戳无效")
+	}
+	u.Source = strings.TrimSpace(u.Source)
+	u.Subject = strings.TrimSpace(u.Subject)
+	switch u.Source {
+	case "":
+		if u.Subject != "" {
+			return errors.New("团队成员来源为空时不能带 SSO 主体标识")
+		}
+	case TeamSourceOIDC:
+		if u.Subject == "" || len(u.Subject) > 256 {
+			return errors.New("SSO 成员的提供方主体标识无效")
+		}
+	default:
+		return errors.New("团队成员来源无效（仅允许空或 oidc）")
 	}
 	return nil
 }

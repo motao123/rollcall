@@ -63,7 +63,7 @@ func main() {
 	allowInsecure := flag.Bool("allow-insecure", envBool("ROLLCALL_ALLOW_INSECURE", false), "允许在非回环地址上使用明文 HTTP（不建议；可用 ROLLCALL_ALLOW_INSECURE）")
 	allowPrivateProbes := flag.Bool("allow-private-probes", envBool("ROLLCALL_ALLOW_PRIVATE_PROBES", false), "允许探测回环/私网/链路本地目标（可用 ROLLCALL_ALLOW_PRIVATE_PROBES）")
 	insecureProbeTLS := flag.Bool("insecure-probe-tls", envBool("ROLLCALL_INSECURE_PROBE_TLS", false), "探测 HTTPS 时跳过证书校验（仅用于自签名目标；可用 ROLLCALL_INSECURE_PROBE_TLS）")
-	allowPrivateNotify := flag.Bool("allow-private-notify", envBool("ROLLCALL_ALLOW_PRIVATE_NOTIFY", false), "允许通知通道与事件订阅（Webhook）访问回环/私网目标（自建 Gotify/Bark/Webhook 时使用；可用 ROLLCALL_ALLOW_PRIVATE_NOTIFY）")
+	allowPrivateNotify := flag.Bool("allow-private-notify", envBool("ROLLCALL_ALLOW_PRIVATE_NOTIFY", false), "允许通知通道、事件订阅（Webhook）与 OIDC / SSO 提供方访问回环/私网目标（自建 Gotify/Bark/Webhook/Keycloak 时使用；可用 ROLLCALL_ALLOW_PRIVATE_NOTIFY）")
 	allowPrivateOffsite := flag.Bool("allow-private-offsite", envBool("ROLLCALL_ALLOW_PRIVATE_OFFSITE", false), "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用；可用 ROLLCALL_ALLOW_PRIVATE_OFFSITE）")
 	updateCheckFlag := flag.Bool("update-check", envBool("ROLLCALL_UPDATE_CHECK", false), "在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼；可用 ROLLCALL_UPDATE_CHECK）")
 	agentDir := flag.String("agent-dir", envStr("ROLLCALL_AGENT_DIR", ""), "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」；可用 ROLLCALL_AGENT_DIR）")
@@ -519,7 +519,7 @@ func main() {
 		CNYRate: *cnyRate, Outbox: ob, TrustedProxies: trustedNets, AgentDir: *agentDir,
 		DataDir: *dataDir, SaveInterval: *saveInterval, AutoBackup: autoBackup,
 		Heartbeats: hb, Vantages: vtg, UpdateCheck: newUpdateChecker(*updateCheckFlag),
-		CertPin: certPin, Webhooks: wh,
+		CertPin: certPin, Webhooks: wh, OIDCAllowPrivate: *allowPrivateNotify,
 	})
 	if err := ws.NotifyErr(); err != nil {
 		log.Printf("⚠ 已保存的通知配置无法解析，通知已停用: %v", err)
