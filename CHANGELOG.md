@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，P2-3 第三批：多状态页 / 每页独立令牌、可见性与域名）
+### v1.68.0（2026-12-21，多状态页：附加公开状态页与每页独立令牌、可见性、域名）
 
 - **附加公开状态页（最多 10 个）**：除主页面 `/status` 外可新建 `/status/<slug>`。每页独立启停、访问令牌、逐台公开 / 隐藏与公开备注、可见字段、区块开关、标题、公告、可用率日柱天数与自定义域名；主页面仍存旧键 `status_page` 且旧路由与行为完全不变，升级无需迁移；附加页存于 settings 键 `status_pages`。
 - **按页裁剪的数据接口**：`GET /api/status/<slug>`（与 `/api/status` 同构）、`/api/status/<slug>/node/<hid>`、`/api/status/<slug>/incidents`、`/api/status/<slug>/stream`（仅 GET/HEAD，写方法 405）。主页面与附加页共用同一份数据构造函数（`writeStatusData` / `serveStatusNode` / `writeStatusIncidents`），可见节点、公开备注、字段与区块严格按该页配置裁剪。附加页 HTML 在 `<html>` 上写入 `data-status-page="<slug>"`，`status.js` 据此把列表、详情、SSE 与区块排序保存切到该页前缀。
