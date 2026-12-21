@@ -2,8 +2,8 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, api, bytes, esc, state } from './app-core.js';
-import { adminApi, field } from './app-admin.js';
+import { $$, bytes, esc, state } from './app-core.js';
+import { adminApi } from './app-admin.js';
 
 /* ---------------- 实例健康 ---------------- */
 

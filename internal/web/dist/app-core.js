@@ -4,8 +4,7 @@
    - 无外部请求：全部同源 /api
    ============================================================ */
 
-import { checkbox, field } from './app-admin.js';
-import { render, renderErrorHTML, showLoginGate, updateUserMenu } from './app.js';
+import { render, showLoginGate, updateUserMenu } from './app.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));

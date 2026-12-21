@@ -17,6 +17,7 @@
 | 0.5 | 配色对比度 | `node tools/check-contrast.mjs` | `fail=0`（warn 可为 0） |
 | 0.6 | 中文未损坏 | `python -c "b=open('internal/web/dist/app.js','rb').read();print(b.count(b'\xef\xbf\xbd'))"` | 输出 `0`（U+FFFD 计数） |
 | 0.7 | dist 行尾 | `python -c "b=open('internal/web/dist/app.js','rb').read();print(b.count(b'\r\n'))"` | 输出 `0`（CRLF 会改变 go:embed 产物） |
+| 0.8 | JS 静态检查 | `npm ci && npm run lint:js` | 无输出（0 problems；ESLint 仅 devDependency） |
 
 > 0.5–0.7 对应三类真实事故：配色不达标、heredoc 写坏中文、CRLF 导致 digest 漂移。
 

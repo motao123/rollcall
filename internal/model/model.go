@@ -661,6 +661,10 @@ type StatusPage struct {
 	// 未知键被丢弃、重复键去重、缺失键按默认顺序补在末尾 ——
 	// 这样"新增区块"不会因为老配置里没有该键就从页面上消失。
 	Sections []string `json:"sections"`
+	// Domains 是公开状态页的自定义域名白名单（小写主机名，不含协议/端口/路径）。
+	// 访问这些域名的根路径 / 时直接渲染公开状态页而不是管理台外壳；主域名行为不变。
+	// 归一化与校验见 internal/web/statusadmin.go 的 normalizeStatusDomains。
+	Domains []string `json:"domains,omitempty"`
 }
 
 // IsEnabled 判断公开页是否开放。缺省（nil）视为关闭。

@@ -5,7 +5,6 @@
 import { $, $$, TRAFFIC_MODES, api, clock, emptyStateHTML, esc, sectionActions, setBusy, state, withBusy } from './app-core.js';
 import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
 import { viewSettings } from './app-settings-view.js';
-import { render } from './app.js';
 
 /* ---------------- 状态页管理 ---------------- *
  *
@@ -420,6 +419,11 @@ export async function viewStatusPage() {
             [{ v: '30', t: '30 天' }, { v: '60', t: '60 天' }, { v: '90', t: '90 天' }])}
         </div>
         <div class="field">
+          <span class="field-label">自定义域名（可选，每行一个）</span>
+          <textarea name="spDomains" rows="2" placeholder="status.example.com">${esc((cfg.domains || []).join('\n'))}</textarea>
+          <p class="field-hint">把域名解析到本实例并在反向代理里指向同一后端（如 Caddy：<code>status.example.com { reverse_proxy 127.0.0.1:19080 }</code>）后，访问该域名根路径会直接显示公开状态页；主域名根路径仍是管理台，<code>/status</code> 始终可用。只写主机名（不含协议、端口与路径），最多 10 个；配置访问令牌后自定义域名同样受令牌保护。</p>
+        </div>
+        <div class="field">
           <span class="field-label">置顶公告</span>
           <textarea name="annText" rows="2" placeholder="例如：今晚 23:00 主控迁移，期间可能短暂不可用。">${esc(ann.text || '')}</textarea>
         </div>
@@ -502,6 +506,7 @@ export async function viewStatusPage() {
       hiddenNodes,
       publicNotes,
       title: f.title.value.trim(),
+      domains: String(f.spDomains.value || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
       historyDays: parseInt(f.historyDays.value, 10) || 90,
       announcement: {
         enabled: f.querySelector('[name="annEnabled"]').checked,

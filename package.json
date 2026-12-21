@@ -1,0 +1,16 @@
+{
+  "name": "rollcall-dev-tools",
+  "private": true,
+  "description": "Rollcall 开发期 JS 静态检查（ESLint 仅作 devDependency，不进运行时与 Go 二进制）",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint:js": "eslint \"internal/web/dist/app*.js\" \"tools/*.mjs\" \"site/*.mjs\" \"monitor-panel/build.mjs\""
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  }
+}

@@ -3,6 +3,15 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，前端 ESLint 静态检查护栏 + 公开状态页自定义域名）
+
+- **P1-1 收口：ESLint 静态检查护栏（仅 devDependency，运行时仍零依赖）**：新增根目录 `package.json`（`npm run lint:js`）、`package-lock.json` 与扁平配置 `eslint.config.mjs`（ESLint 10 + `globals`）；分两组检查管理台 18 个原生 ES 模块（`internal/web/dist/app*.js`，browser + ES module）与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则只聚焦逻辑错误与模块卫生（`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`），不启用风格类规则；CI `test` job 新增 `frontend eslint` 步骤（`npm ci && npm run lint:js`）；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入。
+- **首轮清零 31 处 ESLint 问题**：15 个模块里 30 个未被使用的 import 绑定（其中 4 处为整条空导入删除），`tools/frontend-unit.mjs` / `tools/health-check.mjs` / `tools/ui-check.mjs` 各 1 个未使用局部变量；`app.js` 的 `renderErrorHTML` 唯一使用点在模块内部，由导出改为私有。
+- **P2-3 第二批：公开状态页自定义域名**：`model.StatusPage` 新增 `domains`（最多 10 个主机名，小写、去末尾点、去重保序、忽略空白项；必须为 ≥2 段合法主机名，不含协议/端口/路径/通配符/下划线/非 ASCII，标签 1–63 字符且不以连字符首尾）；`internal/web/statusadmin.go` 新增 `normalizeStatusDomains` / `normalizeStatusDomain` 并在 `normalizeStatusGate` 中调用（PUT 未提交 `domains` 时保留原值）；新增 `internal/web/statusdomain.go` 的 `withStatusDomainRoot` 中间件（挂在 `Handler` 的 `withAuthGuard` 之内、mux 之前）：命中白名单的 Host（大小写与端口不敏感）访问 `GET/HEAD` `/` 或 `/index.html` 时经与 `/status` 相同的 `publicGate` 渲染公开状态页（启停/令牌门禁一致、未启用或令牌不通过 404），其余请求与其他 Host 原样交给 mux；管理台「公开页配置」表单新增「自定义域名」textarea 并随保存提交 `domains`。
+- **测试**：新增 `internal/web/status_domain_test.go`（11 类非法域名与超 10 个 400、归一化/去重/空项、白名单 Host 根路径与 `/index.html`、非白名单 Host 仍管理台、POST 不重写、`/status` 与 `/api/status` 不变、只改标题保留 domains、令牌门禁与关闭公开页 404、清空白名单恢复管理台、`normalizeStatusDomain(s)` 边界表）。
+- **文档同步**：`README.md`（§5 自定义域名与 Caddy 示例、测试命令加 `npm run lint:js`）、`README_EN.md`、`CONTRIBUTING.md`、`docs/architecture.md`（§6 验证矩阵 + §16）、`docs/release-checklist.md`（0.8 ESLint）、`docs/comparison-2026-12-20.md` 落地记录（P1-1 第三批、P2-3 第二批）。
+- 未含：多状态页（多对象配置、独立令牌/视图）；`tsc --checkJs`；公开页经典脚本（依赖 `tr()` 全局）暂不在 ESLint 检查范围。
+
 ### v1.66.0（2026-12-21，rollcall-theme 主题包 CLI、示例主题与开发指南）
 
 - **新增 `rollcall-theme` CLI（`cmd/theme`）**：`init`（`-dir` / `-title` / `-author` / `-description` / `-version`，生成 `theme.json` + `status.css` + `status.js` + `README.md`，清单走 `encoding/json` 序列化、模板 `//go:embed`，生成后立刻用 `themepack.Load` 自检、失败回滚，拒绝覆盖已有目录）、`validate [-json]`（任意目录按「父目录 + 目录名」走服务端同款 `themepack.Load`，文本/JSON 输出，退出码 0/1/2）、`list [-data] [-json]`（只读扫描 `<data>/themes` 并列出有效/无效原因）、`version` / `help`。

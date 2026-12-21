@@ -430,6 +430,25 @@ curl -sS -X POST http://127.0.0.1:19080/api/admin/status-page/token -H "X-Admin-
 **逐台隐藏与公开备注**：设置页的「逐台可见性」里取消勾选即从公开页隐藏
 （连详情页一起 404）；「公开备注」只出现在公开页，与台账里的内部备注完全分离。
 
+**自定义域名（v1.67.0）**：设置页「公开页配置」的自定义域名（每行一个主机名）或 API 的 `domains` 字段
+可配置最多 10 个 Host（小写、不含协议 / 端口 / 路径）。把域名解析到本实例并在反向代理里指向同一后端后，
+访问该域名的根路径 `/`（或 `/index.html`）会直接渲染公开状态页；主域名根路径仍是管理台，`/status` 始终可用。
+启停与访问令牌门禁对自定义域名同样生效（未启用或被令牌拦住时根路径 404，不会成为绕过令牌的侧门），
+白名单之外的 Host 根路径仍返回管理台。
+
+```bash
+# 例：让 status.example.com 的 / 直接显示公开状态页（反代把该域名指向 127.0.0.1:19080）
+curl -sS -X PUT http://127.0.0.1:19080/api/admin/status-page \
+  -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"enabled":true,"domains":["status.example.com"]}'
+```
+
+```caddyfile
+status.example.com {
+    reverse_proxy 127.0.0.1:19080
+}
+```
+
 访问 `/status` 得到一个**只读**的状态页，可挂到域名下。
 信息架构参考主流探针（Kokoro、ss.akz 等）：**总体健康 → 筛选 → 节点卡片 → 节点详情**，
 但数据面严格受后台的「可见性」与「区块」开关约束。

@@ -2,8 +2,8 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, api, esc, setBusy, state } from './app-core.js';
-import { adminApi, checkbox, field, formData, setServerTheme, showAccountDialog, showPasswordDialog, showRawToken, showTOTPDisableDialog, showTOTPSetupDialog, toast } from './app-admin.js';
+import { $, $$, esc, setBusy, state } from './app-core.js';
+import { adminApi, formData, setServerTheme, showAccountDialog, showPasswordDialog, showRawToken, showTOTPDisableDialog, showTOTPSetupDialog, toast } from './app-admin.js';
 import { openServiceDialog, testServiceNow } from './app-views-services.js';
 import { modalConfirm, openNotifyJobsDialog, openUpgradeBatchDialog, showNodeEdit, splitTags } from './app-statuspage.js';
 import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, applyThemeVars, doLogout, showPasskeyRegisterDialog, showPasskeyRevokeDialog } from './app.js';

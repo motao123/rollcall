@@ -3,7 +3,7 @@
  * 原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, bytes, dur, esc, flagEmoji, hasNodeData, nodeState, osBadge, pct, sparkline, tone } from './app-core.js';
+import { bytes, dur, esc, flagEmoji, hasNodeData, nodeState, osBadge, pct, sparkline, tone } from './app-core.js';
 
 /* ---------------- 组件 ---------------- */
 

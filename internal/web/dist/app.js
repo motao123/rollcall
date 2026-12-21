@@ -329,7 +329,7 @@ export async function doLogout() {
 
 // 错误态文案按「用户能采取的动作」分流：所有错误都提示"服务端没启动"
 // 会把 403/500/超时全部引向错误方向（还会暴露默认端口这种内部细节）。
-export function renderErrorHTML(e) {
+function renderErrorHTML(e) {
   const status = e && e.status;
   let title = '数据加载失败';
   let hint = '请稍后重试';

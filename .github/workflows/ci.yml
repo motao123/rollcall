@@ -80,6 +80,14 @@ jobs:
             node --check "$f" || { echo "语法检查失败: $f"; exit 1; }
           done
 
+      # 开发期 JS 静态检查（ESLint 仅 devDependency，不进运行时与 Go 二进制）：
+      # 未定义引用、未使用变量/导入、重复键、不可达代码等逻辑错误；
+      # 覆盖管理台 18 个原生 ES 模块与 Node 侧工具脚本（tools / site / monitor-panel）。
+      - name: frontend eslint
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint:js
+
       # dist/monitor.* 是 monitor-panel/index.html 的生成物且被 go:embed 嵌入。
       # 改了源却忘记重跑 build.mjs 时，二进制里仍是旧页面，这里直接拦住。
       - name: monitor-panel in sync

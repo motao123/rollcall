@@ -560,7 +560,9 @@ func (s *Server) Handler() http.Handler {
 		return authPublic, pattern
 	}
 
-	return withCommon(withGzip(s.withAuthGuard(mux, routeOf)))
+	// 自定义域名根路径：命中公开状态页白名单的 Host 访问 / 时渲染公开页（见 statusdomain.go），
+	// 放在鉴权守卫之内、mux 之前，其余请求原样交给 mux。
+	return withCommon(withGzip(s.withAuthGuard(s.withStatusDomainRoot(mux), routeOf)))
 }
 
 // guard 按路由表声明的级别包装 handler。

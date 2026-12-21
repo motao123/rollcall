@@ -47,9 +47,6 @@ const pass = (n, d) => record('pass', n, d);
 const warn = (n, d) => record('warn', n, d);
 const fail = (n, d) => record('fail', n, d);
 
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 /** 带超时的 fetch，返回 { status, text, ms, headers } */
 async function get(path, { timeoutMs = 15000, wantText = false } = {}) {

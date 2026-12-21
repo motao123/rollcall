@@ -2,9 +2,9 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, TRAFFIC_MODES, api, bytes, clock, dur, esc, pct, sectionActions, state } from './app-core.js';
+import { $, $$, TRAFFIC_MODES, bytes, clock, dur, esc, sectionActions, state } from './app-core.js';
 import { adminApi, checkbox, field, selectField } from './app-admin.js';
-import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, doLogout, render, showLoginGate } from './app.js';
+import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, doLogout, showLoginGate } from './app.js';
 
 import { activateSettingsTab, capMatrixHTML, healthBody, positionSettingsTabs, startHealthTimer } from './app-settings-health.js';
 import { bindSettingsEvents } from './app-settings-bind.js';

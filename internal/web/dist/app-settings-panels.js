@@ -2,10 +2,9 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, api, clock, copyText, esc, setBusy, state } from './app-core.js';
-import { adminApi, field, formData, toast } from './app-admin.js';
+import { $, clock, esc, setBusy } from './app-core.js';
+import { adminApi, formData, toast } from './app-admin.js';
 import { modalConfirm, openDialog } from './app-statuspage.js';
-import { render } from './app.js';
 
 /* ---------------- 心跳监控 / 多视角探测 / 版本更新提示（v1.56.0） ---------------- */
 

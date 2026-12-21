@@ -4,7 +4,7 @@
 
 import { $, $$, api, bytes, emptyForSearch, emptyStateHTML, esc, localDate, matchesSearch, nodeState, rate, sectionActions, state, withBusy } from './app-core.js';
 import { kpi, tbar } from './app-ui.js';
-import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
+import { adminApi, field, formData, selectField, toast } from './app-admin.js';
 import { editNodeById, modalConfirm, openDialog } from './app-statuspage.js';
 
 export async function viewAssets() {

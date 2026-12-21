@@ -103,7 +103,7 @@ async function testRuntime() {
     captured = { props, keys: Object.keys(ctx.slots), hasAttrs: ctx.attrs === props };
     return UI.h('em', {}, ctx.slots.default());
   };
-  const cv = UI.h(comp, { a: 1 }, { default: () => ['hi', UI.h('i', {}, '!')], header: () => 'H' });
+  UI.h(comp, { a: 1 }, { default: () => ['hi', UI.h('i', {}, '!')], header: () => 'H' });
   ok('h() 组件纯函数：slots 包装为非函数时不误当 slots', !!captured && !captured.keys.includes('__vnode'));
   // 刚才 children 不是纯 slots 对象（数组），应只有 default；再测对象 slots：
   const cv2 = UI.h(comp, {}, { default: () => ['x'], header: () => 'H' });

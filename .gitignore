@@ -92,3 +92,6 @@ _c.js
 
 # 文档站构建产物（site/build.mjs 输出，由 Pages 工作流生成）
 /site/dist/
+
+# 开发期 JS 静态检查（ESLint devDependency，不进运行时）
+node_modules/

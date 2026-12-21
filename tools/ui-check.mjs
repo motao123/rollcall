@@ -403,7 +403,6 @@ try {
 
   /* ---------- 8. 心跳监控 / 多视角探测 / 更新提示（v1.56.0） ---------- */
   const waitExpr = async (expr, ms = 9000) => {
-    const end = Date.now() + ms;
     let last = null;
     for (let i = 0; i < Math.ceil(ms / 200); i++) {
       last = await sess.eval(expr);

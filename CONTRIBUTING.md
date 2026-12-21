@@ -48,7 +48,8 @@ make vet                                # go vet ./...
 go test ./...                           # unit tests (612+ test functions)
 go test -race ./...                     # concurrency regressions (needs gcc)
 
-# Frontend / documentation guards (no build step, no npm deps)
+# Frontend / documentation guards (runtime has no build step; ESLint is a devDependency only)
+npm ci && npm run lint:js               # ESLint on admin ES modules + Node tool scripts (0 problems)
 node tools/check-contrast.mjs           # WCAG 2.1 contrast gate on design tokens
 node tools/frontend-unit.mjs            # runtime unit checks + docs/version guards
 for f in internal/web/dist/*.js monitor-panel/build.mjs tools/*.mjs; do node --check "$f"; done

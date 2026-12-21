@@ -2,7 +2,7 @@
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  */
 
-import { $, $$, api, emptyForSearch, emptyStateHTML, esc, matchesSearch, sectionActions, setBusy, sparkline, state, tone, withBusy } from './app-core.js';
+import { $, $$, api, emptyForSearch, emptyStateHTML, esc, matchesSearch, sectionActions, setBusy, sparkline, state, withBusy } from './app-core.js';
 import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
 import { modalConfirm, openDialog } from './app-statuspage.js';
 

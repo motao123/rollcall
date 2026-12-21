@@ -107,6 +107,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
 | 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；三端引用共享令牌且外壳加载 tokens.css；校验文档断言数、版本号、Go 版本、入口脚本标签、模块导入目标、import/export 契约、顶层重名、模块卫生（无未使用导入、无死导出）与状态页英文词典覆盖率/占位符（共 37 项） |
+| JS 静态检查 | `npm ci && npm run lint:js`（ESLint 10 + globals，devDependency）/ CI `test` | 管理台 18 个原生 ES 模块与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则聚焦逻辑错误与模块卫生：`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`；不启用风格类规则；公开页经典脚本（`status.js` 等依赖 `tr()` 全局）暂不在配置内；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入 |
 | 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级、窄屏滚动提示与卡片分块、共享令牌、Toast 队列与消息记录、命令面板与运行诊断、表头吸顶与边缘渐隐、公开页窄屏折叠（共 64 条断言，示例数据按情形命中 62–64 条，全部通过） |
 | 配色 | `node tools/check-contrast.mjs` | 解析 tokens.css 深浅色板 + style.css 别名做 WCAG 对比度（fail=0） |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
@@ -218,3 +219,11 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 示例主题 | `examples/themes/aurora-minimal/` | 只改 `--rc-accent*` 与圆角并给顶栏加细线；`status.js` 演示同源脚本挂载；`internal/themepack/example_test.go` 守卫示例必须通过服务端校验且 CSS 用主题名限定作用域 |
 | 文档 | `docs/themes.md`、`site/build.mjs`（`themes` 文档页） | 主题包目录结构、`theme.json` 字段约束、资源规则、注入位置与作用域（`data-theme-pack` / `data-theme="dark"`）、常用 `--rc-*` 令牌表、示例主题、分发约定（GitHub topic `rollcall-theme` + Discussions + 本页人工索引）、安全边界与排障 |
 | 发布链 | `Makefile`（`cross_build rollcall-theme,theme,<arch>` ×4、`SHA256SUMS` 增加 `rollcall-theme-linux-*`）、`.github/workflows/ci.yml`（校验和行数 20 → 24）、`docs/release-checklist.md` / `docs/operations.md` 计数同步 | Release 资产 25 → 29（24 二进制 + `SHA256SUMS` + 4 个 `.sig`） |
+
+## 16. v1.67.0 前端 ESLint 护栏与公开状态页自定义域名
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| ESLint 护栏（P1-1 收口） | `package.json`、`package-lock.json`、`eslint.config.mjs`、`.github/workflows/ci.yml`（`test` job `frontend eslint` 步骤）、`CONTRIBUTING.md`、`docs/release-checklist.md`（0.8） | ESLint 10 + `globals` 仅作 devDependency（运行时仍零依赖、零构建、不进 Go 二进制）；扁平配置分两组：`internal/web/dist/app*.js`（browser + ES module）与 `tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`（node + ES module）；16 条逻辑/卫生规则，不含风格规则；`npm run lint:js` 脚本显式列出检查范围。首轮清零 31 处问题：30 个未被使用的 import 绑定（15 个模块，含 4 处整条空导入删除）与 `tools/` 中 3 个未使用局部变量；`app.js` 的 `renderErrorHTML` 从导出改为模块内私有（唯一使用点在 `app.js` 内部），`app-core.js`/`app-settings-*`/`app-statuspage.js` 等去掉无引用的导入 |
+| 自定义域名（P2-3 第二批） | `internal/model/model.go`（`StatusPage.Domains`）、`internal/web/statusadmin.go`（`normalizeStatusDomains` / `normalizeStatusDomain`）、`internal/web/statusdomain.go`（`withStatusDomainRoot` / `isStatusDomain` / `normalizeRequestHost`）、`internal/web/web.go`（`Handler` 链：`withAuthGuard(withStatusDomainRoot(mux))`）、`dist/app-statuspage.js`（表单 textarea + 保存载荷 `domains`） | 域名白名单最多 10 个：小写、去末尾点、去重保序、忽略空白项；必须为 ≥2 段主机名（无协议/端口/路径/通配符/下划线/非 ASCII，标签 1–63 字符且不以连字符首尾）；白名单 Host（大小写与端口不敏感）的 `GET/HEAD` `/` 与 `/index.html` 经 `publicGate` 渲染公开状态页（与 `/status` 同启停/令牌门禁），其余请求与其他 Host 原样交给 mux；PUT 未提交 `domains` 时保留原值（从当前配置起解） |
+| 测试 | `internal/web/status_domain_test.go`、`tools/frontend-unit.mjs`、`cmd/theme` 等既有套件 | 非法域名 11 类 + 超 10 个 400、归一化/去重/空项、白名单 Host 根路径与 `/index.html`、非白名单 Host 与 `Host: a.b` 仍管理台、POST 不重写、`/status` 与 `/api/status` 不变、只改标题保留 domains、令牌门禁（无令牌 404 / `?t=` 200 / 管理台不受影响）、关闭公开页 404、清空白名单恢复管理台、`normalizeStatusDomain(s)` 边界表 |

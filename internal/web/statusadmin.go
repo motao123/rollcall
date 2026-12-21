@@ -103,6 +103,11 @@ func randomToken(n int) (string, error) {
 // 这里的每一项都会影响匿名访客能看到什么，所以宁可拒绝也不"猜用户想要"：
 // 未知节点 ID 直接报错，而不是静默丢弃 —— 静默丢弃会让人以为已经隐藏成功。
 func normalizeStatusGate(cfg *model.StatusPage, nodes []*model.Node) string {
+	if domains, msg := normalizeStatusDomains(cfg.Domains); msg != "" {
+		return msg
+	} else {
+		cfg.Domains = domains
+	}
 	if tok := strings.TrimSpace(cfg.Token); tok != "" {
 		if len(tok) < 16 || len(tok) > 64 {
 			return "访问令牌长度需在 16–64 个字符之间"
@@ -472,4 +477,66 @@ func (s *Server) handleAdminIncidentByID(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"item": cur})
+}
+
+// normalizeStatusDomains 归一化并校验自定义域名列表。
+//
+// 规则：逐项小写、去首尾空白与末尾点、去重保序；必须是至少两段的合法主机名
+// （不允许协议、端口、路径、通配符、下划线与空标签）；空白项忽略（前端按行输入，
+// 末尾空行不应报错）；最多 10 个。返回归一化后的切片与中文错误信息（空串表示通过）。
+func normalizeStatusDomains(in []string) ([]string, string) {
+	if len(in) == 0 {
+		return nil, ""
+	}
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, raw := range in {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		d := normalizeStatusDomain(raw)
+		if d == "" {
+			return nil, "自定义域名无效：" + strings.TrimSpace(raw) + "（只写主机名，如 status.example.com）"
+		}
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	if len(out) > 10 {
+		return nil, "自定义域名最多 10 个"
+	}
+	if len(out) == 0 {
+		return nil, ""
+	}
+	return out, ""
+}
+
+// normalizeStatusDomain 把单个域名归一化为小写主机名；非法输入返回空串。
+func normalizeStatusDomain(raw string) string {
+	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+	if d == "" || len(d) > 253 || strings.ContainsAny(d, ":/\\?#@* \t\r\n") {
+		return ""
+	}
+	labels := strings.Split(d, ".")
+	if len(labels) < 2 {
+		return ""
+	}
+	for _, lab := range labels {
+		if lab == "" || len(lab) > 63 {
+			return ""
+		}
+		for i := 0; i < len(lab); i++ {
+			ch := lab[i]
+			alnum := (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+			if !alnum && ch != '-' {
+				return ""
+			}
+			if ch == '-' && (i == 0 || i == len(lab)-1) {
+				return ""
+			}
+		}
+	}
+	return d
 }
