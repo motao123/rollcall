@@ -28,9 +28,9 @@ export function healthBody(h) {
 
   const up = Number(h.uptimeSeconds) || 0;
   const upText = up >= 86400
-    ? `$${Math.floor(up / 86400)}${tr(" 天 ")}${Math.floor((up % 86400) / 3600)}${tr(" 小时")}`
-    : up >= 3600 ? `$${Math.floor(up / 3600)}${tr(" 小时 ")}${Math.floor((up % 3600) / 60)}${tr(" 分")}`
-      : up >= 60 ? `$${Math.floor(up / 60)}${tr(" 分钟")}` : `$${Math.round(up)}${tr(" 秒")}`;
+    ? `${Math.floor(up / 86400)}${tr(" 天 ")}${Math.floor((up % 86400) / 3600)}${tr(" 小时")}`
+    : up >= 3600 ? `${Math.floor(up / 3600)}${tr(" 小时 ")}${Math.floor((up % 3600) / 60)}${tr(" 分")}`
+      : up >= 60 ? `${Math.floor(up / 60)}${tr(" 分钟")}` : `${Math.round(up)}${tr(" 秒")}`;
 
   const expected = Number(rep.expected) || 0;
   const got = Number(rep.last60s) || 0;
@@ -57,19 +57,19 @@ export function healthBody(h) {
     <div class="health-grid">
       <div>
         <div data-s="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <span class="badge mute">$${esc(h.version || 'dev')}${tr("</span>\n          <span class=\"badge mute\">运行 ")}${upText}</span>
-          <span class="badge $${nodes.online === nodes.total ? 'ok' : 'warn'}${tr("\">在线 ")}${nodes.online}/$${nodes.total}${tr("</span>\n          <span class=\"badge mute\">限速条目 ")}${Number(h.limiterEntries) || 0}${tr("</span>\n        </div>\n        <div class=\"field-hint\" data-s=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px\">\n          <span class=\"health-stat\">内存（堆）：<b class=\"mono\">")}${bytes(mem.heapAllocBytes)}${tr("</b></span>\n          <span class=\"health-stat\">协程：<b class=\"mono\">")}${Number(h.goroutines) || 0}${tr("</b></span>\n          <span class=\"health-stat\">上报（60s）：<b class=\"mono\">")}${got}${tr("</b> / 预期 <b class=\"mono\">")}${expected}${tr("</b></span>\n          <span class=\"health-stat\">速率：<b class=\"mono\">")}${(Number(rep.perSecond) || 0).toFixed(2)}${tr("</b> 次/秒</span>\n          <span class=\"health-stat\">通知队列：<b class=\"mono\">")}${Number(nt.pending) || 0}${tr("</b> 待投递</span>\n          <span class=\"health-stat\">已送达：<b class=\"mono\">")}${Number(nt.sent) || 0}</b></span>
+          <span class="badge mute">${esc(h.version || 'dev')}${tr("</span>\n          <span class=\"badge mute\">运行 ")}${upText}</span>
+          <span class="badge ${nodes.online === nodes.total ? 'ok' : 'warn'}${tr("\">在线 ")}${nodes.online}/${nodes.total}${tr("</span>\n          <span class=\"badge mute\">限速条目 ")}${Number(h.limiterEntries) || 0}${tr("</span>\n        </div>\n        <div class=\"field-hint\" data-s=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px\">\n          <span class=\"health-stat\">内存（堆）：<b class=\"mono\">")}${bytes(mem.heapAllocBytes)}${tr("</b></span>\n          <span class=\"health-stat\">协程：<b class=\"mono\">")}${Number(h.goroutines) || 0}${tr("</b></span>\n          <span class=\"health-stat\">上报（60s）：<b class=\"mono\">")}${got}${tr("</b> / 预期 <b class=\"mono\">")}${expected}${tr("</b></span>\n          <span class=\"health-stat\">速率：<b class=\"mono\">")}${(Number(rep.perSecond) || 0).toFixed(2)}${tr("</b> 次/秒</span>\n          <span class=\"health-stat\">通知队列：<b class=\"mono\">")}${Number(nt.pending) || 0}${tr("</b> 待投递</span>\n          <span class=\"health-stat\">已送达：<b class=\"mono\">")}${Number(nt.sent) || 0}</b></span>
         </div>
         <div data-s="margin-top:10px">
-          <span class="badge $${reportOk ? 'ok' : 'warn'}">$${reportOk ? '采集正常' : '采集可能掉队'}</span>
-          <span class="badge $${(Number(s.failures) || 0) === 0 ? 'ok' : 'crit'}${tr("\">快照失败 ")}${Number(s.failures) || 0}${tr("</span>\n        </div>\n      </div>\n      <div>\n        <div data-s=\"display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px\">\n          <span class=\"sub-title\">最近一次快照</span>\n          <span class=\"mono\" data-s=\"font-size:11.5px;color:var(--fg-3)\">\n            ")}${(Number(s.lastDurationMs) || 0).toFixed(0)} ms · $${bytes(s.bytes)}
+          <span class="badge ${reportOk ? 'ok' : 'warn'}">${reportOk ? '采集正常' : '采集可能掉队'}</span>
+          <span class="badge ${(Number(s.failures) || 0) === 0 ? 'ok' : 'crit'}${tr("\">快照失败 ")}${Number(s.failures) || 0}${tr("</span>\n        </div>\n      </div>\n      <div>\n        <div data-s=\"display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px\">\n          <span class=\"sub-title\">最近一次快照</span>\n          <span class=\"mono\" data-s=\"font-size:11.5px;color:var(--fg-3)\">\n            ")}${(Number(s.lastDurationMs) || 0).toFixed(0)} ms · ${bytes(s.bytes)}
           </span>
         </div>
-        $${seg('深拷贝', s.copyMs, 'var(--accent)')}
-        $${seg('JSON', s.marshalMs, 'var(--accent-2)')}
-        $${seg('gzip', s.encodeMs, 'var(--ok)')}
-        $${seg('写盘', s.writeMs, 'var(--fg-3)')}
-        $${Number(s.seriesMs) > 0 ? seg('历史分片', s.seriesMs, 'var(--crit)') : ''}${tr("\n        <div class=\"field-hint\" data-s=\"margin-top:8px\">\n          配置与当前态每 60 秒一次，历史分片每 5 分钟一次（各自独立计费）；\n          编码与压缩都在锁外。上次成功：")}${Number(s.lastSuccessAgoSeconds) || 0}${tr(" 秒前。\n        </div>\n      </div>\n    </div>")}`;
+        ${seg('深拷贝', s.copyMs, 'var(--accent)')}
+        ${seg('JSON', s.marshalMs, 'var(--accent-2)')}
+        ${seg('gzip', s.encodeMs, 'var(--ok)')}
+        ${seg('写盘', s.writeMs, 'var(--fg-3)')}
+        ${Number(s.seriesMs) > 0 ? seg('历史分片', s.seriesMs, 'var(--crit)') : ''}${tr("\n        <div class=\"field-hint\" data-s=\"margin-top:8px\">\n          配置与当前态每 60 秒一次，历史分片每 5 分钟一次（各自独立计费）；\n          编码与压缩都在锁外。上次成功：")}${Number(s.lastSuccessAgoSeconds) || 0}${tr(" 秒前。\n        </div>\n      </div>\n    </div>")}`;
 }
 
 async function refreshHealthCard() {

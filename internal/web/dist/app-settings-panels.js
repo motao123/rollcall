@@ -215,7 +215,7 @@ export function loadUpdateHint() {
   adminApi('/api/admin/update-check').then((r) => {
     if (!r || !r.enabled) { slot.innerHTML = ''; return; }
     if (r.updateAvailable && r.latest) {
-      slot.innerHTML = `${tr("<div class=\"field-hint\" data-s=\"margin:8px 0 0\">发现新版本 <span class=\"mono\">")}${esc(r.latest)}${tr("</span>（当前 <span class=\"mono\">")}${esc(r.current)}</span>）：<a href="$${esc(r.url || '')}${tr("\" target=\"_blank\" rel=\"noopener noreferrer\">查看发布说明</a>。升级请用 <code>rollcall-server-upgrade.sh</code>（验签 + 失败回滚），服务端不会自动替换二进制。</div>")}`;
+      slot.innerHTML = `${tr("<div class=\"field-hint\" data-s=\"margin:8px 0 0\">发现新版本 <span class=\"mono\">")}${esc(r.latest)}${tr("</span>（当前 <span class=\"mono\">")}${esc(r.current)}</span>）：<a href="${esc(r.url || '')}${tr("\" target=\"_blank\" rel=\"noopener noreferrer\">查看发布说明</a>。升级请用 <code>rollcall-server-upgrade.sh</code>（验签 + 失败回滚），服务端不会自动替换二进制。</div>")}`;
     } else if (r.error) {
       slot.innerHTML = `${tr("<div class=\"field-hint\" data-s=\"margin:8px 0 0\">更新检查：")}${esc(r.error)}</div>`;
     } else {

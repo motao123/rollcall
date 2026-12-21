@@ -534,10 +534,10 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   function channelCard(ch) {
     const d = defMap[ch.type];
     if (!d) return '';
-    return `<div class="ch-card" data-id="$${esc(ch.id)}" data-type="$${esc(ch.type)}">
+    return `<div class="ch-card" data-id="${esc(ch.id)}" data-type="${esc(ch.type)}">
       <div class="ch-head">
-        <span class="badge mute">$${esc(d.label)}</span>
-        <input class="ch-name" value="$${esc(ch.name || d.label)}${tr("\" placeholder=\"通道名称\">\n        <label class=\"check inline\"><input type=\"checkbox\" class=\"ch-en\"")}${ch.enabled ? ' checked' : ''}${tr("><span>启用</span></label>\n        <button class=\"btn tiny\" data-act=\"test\" type=\"button\">测试</button>\n        <button class=\"btn tiny danger\" data-act=\"del\" type=\"button\">删除</button>\n      </div>\n      <div class=\"form-grid ch-fields\">\n        ")}${d.fields.map((f) => `<label class="field">
+        <span class="badge mute">${esc(d.label)}</span>
+        <input class="ch-name" value="${esc(ch.name || d.label)}${tr("\" placeholder=\"通道名称\">\n        <label class=\"check inline\"><input type=\"checkbox\" class=\"ch-en\"")}${ch.enabled ? ' checked' : ''}${tr("><span>启用</span></label>\n        <button class=\"btn tiny\" data-act=\"test\" type=\"button\">测试</button>\n        <button class=\"btn tiny danger\" data-act=\"del\" type=\"button\">删除</button>\n      </div>\n      <div class=\"form-grid ch-fields\">\n        ")}${d.fields.map((f) => `<label class="field">
           <span class="field-label">${esc(f.label)}${f.required ? ' *' : ''}</span>
           <input type="${f.type === 'number' ? 'number' : (f.secret ? 'password' : 'text')}"
                  class="ch-opt" data-key="${esc(f.key)}"

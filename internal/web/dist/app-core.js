@@ -207,7 +207,7 @@ export function nodeState(n) {
     no_data: { text: tr("待接入"), tone: 'off' },
   };
   const base = labels[s] || labels.offline;
-  if (s === 'online' && n.alerts > 0) return { text: `$${n.alerts}${tr(" 告警")}`, tone: 'crit' };
+  if (s === 'online' && n.alerts > 0) return { text: `${n.alerts}${tr(" 告警")}`, tone: 'crit' };
   return base;
 }
 
@@ -838,7 +838,7 @@ export function areaChart(values, color, opts = {}) {
   const numMin = validNums.length ? Math.min(...validNums) : 0;
   const numMax = validNums.length ? Math.max(...validNums) : 0;
   const numLast = validNums.length ? validNums[validNums.length - 1] : 0;
-  const ariaLabel = `$${opts.label || '指标'}${tr(" 历史曲线，共 ")}${values.length}${tr(" 个点，范围 ")}${fmt(numMin)}${tr(" 至 ")}${fmt(numMax)}${tr("，最新 ")}${fmt(numLast)}${tr("；左右方向键逐点读取，PageUp/PageDown 跳 10%")}`;
+  const ariaLabel = `${opts.label || '指标'}${tr(" 历史曲线，共 ")}${values.length}${tr(" 个点，范围 ")}${fmt(numMin)}${tr(" 至 ")}${fmt(numMax)}${tr("，最新 ")}${fmt(numLast)}${tr("；左右方向键逐点读取，PageUp/PageDown 跳 10%")}`;
   // 机群均值虚线路径：连续非空区段分段绘制（机群数据可能有缺口）。
   let refPath = '';
   if (ref) {
@@ -864,25 +864,25 @@ export function areaChart(values, color, opts = {}) {
     band: rawLo && rawHi ? { lo: rawLo, hi: rawHi } : null,
   });
 
-  return `<div class="chart-wrap" data-chart-id="$${cid}${tr("\" tabindex=\"0\" role=\"group\" aria-roledescription=\"可交互图表\" aria-label=\"")}${esc(ariaLabel)}">
-    <svg viewBox="0 0 $${w} $${h}" preserveAspectRatio="none" data-s="width:100%;height:$${h}px;display:block">
-      <defs><linearGradient id="$${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="$${color}" stop-opacity="0.20"/>
-        <stop offset="100%" stop-color="$${color}" stop-opacity="0"/>
+  return `<div class="chart-wrap" data-chart-id="${cid}${tr("\" tabindex=\"0\" role=\"group\" aria-roledescription=\"可交互图表\" aria-label=\"")}${esc(ariaLabel)}">
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-s="width:100%;height:${h}px;display:block">
+      <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.20"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
       </linearGradient></defs>
-      $${grid}
-      $${bandPaths.map((d) => `<path d="${d}" fill="${color}" fill-opacity="0.13"/>`).join('')}
-      $${edgePaths.map((d) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="3 3"/>`).join('')}
-      <path d="$${area}" fill="url(#$${id})"/>
-      $${refPath ? `<path d="${refPath}" fill="none" stroke="var(--fg-3)" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.85"/>` : ''}
-      <path d="$${line}" fill="none" stroke="$${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+      ${grid}
+      ${bandPaths.map((d) => `<path d="${d}" fill="${color}" fill-opacity="0.13"/>`).join('')}
+      ${edgePaths.map((d) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="3 3"/>`).join('')}
+      <path d="${area}" fill="url(#${id})"/>
+      ${refPath ? `<path d="${refPath}" fill="none" stroke="var(--fg-3)" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.85"/>` : ''}
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
       <g class="chart-cross" opacity="0" pointer-events="none">
-        <line x1="0" y1="$${padT}" x2="0" y2="$${padT + ih}" stroke="var(--fg-3)" stroke-width="1" stroke-dasharray="3 3"/>
-        <circle cx="0" cy="0" r="3" fill="$${color}" stroke="var(--panel)" stroke-width="1.5"/>
+        <line x1="0" y1="${padT}" x2="0" y2="${padT + ih}" stroke="var(--fg-3)" stroke-width="1" stroke-dasharray="3 3"/>
+        <circle cx="0" cy="0" r="3" fill="${color}" stroke="var(--panel)" stroke-width="1.5"/>
       </g>
     </svg>
     <div class="chart-tip" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-    $${xAxis}
+    ${xAxis}
   </div>`;
 }
 

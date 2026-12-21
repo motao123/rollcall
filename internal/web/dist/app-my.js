@@ -81,21 +81,21 @@ export function viewMyAccount() {
   if (isOwner()) {
     $('#view').innerHTML = `${tr("\n      <section class=\"section\">\n        <div class=\"section-head\">\n          <h2 class=\"section-title\">我的账号</h2>\n          <span class=\"section-meta\">主账号</span>\n        </div>\n        <div class=\"panel panel-pad account-panel\">\n          <span class=\"account-avatar\" aria-hidden=\"true\">")}${esc((u.username || 'A').slice(0, 1).toUpperCase())}</span>
           <div class="account-info">
-            <div class="account-name">$${esc(u.username || 'admin')}</div>
-            <div class="field-hint">$${esc(u.email || '未设置邮箱')}${tr(" · 角色 主账号</div>\n          </div>\n          <div class=\"account-actions\">\n            <a class=\"btn primary\" href=\"#/settings?tab=account\">前往 设置 → 账号安全</a>\n          </div>\n        </div>\n        <p class=\"field-hint section-hint\">主账号的账号资料、密码、两步验证（TOTP）与 Passkey 在「设置 → 账号安全」中管理。</p>\n      </section>")}`;
+            <div class="account-name">${esc(u.username || 'admin')}</div>
+            <div class="field-hint">${esc(u.email || '未设置邮箱')}${tr(" · 角色 主账号</div>\n          </div>\n          <div class=\"account-actions\">\n            <a class=\"btn primary\" href=\"#/settings?tab=account\">前往 设置 → 账号安全</a>\n          </div>\n        </div>\n        <p class=\"field-hint section-hint\">主账号的账号资料、密码、两步验证（TOTP）与 Passkey 在「设置 → 账号安全」中管理。</p>\n      </section>")}`;
     return;
   }
   const totpOn = u.totpEnabled === true || String(u.totpEnabled) === 'true';
   const source = u.source === 'oidc' ? tr("SSO 账号") : tr("面板账号");
-  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">我的账号</h2>\n        <span class=\"section-meta\">")}${esc(roleLabel)} · $${esc(source)}</span>
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">我的账号</h2>\n        <span class=\"section-meta\">")}${esc(roleLabel)} · ${esc(source)}</span>
       </div>
       <div class="panel panel-pad account-panel">
-        <span class="account-avatar" aria-hidden="true">$${esc((u.username || 'U').slice(0, 1).toUpperCase())}</span>
+        <span class="account-avatar" aria-hidden="true">${esc((u.username || 'U').slice(0, 1).toUpperCase())}</span>
         <div class="account-info">
-          <div class="account-name">$${esc(u.username || '')}</div>
-          <div class="field-hint">$${esc(u.email || '未设置邮箱')}${tr(" · 角色 ")}${esc(roleLabel)}${tr("</div>\n        </div>\n      </div>\n      <p class=\"field-hint section-hint\">账号资料、角色、邮箱与密码由主账号在「设置 → 账号安全 → 团队成员」中管理；两步验证可在此自助开启或停用。</p>\n    </section>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">两步验证</h2>\n        <span class=\"section-meta\">登录时在密码之外额外校验身份验证器动态码（TOTP，30 秒轮换）</span>\n      </div>\n      <div class=\"panel panel-pad inline-panel\">\n        <span class=\"badge ")}${totpOn ? 'ok' : 'mute'}">$${totpOn ? '两步验证已启用' : '两步验证未启用'}</span>
-        <span class="section-meta">$${totpOn ? '密码登录需要输入 6 位动态码；SSO 登录不受影响。' : '启用后密码登录需额外输入 6 位动态码；不影响 SSO 登录。'}</span>
-        <button class="btn $${totpOn ? 'danger' : 'primary'}" id="myTotpBtn" type="button">$${totpOn ? '停用两步验证' : '启用两步验证'}${tr("</button>\n      </div>\n    </section>\n    <section class=\"section\" id=\"myPasskeySection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">Passkey</h2>\n        <span class=\"section-meta\">注册后可免密码登录（设备指纹 / PIN / 安全密钥）；启用两步验证时添加或吊销凭据需额外输入动态码</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div id=\"myPkList\" class=\"field-hint\">正在加载…</div>\n        <div class=\"form-actions\" data-s=\"margin-top:10px\">\n          <button class=\"btn primary\" id=\"myPkAddBtn\" type=\"button\">添加 Passkey</button>\n        </div>\n      </div>\n    </section>")}`;
+          <div class="account-name">${esc(u.username || '')}</div>
+          <div class="field-hint">${esc(u.email || '未设置邮箱')}${tr(" · 角色 ")}${esc(roleLabel)}${tr("</div>\n        </div>\n      </div>\n      <p class=\"field-hint section-hint\">账号资料、角色、邮箱与密码由主账号在「设置 → 账号安全 → 团队成员」中管理；两步验证可在此自助开启或停用。</p>\n    </section>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">两步验证</h2>\n        <span class=\"section-meta\">登录时在密码之外额外校验身份验证器动态码（TOTP，30 秒轮换）</span>\n      </div>\n      <div class=\"panel panel-pad inline-panel\">\n        <span class=\"badge ")}${totpOn ? 'ok' : 'mute'}">${totpOn ? '两步验证已启用' : '两步验证未启用'}</span>
+        <span class="section-meta">${totpOn ? '密码登录需要输入 6 位动态码；SSO 登录不受影响。' : '启用后密码登录需额外输入 6 位动态码；不影响 SSO 登录。'}</span>
+        <button class="btn ${totpOn ? 'danger' : 'primary'}" id="myTotpBtn" type="button">${totpOn ? '停用两步验证' : '启用两步验证'}${tr("</button>\n      </div>\n    </section>\n    <section class=\"section\" id=\"myPasskeySection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">Passkey</h2>\n        <span class=\"section-meta\">注册后可免密码登录（设备指纹 / PIN / 安全密钥）；启用两步验证时添加或吊销凭据需额外输入动态码</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div id=\"myPkList\" class=\"field-hint\">正在加载…</div>\n        <div class=\"form-actions\" data-s=\"margin-top:10px\">\n          <button class=\"btn primary\" id=\"myPkAddBtn\" type=\"button\">添加 Passkey</button>\n        </div>\n      </div>\n    </section>")}`;
   $('#myTotpBtn').onclick = () => {
     if (totpOn) openMyTOTPDisableDialog();
     else openMyTOTPSetupDialog();
@@ -132,8 +132,8 @@ async function refreshMyPasskeys() {
     const list = r.passkeys || [];
     box.innerHTML = list.length
       ? list.map((pk) => `<div class="info-row" data-s="align-items:center;gap:10px">
-          <span class="info-k" data-s="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">$${esc(pk.name || 'Passkey')}${tr("<br><span class=\"field-hint\">创建 ")}${esc(fmtPkTime(pk.createdAt))}${tr(" · 最近使用 ")}${esc(pk.lastUsedAt ? fmtPkTime(pk.lastUsedAt) : '从未')}</span></span>
-          <button class="btn tiny danger" type="button" data-my-pk-remove="$${esc(pk.id)}" data-my-pk-name="$${esc(pk.name || '')}${tr("\">吊销</button>\n        </div>")}`).join('')
+          <span class="info-k" data-s="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pk.name || 'Passkey')}${tr("<br><span class=\"field-hint\">创建 ")}${esc(fmtPkTime(pk.createdAt))}${tr(" · 最近使用 ")}${esc(pk.lastUsedAt ? fmtPkTime(pk.lastUsedAt) : '从未')}</span></span>
+          <button class="btn tiny danger" type="button" data-my-pk-remove="${esc(pk.id)}" data-my-pk-name="${esc(pk.name || '')}${tr("\">吊销</button>\n        </div>")}`).join('')
       : tr("<div class=\"field-hint\">尚未注册 Passkey。点击「添加 Passkey」用当前设备创建一把。</div>");
     box.querySelectorAll('[data-my-pk-remove]').forEach((b) => {
       b.onclick = () => openMyPasskeyRemoveDialog(b.dataset.myPkRemove, b.dataset.myPkName);

@@ -191,7 +191,7 @@ function applyTablePagination(table) {
   const keepDir = active && pager.contains(active) ? active.dataset.page : '';
   pager.setAttribute('role', 'navigation');
   pager.setAttribute('aria-label', tr("表格分页"));
-  pager.innerHTML = `${tr("<button class=\"btn tiny\" type=\"button\" data-page=\"-1\" aria-label=\"上一页\" ")}${page <= 1 ? 'disabled' : ''}${tr(">上一页</button>\n    <span class=\"pager-info\" aria-live=\"polite\">第 <b class=\"mono\">")}${page}</b> / $${pages}${tr(" 页 · 共 ")}${rows.length}${tr(" 条</span>\n    <button class=\"btn tiny\" type=\"button\" data-page=\"1\" aria-label=\"下一页\" ")}${page >= pages ? 'disabled' : ''}${tr(">下一页</button>")}`;
+  pager.innerHTML = `${tr("<button class=\"btn tiny\" type=\"button\" data-page=\"-1\" aria-label=\"上一页\" ")}${page <= 1 ? 'disabled' : ''}${tr(">上一页</button>\n    <span class=\"pager-info\" aria-live=\"polite\">第 <b class=\"mono\">")}${page}</b> / ${pages}${tr(" 页 · 共 ")}${rows.length}${tr(" 条</span>\n    <button class=\"btn tiny\" type=\"button\" data-page=\"1\" aria-label=\"下一页\" ")}${page >= pages ? 'disabled' : ''}${tr(">下一页</button>")}`;
   if (keepDir) {
     // 翻到首/末页后原方向按钮会变成 disabled，此时把焦点交给另一个按钮。
     const same = pager.querySelector(`button[data-page="${keepDir}"]:not([disabled])`);

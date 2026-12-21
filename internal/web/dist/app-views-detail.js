@@ -136,7 +136,7 @@ export async function viewNodeDetail(id) {
   };
   const winStat = (vals, fmt, p95, fleetVals) => {
     if (!vals || vals.length < 2) return '';
-    let out = `<div class="chart-foot mono"$${p95 ? ' title="p95 取区间内最差时段的桶内 95% 分位（直方图近似，误差 ≤ 档宽一半）"' : ''}${tr(">均值 ")}${fmt(vals.reduce((a, b) => a + b, 0) / vals.length)}${tr(" · 峰值 ")}${fmt(Math.max(...vals))}`;
+    let out = `<div class="chart-foot mono"${p95 ? ' title="p95 取区间内最差时段的桶内 95% 分位（直方图近似，误差 ≤ 档宽一半）"' : ''}${tr(">均值 ")}${fmt(vals.reduce((a, b) => a + b, 0) / vals.length)}${tr(" · 峰值 ")}${fmt(Math.max(...vals))}`;
     if (p95) out += ` · <span data-s="color:var(--fg-2)">p95 ${fmt(p95)}</span>`;
     // 机群均值（窗口内有数据的部分）：回答"是不是只有这台异常"。
     if (Array.isArray(fleetVals)) {
@@ -188,46 +188,46 @@ export async function viewNodeDetail(id) {
   const diskUsed = last.diskUsed || 0, diskTotal = last.diskTotal || 1;
 
   $('#view').innerHTML = `${tr("\n    <div class=\"detail-head\">\n      <button class=\"back-btn\" id=\"backToNodes\">\n        <svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 18l-6-6 6-6\"/></svg>\n        返回\n      </button>\n      <div data-s=\"flex:1\">\n        <div data-s=\"display:flex;align-items:center;gap:9px;flex-wrap:wrap\">\n          <span class=\"dot ")}${st.tone}"></span>
-          <h2 data-s="font-size:17px;font-weight:700;margin:0;letter-spacing:0">$${esc(n.name)}</h2>
-          <span class="nc-tag">$${esc(n.provider || '—')}</span>
-          <span class="nc-tag">$${esc(n.group || '—')}</span>
-          <span class="badge $${st.tone === 'off' ? 'mute' : st.tone}">$${st.text}</span>
+          <h2 data-s="font-size:17px;font-weight:700;margin:0;letter-spacing:0">${esc(n.name)}</h2>
+          <span class="nc-tag">${esc(n.provider || '—')}</span>
+          <span class="nc-tag">${esc(n.group || '—')}</span>
+          <span class="badge ${st.tone === 'off' ? 'mute' : st.tone}">${st.text}</span>
         </div>
         <p data-s="font-size:12px;color:var(--fg-3);margin:3px 0 0">
-          $${esc(host.hostname || '—')} · $${esc(host.os || '—')} · $${esc(host.kernel || '')} · $${host.cores || '?'}${tr(" 核\n        </p>\n      </div>\n      <div class=\"detail-actions\">\n        ")}${navList.length > 1 ? `<div class="detail-nav">
+          ${esc(host.hostname || '—')} · ${esc(host.os || '—')} · ${esc(host.kernel || '')} · ${host.cores || '?'}${tr(" 核\n        </p>\n      </div>\n      <div class=\"detail-actions\">\n        ")}${navList.length > 1 ? `<div class="detail-nav">
           <button class="btn sm" id="prevNode" type="button" ${prevNode ? '' : 'disabled'} title="${prevNode ? esc(prevNode.name) : ''}" aria-label="上一台节点">←</button>
           <span class="field-hint" data-s="white-space:nowrap">${navIdx + 1} / ${navList.length}</span>
           <button class="btn sm" id="nextNode" type="button" ${nextNode ? '' : 'disabled'} title="${nextNode ? esc(nextNode.name) : ''}" aria-label="下一台节点">→</button>
         </div>` : ''}
         <div class="range-tabs">
-          $${[['1h', '1 小时'], ['6h', '6 小时'], ['24h', '24 小时'], ['7d', '7 天'], ['30d', '30 天'], ['365d', '365 天']]
+          ${[['1h', '1 小时'], ['6h', '6 小时'], ['24h', '24 小时'], ['7d', '7 天'], ['30d', '30 天'], ['365d', '365 天']]
             .map(([r, label]) => `<button class="${state.range === r ? 'on' : ''}" data-range="${r}">${label}</button>`).join('')}
         </div>
-        $${resolution !== 'raw' ? `<span class="section-meta" title="长范围不返回全部原始点">${({ '1m': '已按 1 分钟桶聚合，每点为桶内均值（网络为增量）', '5m': '已按 5 分钟桶聚合，每点为桶内均值（网络为增量）', '1h': '已按 1 小时桶聚合，每点为桶内均值（网络为增量）' })[resolution] || ''}</span>` : ''}${tr("\n        <button class=\"btn sm\" id=\"nodeCopyBtn\" type=\"button\">复制摘要</button>\n        ")}${canManage ? '<button class="btn sm" id="nodeEditBtn" type="button">编辑资产</button>\n        <button class="btn sm" id="nodeAgentBtn" type="button">接入/令牌</button>' : ''}${tr("\n      </div>\n    </div>\n\n    <div class=\"detail-grid\">\n      <div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">CPU 使用率</span>\n            ")}${cpuBand ? '<span class="chart-legend" title="阴影区间是该时段每个桶内 p50–p95 的范围：线是均值，阴影上沿是较差的 5% 样本，两者间距就是被均值抹掉的容量风险">阴影 = 桶内 p50–p95</span>' : ''}
-            <span class="chart-val mono" data-s="color:$${hasData && (last.cpuPct || 0) > 85 ? 'var(--crit)' : 'var(--fg)'}">$${hasData ? (last.cpuPct || 0).toFixed(1) + '%' : '—'}</span></div>
-          $${areaChart(cpuVals, 'var(--accent)', { times, label: 'CPU', fmt: (v) => v.toFixed(1) + '%', band: cpuBand, ref: fleetCPU })}
-          $${winStat(cpuVals, (v) => v.toFixed(1) + '%', p95FromBuckets(pts) || p95Of(cpuVals), fleetCPU)}${tr("\n        </div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">内存使用率</span>\n            <span class=\"chart-val mono\">")}${hasData ? `${pct(memUsed, memTotal).toFixed(1)}%<span data-s="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(memUsed)} / ${bytes(memTotal)}</span>` : '—'}</span></div>
-          $${areaChart(memVals, 'var(--accent-2)', { times, label: '内存', fmt: (v) => v.toFixed(1) + '%', ref: fleetMem })}
-          $${winStat(memVals, (v) => v.toFixed(1) + '%', null, fleetMem)}${tr("\n        </div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">磁盘使用率</span>\n            <span class=\"chart-val mono\">")}${hasData ? `${pct(diskUsed, diskTotal).toFixed(1)}%<span data-s="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(diskUsed)} / ${bytes(diskTotal)}</span>` : '—'}</span></div>
-          $${areaChart(diskVals, 'var(--warn)', { times, label: '磁盘', fmt: (v) => v.toFixed(1) + '%', ref: fleetDisk })}
-          $${winStat(diskVals, (v) => v.toFixed(1) + '%', null, fleetDisk)}
+        ${resolution !== 'raw' ? `<span class="section-meta" title="长范围不返回全部原始点">${({ '1m': '已按 1 分钟桶聚合，每点为桶内均值（网络为增量）', '5m': '已按 5 分钟桶聚合，每点为桶内均值（网络为增量）', '1h': '已按 1 小时桶聚合，每点为桶内均值（网络为增量）' })[resolution] || ''}</span>` : ''}${tr("\n        <button class=\"btn sm\" id=\"nodeCopyBtn\" type=\"button\">复制摘要</button>\n        ")}${canManage ? '<button class="btn sm" id="nodeEditBtn" type="button">编辑资产</button>\n        <button class="btn sm" id="nodeAgentBtn" type="button">接入/令牌</button>' : ''}${tr("\n      </div>\n    </div>\n\n    <div class=\"detail-grid\">\n      <div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">CPU 使用率</span>\n            ")}${cpuBand ? '<span class="chart-legend" title="阴影区间是该时段每个桶内 p50–p95 的范围：线是均值，阴影上沿是较差的 5% 样本，两者间距就是被均值抹掉的容量风险">阴影 = 桶内 p50–p95</span>' : ''}
+            <span class="chart-val mono" data-s="color:${hasData && (last.cpuPct || 0) > 85 ? 'var(--crit)' : 'var(--fg)'}">${hasData ? (last.cpuPct || 0).toFixed(1) + '%' : '—'}</span></div>
+          ${areaChart(cpuVals, 'var(--accent)', { times, label: 'CPU', fmt: (v) => v.toFixed(1) + '%', band: cpuBand, ref: fleetCPU })}
+          ${winStat(cpuVals, (v) => v.toFixed(1) + '%', p95FromBuckets(pts) || p95Of(cpuVals), fleetCPU)}${tr("\n        </div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">内存使用率</span>\n            <span class=\"chart-val mono\">")}${hasData ? `${pct(memUsed, memTotal).toFixed(1)}%<span data-s="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(memUsed)} / ${bytes(memTotal)}</span>` : '—'}</span></div>
+          ${areaChart(memVals, 'var(--accent-2)', { times, label: '内存', fmt: (v) => v.toFixed(1) + '%', ref: fleetMem })}
+          ${winStat(memVals, (v) => v.toFixed(1) + '%', null, fleetMem)}${tr("\n        </div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">磁盘使用率</span>\n            <span class=\"chart-val mono\">")}${hasData ? `${pct(diskUsed, diskTotal).toFixed(1)}%<span data-s="font-size:11px;color:var(--fg-3);font-weight:400"> · ${bytes(diskUsed)} / ${bytes(diskTotal)}</span>` : '—'}</span></div>
+          ${areaChart(diskVals, 'var(--warn)', { times, label: '磁盘', fmt: (v) => v.toFixed(1) + '%', ref: fleetDisk })}
+          ${winStat(diskVals, (v) => v.toFixed(1) + '%', null, fleetDisk)}
         </div>
-        $${hasTemp ? `<div class="chart-card">
+        ${hasTemp ? `<div class="chart-card">
           <div class="chart-head"><span class="chart-title">温度（hwmon 最高）</span>
             <span class="chart-val mono" data-s="color:${lastTemp > 85 ? 'var(--crit)' : 'var(--fg)'}">${lastTemp.toFixed(1)}℃</span></div>
           ${areaChart(tempVals, 'var(--warn)', { times, label: '温度', fmt: (v) => v.toFixed(0) + '℃' })}
           ${winStat(tempVals, (v) => v.toFixed(1) + '℃')}
           ${temps.length ? `<div class="chart-foot mono" data-s="display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:flex-start">${temps.map((x) => `<span data-s="white-space:nowrap">${esc(x.name || '—')} <span data-s="color:${x.c >= 85 ? 'var(--crit)' : 'var(--fg)'}">${x.c.toFixed(1)}℃</span></span>`).join('')}</div>` : ''}
         </div>` : (tempNote ? `<div class="chart-note" title="能力由 Agent 上报（X-Agent-Caps 请求头），服务端不做推断">${esc(tempNote)}</div>` : '')}${tr("\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">网络吞吐速率</span>\n            <span class=\"chart-val\" data-s=\"font-size:13px\">")}${hasData ? `<span class="mono">↓${bytes(last.netRx)} ↑${bytes(last.netTx)}</span> <span data-s="color:var(--fg-3);font-weight:400;letter-spacing:0">累计</span>` : '—'}</span></div>
-          $${areaChart(netVals, 'var(--ok)', { height: 110, times: netTimes, label: '速率', fmt: (v) => rate(v) + '/s' })}
-          $${winStat(netVals, (v) => rate(v) + '/s')}${tr("\n        </div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">磁盘 I/O 速率</span>\n            <span class=\"chart-val\" data-s=\"font-size:13px\">")}${hasData && (last.diskReadBytes || last.diskWriteBytes) ? `<span class="mono">读 ${bytes(last.diskReadBytes || 0)} · 写 ${bytes(last.diskWriteBytes || 0)}</span> <span data-s="color:var(--fg-3);font-weight:400;letter-spacing:0">累计</span>` : '—'}</span></div>
-          $${bucketSec === 0
+          ${areaChart(netVals, 'var(--ok)', { height: 110, times: netTimes, label: '速率', fmt: (v) => rate(v) + '/s' })}
+          ${winStat(netVals, (v) => rate(v) + '/s')}${tr("\n        </div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">磁盘 I/O 速率</span>\n            <span class=\"chart-val\" data-s=\"font-size:13px\">")}${hasData && (last.diskReadBytes || last.diskWriteBytes) ? `<span class="mono">读 ${bytes(last.diskReadBytes || 0)} · 写 ${bytes(last.diskWriteBytes || 0)}</span> <span data-s="color:var(--fg-3);font-weight:400;letter-spacing:0">累计</span>` : '—'}</span></div>
+          ${bucketSec === 0
             ? areaChart(diskIoVals, 'var(--accent)', { height: 110, times: netTimes, label: '磁盘 I/O', fmt: (v) => rate(v) + '/s' }) + winStat(diskIoVals, (v) => rate(v) + '/s')
             : '<div class="empty" data-s="padding:34px 0">磁盘 I/O 只保留 1 小时原始数据，长范围未聚合；切换到「1 小时」查看</div>'}${tr("\n        </div>\n        <div class=\"chart-card\">\n          <div class=\"chart-head\"><span class=\"chart-title\">1 分钟负载</span>\n            <span class=\"chart-val mono\">")}${hasData ? (last.load1 || 0).toFixed(2) : '—'}</span></div>
-          $${areaChart(loadVals, 'var(--fg-2)', { height: 100, times, label: '负载', fmt: (v) => v.toFixed(2) })}
-          $${winStat(loadVals, (v) => v.toFixed(2))}${tr("\n        </div>\n      </div>\n\n      <div class=\"panel-stack\">\n        <div class=\"panel panel-pad\">\n          <div class=\"panel-head\"><span class=\"panel-title\">系统信息</span></div>\n          <div class=\"info-list\">\n            <div class=\"info-row\"><span class=\"info-k\">主机名</span><span class=\"info-v mono\">")}${esc(host.hostname || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">操作系统</span><span class=\"info-v\">")}${esc(host.os || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">内核</span><span class=\"info-v mono\">")}${esc(host.kernel || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">架构</span><span class=\"info-v mono\">")}${esc(host.arch || '—')}</span></div>
-            <div class="info-row"><span class="info-k">CPU</span><span class="info-v" title="$${esc(host.cpuModel || '')}">$${esc((host.cpuModel || '—').slice(0, 22))}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">虚拟化</span><span class=\"info-v mono\">")}${esc(host.virt || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">负载 1/5/15</span><span class=\"info-v mono\">")}${hasData ? `${(last.load1 || 0).toFixed(2)} / ${(last.load5 || 0).toFixed(2)} / ${(last.load15 || 0).toFixed(2)}` : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">运行时长</span><span class=\"info-v\">")}${hasData ? dur(last.uptime) : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">TCP 连接</span><span class=\"info-v mono\">")}${hasData ? last.tcpConn || 0 : '—'}</span></div>
-            $${hasData && (last.stealPct > 0 || last.iowaitPct > 0) ? `<div class="info-row"><span class="info-k">CPU steal / iowait</span><span class="info-v mono" title="steal 高通常意味着宿主机超售把 CPU 时间片偷走了">${(last.stealPct || 0).toFixed(1)}% / ${(last.iowaitPct || 0).toFixed(1)}%</span></div>` : ''}${tr("\n            <div class=\"info-row\"><span class=\"info-k\">进程数</span><span class=\"info-v mono\">")}${hasData ? last.procs || 0 : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">Agent 版本</span><span class=\"info-v mono\">")}${esc(n.agentVersion || '—')}$${detail.agentOutdated ? ' <span class="badge warn">可升级</span>' : ''}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">上报来源</span><span class=\"info-v mono\">")}${esc(n.lastIP || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">上报签名</span><span class=\"info-v\">")}${n.signed
+          ${areaChart(loadVals, 'var(--fg-2)', { height: 100, times, label: '负载', fmt: (v) => v.toFixed(2) })}
+          ${winStat(loadVals, (v) => v.toFixed(2))}${tr("\n        </div>\n      </div>\n\n      <div class=\"panel-stack\">\n        <div class=\"panel panel-pad\">\n          <div class=\"panel-head\"><span class=\"panel-title\">系统信息</span></div>\n          <div class=\"info-list\">\n            <div class=\"info-row\"><span class=\"info-k\">主机名</span><span class=\"info-v mono\">")}${esc(host.hostname || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">操作系统</span><span class=\"info-v\">")}${esc(host.os || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">内核</span><span class=\"info-v mono\">")}${esc(host.kernel || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">架构</span><span class=\"info-v mono\">")}${esc(host.arch || '—')}</span></div>
+            <div class="info-row"><span class="info-k">CPU</span><span class="info-v" title="${esc(host.cpuModel || '')}">${esc((host.cpuModel || '—').slice(0, 22))}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">虚拟化</span><span class=\"info-v mono\">")}${esc(host.virt || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">负载 1/5/15</span><span class=\"info-v mono\">")}${hasData ? `${(last.load1 || 0).toFixed(2)} / ${(last.load5 || 0).toFixed(2)} / ${(last.load15 || 0).toFixed(2)}` : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">运行时长</span><span class=\"info-v\">")}${hasData ? dur(last.uptime) : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">TCP 连接</span><span class=\"info-v mono\">")}${hasData ? last.tcpConn || 0 : '—'}</span></div>
+            ${hasData && (last.stealPct > 0 || last.iowaitPct > 0) ? `<div class="info-row"><span class="info-k">CPU steal / iowait</span><span class="info-v mono" title="steal 高通常意味着宿主机超售把 CPU 时间片偷走了">${(last.stealPct || 0).toFixed(1)}% / ${(last.iowaitPct || 0).toFixed(1)}%</span></div>` : ''}${tr("\n            <div class=\"info-row\"><span class=\"info-k\">进程数</span><span class=\"info-v mono\">")}${hasData ? last.procs || 0 : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">Agent 版本</span><span class=\"info-v mono\">")}${esc(n.agentVersion || '—')}${detail.agentOutdated ? ' <span class="badge warn">可升级</span>' : ''}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">上报来源</span><span class=\"info-v mono\">")}${esc(n.lastIP || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">上报签名</span><span class=\"info-v\">")}${n.signed
               ? `已签名${n.clockSkew ? ` <span class="badge ${Math.abs(n.clockSkew) > 30 ? 'warn' : 'mute'}">时钟偏差 ${n.clockSkew > 0 ? '+' : ''}${n.clockSkew}s</span>` : ''}`
               : '<span class="badge mute">未签名</span>'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">最后上报</span><span class=\"info-v\">")}${ago(detail.lastSeen)}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">登录采集</span><span class=\"info-v\">")}${loginStateHtml(n)}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">最近登录</span><span class=\"info-v\">")}${n.lastLogin
               ? `${esc(n.lastLogin.user)} @ <span class="mono">${esc(n.lastLogin.host || '本地控制台')}</span>
@@ -237,7 +237,7 @@ export async function viewNodeDetail(id) {
               <button class="btn tiny" id="quotaEditBtn" type="button">设置</button>
             </div>` : ''}
           </div>
-          $${quotaBytes > 0 ? `
+          ${quotaBytes > 0 ? `
             <div data-s="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px">
               <span class="mono">${bytes(trafficUsed)}</span>
               <span class="field-hint">配额 ${traffic.quotaGb} GB · 每月 ${traffic.resetDay || 1} 日重置</span>
@@ -254,7 +254,7 @@ export async function viewNodeDetail(id) {
               <span class="mount-val mono">${pct(m.used, m.total).toFixed(0)}%</span>
             </div>`).join('') : '<div class="field-hint">Agent 尚未上报挂载点（需 v1.10+）</div>'}${tr("\n          <div class=\"sub-title\" data-s=\"margin:12px 0 6px\">网卡</div>\n          ")}${nics.length ? nics.map((x) => `
             <div class="info-row"><span class="info-k mono">${esc(x.name)}</span><span class="info-v mono" data-s="font-size:11.5px">↓ ${bytes(x.rx)} / ↑ ${bytes(x.tx)}</span></div>`).join('') : '<div class="field-hint">Agent 尚未上报网卡明细</div>'}${tr("\n          <div class=\"sub-title\" data-s=\"margin:12px 0 6px\">容器")}${containers.length ? '（' + containers.length + '）' : ''}</div>
-          $${containers.length ? containers.map((ct) => `
+          ${containers.length ? containers.map((ct) => `
             <div data-s="padding:7px 0;border-bottom:1px solid var(--line)">
               <div data-s="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
                 <span class="mono" data-s="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(ct.image || '')}${ct.image ? ' · ' : ''}ID ${esc(ct.id || '—')}">${esc(ct.name || ct.id || '—')}</span>
@@ -265,7 +265,7 @@ export async function viewNodeDetail(id) {
                 ${ct.oomKills ? `<span class="badge crit" data-s="flex:none" title="累计 OOM kill 次数">OOM ×${ct.oomKills}</span>` : ''}
               </div>
             </div>`).join('') : `<div class="field-hint">${esc(containerEmptyNote)}</div>`}${tr("\n          <div class=\"sub-title\" data-s=\"margin:12px 0 6px\">磁盘健康")}${disks.length ? '（' + disks.length + '）' : ''}</div>
-          $${disks.length ? disks.map((dk) => `
+          ${disks.length ? disks.map((dk) => `
             <div data-s="padding:7px 0;border-bottom:1px solid var(--line)">
               <div data-s="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
                 <span class="mono" data-s="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(dk.model || '')}">${esc(dk.name || '—')}${dk.model ? ' · ' + esc(dk.model) : ''}</span>
@@ -314,12 +314,12 @@ export async function viewNodeDetail(id) {
     const diskVal = hasData ? pct(diskUsed, diskTotal).toFixed(1) + '%' : '—';
     const loadVal = hasData ? `${(last.load1 || 0).toFixed(2)} / ${(last.load5 || 0).toFixed(2)} / ${(last.load15 || 0).toFixed(2)}` : '—';
     const lines = [
-      `【$${n.name}】$${st.text}${tr(" · 24h 可用率 ")}${detail.uptime24 != null ? detail.uptime24.toFixed(1) + '%' : '—'}`,
-      `${tr("主机：")}${host.hostname || '—'} · $${host.os || '—'} · $${host.arch || '—'} · $${host.cores || '?'}${tr(" 核")}`,
-      `CPU $${cpuVal}${tr(" · 内存 ")}${memVal}${tr(" · 磁盘 ")}${diskVal}`,
+      `【${n.name}】${st.text}${tr(" · 24h 可用率 ")}${detail.uptime24 != null ? detail.uptime24.toFixed(1) + '%' : '—'}`,
+      `${tr("主机：")}${host.hostname || '—'} · ${host.os || '—'} · ${host.arch || '—'} · ${host.cores || '?'}${tr(" 核")}`,
+      `CPU ${cpuVal}${tr(" · 内存 ")}${memVal}${tr(" · 磁盘 ")}${diskVal}`,
       `${tr("负载 ")}${loadVal}${tr(" · 运行 ")}${hasData ? dur(last.uptime) : '—'}`,
-      `${tr("网络 ↓ ")}${rate(last.netRx)}/s ↑ $${rate(last.netTx)}/s`,
-      `Agent $${n.agentVersion || '—'}${tr(" · 最后上报 ")}${ago(detail.lastSeen)}`,
+      `${tr("网络 ↓ ")}${rate(last.netRx)}/s ↑ ${rate(last.netTx)}/s`,
+      `Agent ${n.agentVersion || '—'}${tr(" · 最后上报 ")}${ago(detail.lastSeen)}`,
       `${tr("服务商 ")}${n.provider || '—'}${tr(" · 位置 ")}${n.region || '—'}${tr(" · 分组 ")}${n.group || '—'}`,
       `${tr("到期 ")}${n.expireAt || '—'}${tr(" · 年付 ")}${n.price ? (n.currency === 'CNY' ? '¥' : '$') + n.price : '—'}`,
     ];

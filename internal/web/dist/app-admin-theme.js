@@ -45,14 +45,14 @@ export async function mountAdminThemePanel() {
   const custom = cfg.custom || {};
   const canEdit = isAdminRole();
   panel.innerHTML = `${tr("\n    <form id=\"adminThemeForm\" class=\"form-grid\">\n      <label class=\"field\">\n        <span class=\"field-label\">管理台主题预设</span>\n        <select name=\"adminThemePreset\" ")}${canEdit ? '' : 'disabled'}>
-          $${presets.map((p) => `<option value="${esc(p.id)}"${cfg.preset === p.id ? ' selected' : ''}>${esc(p.label || p.id)}</option>`).join('')}${tr("\n        </select>\n        <span class=\"field-hint\">内置预设只含静态色值（admin-themes.css），不注入自定义 CSS/JS；选择「自定义」时使用下方白名单颜色变量。</span>\n      </label>\n      <div class=\"field\" id=\"adminThemeCustom\" ")}${cfg.preset === 'custom' ? '' : 'hidden'}${tr(">\n        <span class=\"field-label\">自定义色板（#RRGGBB，留空继承当前预设/深浅色）</span>\n        <div class=\"form-grid\">\n          ")}${tokens.map((t) => `<label class="field">
+          ${presets.map((p) => `<option value="${esc(p.id)}"${cfg.preset === p.id ? ' selected' : ''}>${esc(p.label || p.id)}</option>`).join('')}${tr("\n        </select>\n        <span class=\"field-hint\">内置预设只含静态色值（admin-themes.css），不注入自定义 CSS/JS；选择「自定义」时使用下方白名单颜色变量。</span>\n      </label>\n      <div class=\"field\" id=\"adminThemeCustom\" ")}${cfg.preset === 'custom' ? '' : 'hidden'}${tr(">\n        <span class=\"field-label\">自定义色板（#RRGGBB，留空继承当前预设/深浅色）</span>\n        <div class=\"form-grid\">\n          ")}${tokens.map((t) => `<label class="field">
             <span class="field-label">${esc(TOKEN_LABELS[t] || t)} <code>${esc(t)}</code></span>
             <input type="text" name="at_${esc(t.replace(/^--/, ''))}" data-token="${esc(t)}" value="${esc(custom[t] || '')}" maxlength="7" placeholder="#2f5d8a" autocomplete="off" spellcheck="false" ${canEdit ? '' : 'disabled'}>
           </label>`).join('')}
         </div>
       </div>
       <div class="form-actions">
-        $${canEdit ? '<button class="btn primary" type="submit">保存管理台主题</button>' : '<span class="field-hint">当前角色只读，仅管理员或主账号可修改管理台主题。</span>'}${tr("\n      </div>\n    </form>\n    <p class=\"field-hint section-hint\">管理台主题对整个面板生效（含登录页），与「公开状态页主题包」相互独立；深浅色切换由右上角主题按钮控制，预设同时提供浅色与深色两套色值。</p>")}`;
+        ${canEdit ? '<button class="btn primary" type="submit">保存管理台主题</button>' : '<span class="field-hint">当前角色只读，仅管理员或主账号可修改管理台主题。</span>'}${tr("\n      </div>\n    </form>\n    <p class=\"field-hint section-hint\">管理台主题对整个面板生效（含登录页），与「公开状态页主题包」相互独立；深浅色切换由右上角主题按钮控制，预设同时提供浅色与深色两套色值。</p>")}`;
 
   const form = panel.querySelector('#adminThemeForm');
   const presetSel = form.querySelector('[name=adminThemePreset]');

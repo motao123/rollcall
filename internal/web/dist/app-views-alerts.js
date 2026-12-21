@@ -46,7 +46,7 @@ export async function viewAlerts() {
   silences.forEach((s) => { silenceMap[s.scope] = s; });
   const globalSil = silenceMap.global;
   const nq = d.notify || {};
-  const silLabel = (s) => `${tr("至 ")}${clock(s.until)}$${s.reason ? ' · ' + s.reason : ''}`;
+  const silLabel = (s) => `${tr("至 ")}${clock(s.until)}${s.reason ? ' · ' + s.reason : ''}`;
 
   // 告警记录是卡片列表而不是表格，通用表格分页覆盖不到，单独分页。
   // 分页由服务端完成：本页 items 就是这一页的 10 条，不再本地切片。
@@ -65,11 +65,11 @@ export async function viewAlerts() {
 
   $('#view').innerHTML = `
     <div class="kpis" data-s="margin-bottom:20px">
-      $${kpi('活跃告警', d.active, '', d.active ? '需要处理' : '全部恢复')}
-      $${kpi('启用规则', (rules || []).filter((r) => r.enabled).length, '', `共 ${(rules || []).length} 条`)}
-      $${kpi('历史记录', totalRecords, '', '可翻页至最早记录')}
-      $${kpi('待投递通知', nq.pending || 0, '条', `失败 ${nq.failed || 0} · 静默拦截 ${nq.suppressed || 0}`)}${tr("\n    </div>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警规则</h2>\n        ")}${sectionActions(`${filteredRules.length}/${rulesAll.length} 条 · 阈值、持续时间与级别均可调整`, canManage ? '<button class="btn sm" id="ruleTplBtn">规则模板</button> <button class="btn sm primary" id="addRuleBtn">＋ 新增规则</button>' : '')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"alerts-table\" data-page-size=\"10\">\n        <thead><tr><th>规则</th><th>条件</th><th class=\"num\">持续</th><th>级别</th><th class=\"num\">启用</th>")}${(canManage || canOperate) ? '<th class="num">操作</th>' : ''}</tr></thead>
-        <tbody>$${filteredRules.map((r) => {
+      ${kpi('活跃告警', d.active, '', d.active ? '需要处理' : '全部恢复')}
+      ${kpi('启用规则', (rules || []).filter((r) => r.enabled).length, '', `共 ${(rules || []).length} 条`)}
+      ${kpi('历史记录', totalRecords, '', '可翻页至最早记录')}
+      ${kpi('待投递通知', nq.pending || 0, '条', `失败 ${nq.failed || 0} · 静默拦截 ${nq.suppressed || 0}`)}${tr("\n    </div>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警规则</h2>\n        ")}${sectionActions(`${filteredRules.length}/${rulesAll.length} 条 · 阈值、持续时间与级别均可调整`, canManage ? '<button class="btn sm" id="ruleTplBtn">规则模板</button> <button class="btn sm primary" id="addRuleBtn">＋ 新增规则</button>' : '')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"alerts-table\" data-page-size=\"10\">\n        <thead><tr><th>规则</th><th>条件</th><th class=\"num\">持续</th><th>级别</th><th class=\"num\">启用</th>")}${(canManage || canOperate) ? '<th class="num">操作</th>' : ''}</tr></thead>
+        <tbody>${filteredRules.map((r) => {
           const m = metricMap[r.metric];
           const unit = m ? m.unit : '';
           const cond = r.metric === 'offline'
@@ -96,7 +96,7 @@ export async function viewAlerts() {
         }).join('') || `<tr><td colspan="${(canManage || canOperate) ? 6 : 5}" class="cell-empty">${state.search ? emptyForSearch('规则') : emptyStateHTML('还没有告警规则', { hint: canManage ? '点击右上角「规则模板」选择常用规则，或「＋ 新增规则」自定义阈值与级别。' : '尚未配置告警规则，请联系管理员配置。' })}</td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警记录</h2>\n        ")}${sectionActions(`${state.search ? `检索命中 ${totalRecords} 条` : `共 ${totalRecords} 条`}`)}
       </div>
       <div class="panel">
-        $${pageItems.map((a) => {
+        ${pageItems.map((a) => {
           const active = !a.resolvedAt;
           const acked = !!a.ackedAt;
           // 控制面自检告警（__control__）与心跳项（hb_*）是虚拟节点，
@@ -123,13 +123,13 @@ export async function viewAlerts() {
         }).join('') || (state.search
           ? emptyForSearch('告警记录')
           : emptyStateHTML('暂无告警记录', { hint: '规则触发后会在这里留下记录；恢复后的记录同样保留，可翻页查看。' }))}
-        $${alertPages > 1 ? `<div class="table-pager" role="navigation" aria-label="告警记录分页" data-s="padding:0 14px 14px">
+        ${alertPages > 1 ? `<div class="table-pager" role="navigation" aria-label="告警记录分页" data-s="padding:0 14px 14px">
           <button class="btn tiny" type="button" data-alert-page="-1" aria-label="上一页" ${alertPage <= 1 ? 'disabled' : ''}>上一页</button>
           <span class="pager-info" aria-live="polite">第 <b class="mono">${alertPage}</b> / ${alertPages} 页 · 共 ${totalRecords} 条</span>
           <button class="btn tiny" type="button" data-alert-page="1" aria-label="下一页" ${alertPage >= alertPages ? 'disabled' : ''}>下一页</button>
-        </div>` : ''}${tr("\n      </div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">通知投递</h2>\n        <span class=\"section-meta\">告警始终记录；静默仅拦截通知</span>\n      </div>\n      <div class=\"panel panel-pad\" data-s=\"display:flex;gap:14px;align-items:center;flex-wrap:wrap\">\n        <span class=\"badge ")}${globalSil ? 'warn' : 'ok'}">$${globalSil ? '全局静默 ' + esc(silLabel(globalSil)) : '全局通知正常'}${tr("</span>\n        <span class=\"section-meta\">队列：待投递 ")}${nq.pending || 0}${tr(" · 已送达 ")}${nq.sent || 0}${tr(" · 失败 ")}${nq.failed || 0}${tr(" · 重试 ")}${nq.retries || 0}</span>
-        <span class="section-meta">$${nq.lastSuccess ? '最近成功 ' + clock(nq.lastSuccess) : '尚无成功记录'}</span>
-        $${(canManage || canOperate) ? `<div data-s="margin-left:auto;display:flex;gap:8px">
+        </div>` : ''}${tr("\n      </div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">通知投递</h2>\n        <span class=\"section-meta\">告警始终记录；静默仅拦截通知</span>\n      </div>\n      <div class=\"panel panel-pad\" data-s=\"display:flex;gap:14px;align-items:center;flex-wrap:wrap\">\n        <span class=\"badge ")}${globalSil ? 'warn' : 'ok'}">${globalSil ? '全局静默 ' + esc(silLabel(globalSil)) : '全局通知正常'}${tr("</span>\n        <span class=\"section-meta\">队列：待投递 ")}${nq.pending || 0}${tr(" · 已送达 ")}${nq.sent || 0}${tr(" · 失败 ")}${nq.failed || 0}${tr(" · 重试 ")}${nq.retries || 0}</span>
+        <span class="section-meta">${nq.lastSuccess ? '最近成功 ' + clock(nq.lastSuccess) : '尚无成功记录'}</span>
+        ${(canManage || canOperate) ? `<div data-s="margin-left:auto;display:flex;gap:8px">
           ${canManage ? '<button class="btn tiny" id="notifyJobsAllBtn" title="分页查看全部投递记录（队列最多保留 2000 条）">全部投递记录</button>' : ''}
           ${canOperate ? `<button class="btn tiny" id="globalSilenceBtn">${globalSil ? '调整全局静默' : '全局静默'}</button>
           ${globalSil ? '<button class="btn tiny danger" id="globalUnsilenceBtn">取消静默</button>' : ''}` : ''}
@@ -259,13 +259,13 @@ function openSilenceDialog(scope, label, current) {
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
   dlg.innerHTML = `<div class="modal">
-    <div class="modal-title">$${current ? '调整通知静默' : '通知静默'} · $${esc(label)}${tr("</div>\n    <p class=\"modal-sub\">静默期间告警仍会正常记录与恢复，只是不再外发通知；到期后自动恢复投递。</p>\n    ")}${current ? `<p class="modal-sub" data-s="color:var(--warn)">当前静默至 ${clock(current.until)}${current.reason ? ' · ' + esc(current.reason) : ''}</p>` : ''}
+    <div class="modal-title">${current ? '调整通知静默' : '通知静默'} · ${esc(label)}${tr("</div>\n    <p class=\"modal-sub\">静默期间告警仍会正常记录与恢复，只是不再外发通知；到期后自动恢复投递。</p>\n    ")}${current ? `<p class="modal-sub" data-s="color:var(--warn)">当前静默至 ${clock(current.until)}${current.reason ? ' · ' + esc(current.reason) : ''}</p>` : ''}
     <form id="silenceForm" class="form-grid">
-      $${selectField('静默时长', 'minutes', '60', presets)}
-      $${field('备注', 'reason', '', { placeholder: '例如：机房维护、迁移窗口' })}
+      ${selectField('静默时长', 'minutes', '60', presets)}
+      ${field('备注', 'reason', '', { placeholder: '例如：机房维护、迁移窗口' })}
       <div class="form-actions">
-        <button class="btn primary" type="submit">$${current ? '重新静默' : '开始静默'}</button>
-        $${current ? '<button class="btn danger" type="button" id="silenceRemove">取消静默</button>' : ''}${tr("\n        <button class=\"btn\" type=\"button\" id=\"silenceCancel\">关闭</button>\n      </div>\n    </form>\n  </div>")}`;
+        <button class="btn primary" type="submit">${current ? '重新静默' : '开始静默'}</button>
+        ${current ? '<button class="btn danger" type="button" id="silenceRemove">取消静默</button>' : ''}${tr("\n        <button class=\"btn\" type=\"button\" id=\"silenceCancel\">关闭</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(dlg);
 
   const close = () => dlg.remove();
@@ -347,7 +347,7 @@ function openRuleDialog(rule, meta, nodes) {
   const nodeOptions = (nodes || []).map((n) =>
     `<option value="${esc(n.id)}"${scopedIDs.includes(n.id) ? ' selected' : ''}>${esc(n.name)}</option>`)
     .concat(scopedIDs.filter((id) => !knownIDs.has(id)).map((id) =>
-      `<option value="$${esc(id)}" selected>$${esc(id)}${tr("（节点已不存在）</option>")}`)).join('');
+      `<option value="${esc(id)}" selected>${esc(id)}${tr("（节点已不存在）</option>")}`)).join('');
   const services = meta.services || [];
   const scopedSvc = r.serviceIds || [];
   const svcOptions = services.map((s) =>
@@ -359,7 +359,7 @@ function openRuleDialog(rule, meta, nodes) {
   const chanOptions = chanList.map((c) =>
     `<option value="${esc(c.id)}"${scopedChan.includes(c.id) ? ' selected' : ''}>${esc(c.name)}（${esc(c.type)}${c.enabled ? '' : tr("，已停用")}）</option>`)
     .concat(scopedChan.filter((id) => !knownChan.has(id)).map((id) =>
-      `<option value="$${esc(id)}" selected>$${esc(id)}${tr("（渠道已不存在）</option>")}`)).join('');
+      `<option value="${esc(id)}" selected>${esc(id)}${tr("（渠道已不存在）</option>")}`)).join('');
   const chanField = chanList.length
     ? `${tr("<label class=\"field\" id=\"chanScope\">\n        <span class=\"field-label\">通知渠道（可多选，留空=全部）</span>\n        <select name=\"channels\" multiple size=\"4\">")}${chanOptions}${tr("</select>\n        <span class=\"field-hint\">只发到选中的渠道；渠道在「设置 → 通知」里配置</span>\n      </label>")}`
     : `${tr("<label class=\"field\" id=\"chanScope\">\n        <span class=\"field-label\">通知渠道</span>\n        <span class=\"field-hint\">还没有配置通知渠道，规则将发送到全部渠道（当前为空）。\n          先到「设置 → 通知」添加 Telegram / 企业微信 / Webhook 等渠道。</span>\n      </label>")}`;
@@ -367,15 +367,15 @@ function openRuleDialog(rule, meta, nodes) {
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
   dlg.innerHTML = `<div class="modal">
-    <div class="modal-title">$${editing ? '编辑规则' : '新增规则'}${tr("</div>\n    <p class=\"modal-sub\">阈值需持续满足指定时长才会触发，避免瞬时抖动误报。</p>\n    <form id=\"ruleForm\" class=\"form-grid\">\n      ")}${field('规则名称', 'name', r.name, { required: true, placeholder: '例如 CPU 持续高负载' })}
-      $${selectField('监控指标', 'metric', r.metric, metrics.map((m) => ({ v: m.value, t: m.label + (m.unit ? '（' + m.unit + '）' : '') })))}${tr("\n      <label class=\"field\" id=\"opWrap\">\n        <span class=\"field-label\">比较方式</span>\n        <select name=\"op\">\n          <option value=\"gt\"")}${r.op === 'gt' ? ' selected' : ''}${tr(">高于阈值时触发</option>\n          <option value=\"lt\"")}${r.op === 'lt' ? ' selected' : ''}${tr(">低于阈值时触发</option>\n        </select>\n      </label>\n      <label class=\"field\" id=\"thWrap\">\n        <span class=\"field-label\">阈值 <span id=\"thUnit\"></span></span>\n        <input type=\"number\" name=\"threshold\" value=\"")}${r.threshold}" step="any" min="0">
+    <div class="modal-title">${editing ? '编辑规则' : '新增规则'}${tr("</div>\n    <p class=\"modal-sub\">阈值需持续满足指定时长才会触发，避免瞬时抖动误报。</p>\n    <form id=\"ruleForm\" class=\"form-grid\">\n      ")}${field('规则名称', 'name', r.name, { required: true, placeholder: '例如 CPU 持续高负载' })}
+      ${selectField('监控指标', 'metric', r.metric, metrics.map((m) => ({ v: m.value, t: m.label + (m.unit ? '（' + m.unit + '）' : '') })))}${tr("\n      <label class=\"field\" id=\"opWrap\">\n        <span class=\"field-label\">比较方式</span>\n        <select name=\"op\">\n          <option value=\"gt\"")}${r.op === 'gt' ? ' selected' : ''}${tr(">高于阈值时触发</option>\n          <option value=\"lt\"")}${r.op === 'lt' ? ' selected' : ''}${tr(">低于阈值时触发</option>\n        </select>\n      </label>\n      <label class=\"field\" id=\"thWrap\">\n        <span class=\"field-label\">阈值 <span id=\"thUnit\"></span></span>\n        <input type=\"number\" name=\"threshold\" value=\"")}${r.threshold}" step="any" min="0">
         <span class="field-hint" id="thHint"></span>
       </label>
-      $${selectField('持续时间', 'duration', String(r.duration), (meta.durations || []).map((x) => ({ v: String(x.value), t: x.label })))}
-      $${selectField('告警级别', 'severity', r.severity, severities.map((x) => ({ v: x.value, t: x.label })))}${tr("\n      <label class=\"field\" id=\"nodeScope\">\n        <span class=\"field-label\">定向节点（可多选，留空=全部）</span>\n        <select name=\"nodeIds\" multiple size=\"4\">")}${nodeOptions}${tr("</select>\n        <span class=\"field-hint\">按住 Ctrl / Cmd 多选</span>\n      </label>\n      <label class=\"field\" id=\"groupScope\">\n        <span class=\"field-label\">定向分组（逗号分隔，留空=全部）</span>\n        <input name=\"groups\" value=\"")}${esc((r.groups || []).join(', '))}${tr("\" placeholder=\"prod, test\">\n        <span class=\"field-hint\">节点与分组建「或」关系；两者都留空表示全部节点</span>\n      </label>\n      <label class=\"field\" id=\"svcScope\">\n        <span class=\"field-label\">定向服务（可多选，留空=全部服务）</span>\n        <select name=\"serviceIds\" multiple size=\"4\">")}${svcOptions}${tr("</select>\n        <span class=\"field-hint\">仅服务类指标生效；服务未配置时保持为空</span>\n      </label>\n      ")}${chanField}
-      $${checkbox('启用该规则', 'enabled', r.enabled)}
+      ${selectField('持续时间', 'duration', String(r.duration), (meta.durations || []).map((x) => ({ v: String(x.value), t: x.label })))}
+      ${selectField('告警级别', 'severity', r.severity, severities.map((x) => ({ v: x.value, t: x.label })))}${tr("\n      <label class=\"field\" id=\"nodeScope\">\n        <span class=\"field-label\">定向节点（可多选，留空=全部）</span>\n        <select name=\"nodeIds\" multiple size=\"4\">")}${nodeOptions}${tr("</select>\n        <span class=\"field-hint\">按住 Ctrl / Cmd 多选</span>\n      </label>\n      <label class=\"field\" id=\"groupScope\">\n        <span class=\"field-label\">定向分组（逗号分隔，留空=全部）</span>\n        <input name=\"groups\" value=\"")}${esc((r.groups || []).join(', '))}${tr("\" placeholder=\"prod, test\">\n        <span class=\"field-hint\">节点与分组建「或」关系；两者都留空表示全部节点</span>\n      </label>\n      <label class=\"field\" id=\"svcScope\">\n        <span class=\"field-label\">定向服务（可多选，留空=全部服务）</span>\n        <select name=\"serviceIds\" multiple size=\"4\">")}${svcOptions}${tr("</select>\n        <span class=\"field-hint\">仅服务类指标生效；服务未配置时保持为空</span>\n      </label>\n      ")}${chanField}
+      ${checkbox('启用该规则', 'enabled', r.enabled)}
       <div class="form-actions">
-        <button class="btn primary" type="submit">$${editing ? '保存修改' : '创建规则'}${tr("</button>\n        <button class=\"btn\" type=\"button\" id=\"ruleCancel\">取消</button>\n      </div>\n    </form>\n  </div>")}`;
+        <button class="btn primary" type="submit">${editing ? '保存修改' : '创建规则'}${tr("</button>\n        <button class=\"btn\" type=\"button\" id=\"ruleCancel\">取消</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(dlg);
 
   const close = () => dlg.remove();
@@ -498,7 +498,7 @@ function openRuleTemplateDialog(meta, rules) {
       </div>
       ${on
         ? tr("<span class=\"badge ok\" data-s=\"flex-shrink:0\">已启用</span>")
-        : `<button class="btn tiny primary" type="button" data-tpl-create="$${esc(t.id)}${tr("\" data-s=\"flex-shrink:0\">创建</button>")}`}
+        : `<button class="btn tiny primary" type="button" data-tpl-create="${esc(t.id)}${tr("\" data-s=\"flex-shrink:0\">创建</button>")}`}
     </div>`;
   }).join('');
 
@@ -552,7 +552,7 @@ function openRuleTemplateDialog(meta, rules) {
       dlg.close();
       viewAlerts();
       const head = ok ? `${tr("已创建 ")}${ok}${tr(" 条规则")}` : tr("没有新建规则");
-      toast(fail ? `$${head}，$${fail}${tr(" 条失败")}` : `${head}${skip ? `（$${skip}${tr(" 条已存在）")}` : ''}`, fail ? 'err' : '');
+      toast(fail ? `${head}，${fail}${tr(" 条失败")}` : `${head}${skip ? `（${skip}${tr(" 条已存在）")}` : ''}`, fail ? 'err' : '');
     };
   }
 }

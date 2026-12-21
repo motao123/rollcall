@@ -56,24 +56,24 @@ export async function viewAssets() {
       <div class="renew-items">
         ${m.items.map((e) => e.kind === 'renew'
           ? `<div class="renew-item renew-paid">
-              <span class="renew-date mono">$${esc(e.date.slice(8))}</span>
-              <span class="renew-name">$${esc(e.node)}${tr("<span class=\"renew-note\">续费 ")}${e.currency === 'CNY' ? '¥' : '$'}$${e.amount}</span></span>
-              $${canManage ? `<button class="icon-btn renew-del" data-del-renew="${esc(e.id)}" title="删除续费记录">×</button>` : ''}
+              <span class="renew-date mono">${esc(e.date.slice(8))}</span>
+              <span class="renew-name">${esc(e.node)}${tr("<span class=\"renew-note\">续费 ")}${e.currency === 'CNY' ? '¥' : '$'}${e.amount}</span></span>
+              ${canManage ? `<button class="icon-btn renew-del" data-del-renew="${esc(e.id)}" title="删除续费记录">×</button>` : ''}
             </div>`
           : `<div class="renew-item">
-              <span class="renew-date mono">$${esc(e.date.slice(8))}</span>
-              <span class="renew-name">$${esc(e.node)}${tr("<span class=\"renew-note\">到期</span></span>\n            </div>")}`).join('') || '<div class="renew-empty">—</div>'}
+              <span class="renew-date mono">${esc(e.date.slice(8))}</span>
+              <span class="renew-name">${esc(e.node)}${tr("<span class=\"renew-note\">到期</span></span>\n            </div>")}`).join('') || '<div class="renew-empty">—</div>'}
       </div>
     </div>`).join('');
 
   $('#view').innerHTML = `
     <div class="kpis" data-s="margin-bottom:20px">
-      $${kpi('资产总数', rows.length, '台', '含监控与未监控')}
-      $${kpi('月度成本', '$' + total.toFixed(1), '', '按年付折算')}
-      $${kpi('剩余价值', '$' + remainingTotal.toFixed(0), '', '未到期资产按剩余天数折算')}
-      $${kpi('30 天内到期', rows.filter((r) => r.days > 0 && r.days <= 30).length, '台', '需续费')}
-      $${kpi('未来 90 天事项', upcoming.length, '条', '到期与续费')}${tr("\n    </div>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">资产台账</h2>\n        ")}${sectionActions(`${rows.length}/${rowsAll.length} 台 · 按到期时间排序`)}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"assets-table\" data-page-size=\"10\">\n        <thead><tr><th>节点</th><th>服务商</th><th>位置</th><th>系统</th>\n          <th>到期日</th><th class=\"num\" title=\"距到期剩余天数\">剩余</th><th class=\"num\" title=\"年付折算的续费价格\">续费</th><th class=\"num\" title=\"周期价格按月摊销\">月摊</th><th class=\"num\" title=\"按剩余天数折算的未消耗价值\">剩余价值</th>")}${canManage ? '<th class="num">操作</th>' : ''}</tr></thead>
-        <tbody>$${rows.map((r) => {
+      ${kpi('资产总数', rows.length, '台', '含监控与未监控')}
+      ${kpi('月度成本', '$' + total.toFixed(1), '', '按年付折算')}
+      ${kpi('剩余价值', '$' + remainingTotal.toFixed(0), '', '未到期资产按剩余天数折算')}
+      ${kpi('30 天内到期', rows.filter((r) => r.days > 0 && r.days <= 30).length, '台', '需续费')}
+      ${kpi('未来 90 天事项', upcoming.length, '条', '到期与续费')}${tr("\n    </div>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">资产台账</h2>\n        ")}${sectionActions(`${rows.length}/${rowsAll.length} 台 · 按到期时间排序`)}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"assets-table\" data-page-size=\"10\">\n        <thead><tr><th>节点</th><th>服务商</th><th>位置</th><th>系统</th>\n          <th>到期日</th><th class=\"num\" title=\"距到期剩余天数\">剩余</th><th class=\"num\" title=\"年付折算的续费价格\">续费</th><th class=\"num\" title=\"周期价格按月摊销\">月摊</th><th class=\"num\" title=\"按剩余天数折算的未消耗价值\">剩余价值</th>")}${canManage ? '<th class="num">操作</th>' : ''}</tr></thead>
+        <tbody>${rows.map((r) => {
           const d2 = r.days;
           const cls = !d2 ? 'mute' : d2 <= 7 ? 'crit' : d2 <= 30 ? 'warn' : 'ok';
           return `<tr>
@@ -97,16 +97,16 @@ export async function viewAssets() {
             ? emptyStateHTML('没有匹配的资产', { hint: '检索会匹配节点名、服务商与到期日；换个关键词再试。' })
             : emptyStateHTML('台账为空', { hint: '在「节点」页为服务器补充服务商、到期日与价格后，这里会自动汇总成本与续费日历。' })}</td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">续费日历</h2>\n        ")}${sectionActions('未来 12 个月 · 到期日与续费记录', canManage ? '<button class="btn sm primary" id="addRenewBtn">＋ 登记续费</button>' : '')}
       </div>
-      <div class="renew-grid">$${monthHTML}</div>
+      <div class="renew-grid">${monthHTML}</div>
     </section>`;
 
   const openRenew = (preselect) => {
     const opts = rowsAll.map((r) => `<option value="${esc(r.id)}"${r.id === preselect ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
     const dlg = openDialog(tr("登记续费"), `${tr("\n      <p class=\"modal-sub\">续费记录只用于日历与成本回溯，不会自动修改节点的到期日。</p>\n      <form id=\"renewForm\" class=\"form-grid\">\n        <label class=\"field\"><span class=\"field-label\">节点 *</span>\n          <select name=\"nodeId\" required>")}${opts}</select></label>
-        $${field('续费日期', 'at', localDate(), { type: 'date', required: true })}
-        $${field('金额', 'amount', '', { type: 'number', placeholder: '11.00' })}
-        $${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
-        $${field('备注', 'note', '', { placeholder: '例如：年付续费、优惠码' })}${tr("\n        <div class=\"form-actions\">\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n          <button class=\"btn primary\" type=\"submit\">保存</button>\n        </div>\n      </form>")}`);
+        ${field('续费日期', 'at', localDate(), { type: 'date', required: true })}
+        ${field('金额', 'amount', '', { type: 'number', placeholder: '11.00' })}
+        ${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
+        ${field('备注', 'note', '', { placeholder: '例如：年付续费、优惠码' })}${tr("\n        <div class=\"form-actions\">\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n          <button class=\"btn primary\" type=\"submit\">保存</button>\n        </div>\n      </form>")}`);
     const f = dlg.querySelector('#renewForm');
     f.onsubmit = async (e) => {
       e.preventDefault();
@@ -206,15 +206,15 @@ export async function viewCompare() {
 
   $('#view').innerHTML = `
     <div class="kpis" data-s="margin-bottom:20px">
-      $${kpi('参与对比', sum.nodes || 0, '台', `在线 ${sum.online || 0} · 不可用 ${sum.unavailable || 0}`)}
-      $${kpi('平均 CPU', (sum.avgCpu || 0).toFixed(1), '%', `峰值 ${(sum.maxCpu || 0).toFixed(1)}%`)}
-      $${kpi('平均内存', (sum.avgMem || 0).toFixed(1), '%', `峰值 ${(sum.maxMem || 0).toFixed(1)}%`)}
-      $${kpi('收藏节点', sum.favorites || 0, '台', '收藏优先展示')}
-      $${kpi('月度成本', '$' + (sum.cost || 0).toFixed(1), '', '全部节点合计')}
-      $${kpi('剩余价值', '$' + (sum.remaining || 0).toFixed(0), '', '未到期资产按剩余天数折算')}${tr("\n    </div>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点对比</h2>\n        <span class=\"section-meta\">共 ")}${rows.length}/$${rowsAll.length}${tr(" 台 · ")}${canManage ? '点击星标收藏，' : ''}${tr("点击行查看详情</span>\n      </div>\n      <div class=\"filter-bar compare-filter\">\n        <label class=\"field field-inline\">\n          <span class=\"field-label\">分组</span>\n          <select id=\"compareGroup\" aria-label=\"按分组筛选对比范围\">\n            <option value=\"\">全部分组</option>\n            ")}${groups.map((g) => `<option value="${esc(g)}"${state.compareGroup === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}
+      ${kpi('参与对比', sum.nodes || 0, '台', `在线 ${sum.online || 0} · 不可用 ${sum.unavailable || 0}`)}
+      ${kpi('平均 CPU', (sum.avgCpu || 0).toFixed(1), '%', `峰值 ${(sum.maxCpu || 0).toFixed(1)}%`)}
+      ${kpi('平均内存', (sum.avgMem || 0).toFixed(1), '%', `峰值 ${(sum.maxMem || 0).toFixed(1)}%`)}
+      ${kpi('收藏节点', sum.favorites || 0, '台', '收藏优先展示')}
+      ${kpi('月度成本', '$' + (sum.cost || 0).toFixed(1), '', '全部节点合计')}
+      ${kpi('剩余价值', '$' + (sum.remaining || 0).toFixed(0), '', '未到期资产按剩余天数折算')}${tr("\n    </div>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点对比</h2>\n        <span class=\"section-meta\">共 ")}${rows.length}/${rowsAll.length}${tr(" 台 · ")}${canManage ? '点击星标收藏，' : ''}${tr("点击行查看详情</span>\n      </div>\n      <div class=\"filter-bar compare-filter\">\n        <label class=\"field field-inline\">\n          <span class=\"field-label\">分组</span>\n          <select id=\"compareGroup\" aria-label=\"按分组筛选对比范围\">\n            <option value=\"\">全部分组</option>\n            ")}${groups.map((g) => `<option value="${esc(g)}"${state.compareGroup === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}
           </select>
         </label>
-        <label class="check inline"><input type="checkbox" id="compareFav"$${state.compareFav ? ' checked' : ''}${tr("><span>只看收藏</span></label>\n      </div>\n      <div class=\"table-wrap\"><table class=\"node-table\" data-page-size=\"10\">\n        <thead><tr><th></th><th>节点</th><th>状态</th><th>分组</th>\n          <th class=\"num\">CPU</th><th class=\"num\">内存</th><th class=\"num\">磁盘</th><th class=\"num\">负载</th>\n          <th class=\"num\">实时流量</th><th class=\"num\">周期用量</th><th class=\"num\">年付价</th></tr></thead>\n        <tbody>")}${nodeRows}${tr("</tbody>\n      </table></div>\n    </section>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">分组聚合</h2>\n        <span class=\"section-meta\">仅在线节点参与均值</span>\n      </div>\n      <div class=\"table-wrap\"><table class=\"assets-table\">\n        <thead><tr><th>分组</th><th class=\"num\">在线 / 总数</th><th class=\"num\">平均 CPU</th><th class=\"num\">平均内存</th><th class=\"num\">月度成本</th><th class=\"num\">剩余价值</th><th class=\"num\">实时下行</th></tr></thead>\n        <tbody>")}${groupRows}</tbody>
+        <label class="check inline"><input type="checkbox" id="compareFav"${state.compareFav ? ' checked' : ''}${tr("><span>只看收藏</span></label>\n      </div>\n      <div class=\"table-wrap\"><table class=\"node-table\" data-page-size=\"10\">\n        <thead><tr><th></th><th>节点</th><th>状态</th><th>分组</th>\n          <th class=\"num\">CPU</th><th class=\"num\">内存</th><th class=\"num\">磁盘</th><th class=\"num\">负载</th>\n          <th class=\"num\">实时流量</th><th class=\"num\">周期用量</th><th class=\"num\">年付价</th></tr></thead>\n        <tbody>")}${nodeRows}${tr("</tbody>\n      </table></div>\n    </section>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">分组聚合</h2>\n        <span class=\"section-meta\">仅在线节点参与均值</span>\n      </div>\n      <div class=\"table-wrap\"><table class=\"assets-table\">\n        <thead><tr><th>分组</th><th class=\"num\">在线 / 总数</th><th class=\"num\">平均 CPU</th><th class=\"num\">平均内存</th><th class=\"num\">月度成本</th><th class=\"num\">剩余价值</th><th class=\"num\">实时下行</th></tr></thead>\n        <tbody>")}${groupRows}</tbody>
       </table></div>
     </section>`;
 

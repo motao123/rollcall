@@ -239,7 +239,7 @@ function refreshAccountCard() {
   const nameEl = $('.account-name');
   if (nameEl) nameEl.textContent = name;
   const info = $('.account-info .field-hint');
-  if (info) info.textContent = `$${u.email || '未设置邮箱'}${tr(" · 会话有效期 7 天")}`;
+  if (info) info.textContent = `${u.email || '未设置邮箱'}${tr(" · 会话有效期 7 天")}`;
   updateUserMenu();
 }
 

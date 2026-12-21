@@ -50,7 +50,7 @@ export async function showNodeUpgrade(n) {
     ? `${tr("当前 <span class=\"mono\">")}${esc(cur)}${tr("</span> → 目标 <span class=\"mono\">")}${esc(target)}${tr("</span>（控制端版本）。")}`
     : `${tr("当前 <span class=\"mono\">")}${esc(cur)}${tr("</span>。升级后与控制端版本一致。")}`;
   const dlg = openDialog(tr("升级 Agent · ") + n.name, `
-    <p class="modal-sub">$${verLine}${tr("</p>\n    <div class=\"field\">\n      <span class=\"field-label\">在 ")}${esc(n.name)}${tr(" 上以 root 执行</span>\n      <pre class=\"code\" data-s=\"max-height:120px;overflow:auto;word-break:break-all\">")}${esc(cmd)}${tr("</pre>\n    </div>\n    <div class=\"field-hint\">脚本会：识别架构 → 从控制端下载 Agent → 校验 SHA-256 → 替换 /usr/local/bin/rollcall-agent → 重启服务。配置与上报令牌不受影响。</div>\n    <div class=\"field-hint\">多台设备建议先用「加入升级清单」建立批次（只做进度跟踪），再逐台执行命令；清单会按 Agent 版本自动计算完成数。</div>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n      <button class=\"btn primary\" type=\"button\" id=\"upCmdCopy\">复制命令</button>\n    </div>")}`);
+    <p class="modal-sub">${verLine}${tr("</p>\n    <div class=\"field\">\n      <span class=\"field-label\">在 ")}${esc(n.name)}${tr(" 上以 root 执行</span>\n      <pre class=\"code\" data-s=\"max-height:120px;overflow:auto;word-break:break-all\">")}${esc(cmd)}${tr("</pre>\n    </div>\n    <div class=\"field-hint\">脚本会：识别架构 → 从控制端下载 Agent → 校验 SHA-256 → 替换 /usr/local/bin/rollcall-agent → 重启服务。配置与上报令牌不受影响。</div>\n    <div class=\"field-hint\">多台设备建议先用「加入升级清单」建立批次（只做进度跟踪），再逐台执行命令；清单会按 Agent 版本自动计算完成数。</div>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n      <button class=\"btn primary\" type=\"button\" id=\"upCmdCopy\">复制命令</button>\n    </div>")}`);
   const copyBtn = dlg.querySelector('#upCmdCopy');
   if (copyBtn) {
     copyBtn.onclick = async () => {
@@ -93,7 +93,7 @@ ${c.command}`).join('\n');
       <div class="form-actions" data-s="justify-content:flex-start">
         <button class="btn tiny" id="copyImportCmds" type="button">复制全部命令</button>
       </div>` : ''}
-    $${skipped.length ? `<p class="modal-sub" data-s="color:var(--warn)">跳过的行：<br>${skipped
+    ${skipped.length ? `<p class="modal-sub" data-s="color:var(--warn)">跳过的行：<br>${skipped
       .map((x) => `第 ${x.index + 1} 行 ${esc(x.name || '(空)')} — ${esc(x.reason)}`).join('<br>')}</p>` : ''}${tr("\n    <div class=\"form-actions\"><button class=\"btn primary\" id=\"importDone\" type=\"button\">完成</button></div>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => { dlg.remove(); viewSettings(); };
@@ -127,7 +127,7 @@ export function showAgentConfig(node) {
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
   dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:640px\">\n    <div class=\"modal-title\">节点接入 · ")}${esc(node.name || node.id)}${tr("</div>\n    <p class=\"modal-sub\">在目标服务器的 root shell 里执行这一行，Agent 会自动下载、注册为 systemd 服务并开始上报：</p>\n    <div class=\"onecmd\">\n      <pre class=\"code\" id=\"oneCmdText\">")}${esc(oneCmd)}${tr("</pre>\n      <button class=\"btn primary\" id=\"copyCmd\" type=\"button\">复制命令</button>\n    </div>\n    <p class=\"modal-sub\" id=\"agentDirCheck\" hidden></p>\n    <p class=\"modal-sub\" id=\"tlsPinLine\" hidden></p>\n    <p class=\"modal-sub\" data-s=\"margin-top:10px\">脚本会自动识别架构（amd64/arm64）；明文 HTTP 场景需显式加 --allow-insecure（上方命令已按当前地址自动补上）才会继续安装。约 30 秒后面板即可看到该节点。</p>\n    ")}${insecure ? '<p class="modal-sub" data-s="color:var(--warn)">注意：控制端当前是明文 HTTP，节点令牌会在链路上明文传输。长期使用建议上 TLS 或保持隧道。</p>' : ''}${tr("\n    <details data-s=\"margin-top:12px\">\n      <summary class=\"modal-sub\" data-s=\"cursor:pointer\">手动安装（备选）</summary>\n      <pre class=\"code\" data-s=\"margin-top:8px\">")}${esc(manual)}</pre>
-      <pre class="code" id="manualCfg">$${esc(cfg)}${tr("</pre>\n    </details>\n    <p class=\"modal-sub\" data-s=\"color:var(--warn)\">令牌等同于该节点的上报凭据：轮换后旧令牌立即失效，需同步更新 agent.json 并重启 Agent。</p>\n    <div class=\"form-actions\">\n      <button class=\"btn danger\" id=\"rotateTok\" type=\"button\">轮换令牌</button>\n      <button class=\"btn primary\" id=\"dlgOk\">完成</button>\n    </div>\n  </div>")}`;
+      <pre class="code" id="manualCfg">${esc(cfg)}${tr("</pre>\n    </details>\n    <p class=\"modal-sub\" data-s=\"color:var(--warn)\">令牌等同于该节点的上报凭据：轮换后旧令牌立即失效，需同步更新 agent.json 并重启 Agent。</p>\n    <div class=\"form-actions\">\n      <button class=\"btn danger\" id=\"rotateTok\" type=\"button\">轮换令牌</button>\n      <button class=\"btn primary\" id=\"dlgOk\">完成</button>\n    </div>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
   dlg.querySelector('#dlgOk').onclick = close;

@@ -90,9 +90,9 @@ export function bindWebhookUI() {
             </label>`).join('')}
           </div>
         </div>
-        <label class="field"><span class="field-label">$${isEdit ? '签名密钥（留空保持不变）' : '签名密钥（可选，留空自动生成 48 位随机密钥）'}</span>
-          <input name="secret" maxlength="128" autocomplete="off" placeholder="$${isEdit ? '留空保持不变；需要换新密钥请点「重置密钥」' : '至少 8 个字符，与服务端共享的 HMAC 密钥'}${tr("\">\n          <span class=\"field-hint\">接收方用同一密钥校验签名，确认请求来自本实例且未被篡改。</span>\n        </label>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? '保存修改' : '创建订阅'}</button>
-          $${isEdit ? '<button class="btn" type="button" id="whCopySecretBtn">复制现有密钥</button><button class="btn" type="button" id="whRotateBtn">重置密钥</button>' : ''}${tr("\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
+        <label class="field"><span class="field-label">${isEdit ? '签名密钥（留空保持不变）' : '签名密钥（可选，留空自动生成 48 位随机密钥）'}</span>
+          <input name="secret" maxlength="128" autocomplete="off" placeholder="${isEdit ? '留空保持不变；需要换新密钥请点「重置密钥」' : '至少 8 个字符，与服务端共享的 HMAC 密钥'}${tr("\">\n          <span class=\"field-hint\">接收方用同一密钥校验签名，确认请求来自本实例且未被篡改。</span>\n        </label>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? '保存修改' : '创建订阅'}</button>
+          ${isEdit ? '<button class="btn" type="button" id="whCopySecretBtn">复制现有密钥</button><button class="btn" type="button" id="whRotateBtn">重置密钥</button>' : ''}${tr("\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
     dlg.querySelector('#whForm').onsubmit = async (e) => {
       e.preventDefault();
       const form = e.target;

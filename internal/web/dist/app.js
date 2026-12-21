@@ -381,9 +381,9 @@ function renderErrorHTML(e) {
   }
   const detail = e && e.message ? `<div class="err-detail">${esc(e.message)}</div>` : '';
   return `<div class="panel error-state">
-      <div class="err-title">$${esc(title)}</div>
-      <div class="err-hint">$${esc(hint)}</div>
-      $${detail}${tr("\n      <div class=\"err-actions\">\n        <button class=\"btn sm primary\" id=\"errRetry\" type=\"button\">重新加载</button>\n        <button class=\"btn sm\" id=\"errHome\" type=\"button\">回到概览</button>\n      </div>\n    </div>")}`;
+      <div class="err-title">${esc(title)}</div>
+      <div class="err-hint">${esc(hint)}</div>
+      ${detail}${tr("\n      <div class=\"err-actions\">\n        <button class=\"btn sm primary\" id=\"errRetry\" type=\"button\">重新加载</button>\n        <button class=\"btn sm\" id=\"errHome\" type=\"button\">回到概览</button>\n      </div>\n    </div>")}`;
 }
 
 export async function render() {
@@ -1053,8 +1053,8 @@ function buildDiagnosticsText() {
     tr("Rollcall 前端诊断信息"),
     `${tr("生成时间: ")}${new Date().toISOString()}`,
     `${tr("服务端版本: ")}${state.serverVersion || '未知'}`,
-    `${tr("页面: ")}${location.pathname}$${location.hash}`,
-    `${tr("视口: ")}${window.innerWidth}x$${window.innerHeight} @$${window.devicePixelRatio || 1}x`,
+    `${tr("页面: ")}${location.pathname}${location.hash}`,
+    `${tr("视口: ")}${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio || 1}x`,
     `${tr("浏览器: ")}${navigator.userAgent}`,
     `${tr("在线: ")}${navigator.onLine ? '是' : '否'}${tr(" · 实时通道: ")}${state.streamAlive ? '已连接' : '未连接'}${tr(" · 连续轮询失败: ")}${state.liveFails || 0}`,
     `${tr("渲染状态: ")}${state.rendering ? '渲染中' : '空闲'}${tr(" · 弹窗数: ")}${document.querySelectorAll('.modal-mask').length}`,
@@ -1312,12 +1312,12 @@ export function showAgentWizard() {
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
   dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:560px\">\n    <div class=\"modal-title\">接入新节点</div>\n    <p class=\"modal-sub\">填写台账信息并创建，随后会生成一条在目标服务器上执行的安装命令。</p>\n    <form id=\"wizardForm\" class=\"form-grid\">\n      ")}${field('名称', 'name', '', { required: true, placeholder: '例如 腾讯云-上海' })}
-      $${field('服务商', 'provider', '', { placeholder: '棉花云 / 腾讯云 …' })}
-      $${field('位置', 'region', '', { placeholder: '美国 / 香港 …' })}
-      $${field('分组', 'group', 'prod', { placeholder: 'prod / test / probe' })}
-      $${field('到期日', 'expireAt', '', { placeholder: '2027-06-01' })}
-      $${field('年付价', 'price', '', { type: 'number', placeholder: '11.00' })}
-      $${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"wizCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\">创建并生成命令</button>\n      </div>\n    </form>\n  </div>")}`;
+      ${field('服务商', 'provider', '', { placeholder: '棉花云 / 腾讯云 …' })}
+      ${field('位置', 'region', '', { placeholder: '美国 / 香港 …' })}
+      ${field('分组', 'group', 'prod', { placeholder: 'prod / test / probe' })}
+      ${field('到期日', 'expireAt', '', { placeholder: '2027-06-01' })}
+      ${field('年付价', 'price', '', { type: 'number', placeholder: '11.00' })}
+      ${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"wizCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\">创建并生成命令</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
   dlg.querySelector('#wizCancel').onclick = close;
