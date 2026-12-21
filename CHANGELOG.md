@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，P2-6 第二批：v1 只读接口全覆盖与 OpenAPI 扩展）
+### v1.65.0（2026-12-21，v1 只读接口全覆盖与 OpenAPI 扩展）
 
 - **新增 9 个 `/api/v1` 只读端点**：`/api/v1/overview`、`/api/v1/overview/trend`（`range=24h|7d`）、`/api/v1/live`（分页 + `group`/`q` 过滤，附 `rev`）、`/api/v1/assets`（分页，附 `monthlyTotal`/`remainingTotal`，合计不随分页变化）、`/api/v1/renewals`（分页 + `nodeId` 过滤，带 `nodeName`）、`/api/v1/compare`（分页 + `nodeIds`/`group`/`favorite`，附按过滤后全部节点计算的 `summary`）、`/api/v1/services/compare`（分页，附 `vantage`/`note`/`singles`/`ungrouped`）、子树 `/api/v1/nodes/{id}` 与 `/api/v1/nodes/{id}/series`；全部 `authReadonly`、仅 GET，列表资源统一 `{items,total,limit,offset,hasMore}` 分页信封，聚合与单资源返回与 legacy 同构对象。
 - **legacy 处理器抽出共用构造函数**（无行为变更）：`buildOverview`、`buildAssetRows`、`nodeDetailPayload`、`nodeSeriesPayload`、`buildLiveNodes`、`buildOverviewTrend`、`renewalViews`、`compareQuery`/`compareQueryFrom`/`buildCompare`、`buildServiceCompare`；legacy 路由与 v1 路由调用同一份计算与排序，数字和顺序不会分叉。
