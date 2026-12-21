@@ -354,7 +354,9 @@ func (c *Config) Redacted() *Config {
 		OfflineGraceSec:  c.OfflineGraceSec,
 		EscalateMins:     c.EscalateMins,
 		EscalateChannels: append([]string(nil), c.EscalateChannels...),
-		Channels:         make([]ChannelConfig, 0, len(c.Channels)),
+		// Lang 必须随 Redacted 一起下发：设置页读取配置后再保存时不能丢掉通知语言。
+		Lang:     c.Lang,
+		Channels: make([]ChannelConfig, 0, len(c.Channels)),
 	}
 	for _, ch := range c.Channels {
 		sk := secretKeys(ch.Type)

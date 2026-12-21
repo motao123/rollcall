@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -79,5 +80,20 @@ func TestConfigLangNormalizeAndRender(t *testing.T) {
 	subjZh, bodyZh := renderLang(Message{Title: "节点失联", NodeName: "web-1", Severity: "critical", TS: 1700000000}, "zh")
 	if !strings.Contains(subjZh, "[告警]") || !strings.Contains(bodyZh, "节点：web-1") {
 		t.Fatalf("中文渲染不应变化: %q / %q", subjZh, bodyZh)
+	}
+}
+
+func TestRedactedKeepsLang(t *testing.T) {
+	cfg := &Config{Enabled: true, Lang: "en", Channels: []ChannelConfig{{ID: "c1", Type: "webhook", Name: "wh", Enabled: true}}}
+	cfg.Normalize()
+	red := cfg.Redacted()
+	if red.Lang != "en" {
+		t.Fatalf("Redacted 应保留 Lang，实际 %q", red.Lang)
+	}
+	// 往返（设置页 GET → 保存）后语言不丢
+	raw, _ := json.Marshal(red)
+	back, err := Parse(string(raw))
+	if err != nil || back.Lang != "en" {
+		t.Fatalf("Redacted 往返后 Lang 丢失: %v %q", err, back.Lang)
 	}
 }
