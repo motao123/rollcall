@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，前端 ESLint 静态检查护栏 + 公开状态页自定义域名）
+### v1.67.0（2026-12-21，前端 ESLint 静态检查护栏与公开状态页自定义域名）
 
 - **P1-1 收口：ESLint 静态检查护栏（仅 devDependency，运行时仍零依赖）**：新增根目录 `package.json`（`npm run lint:js`）、`package-lock.json` 与扁平配置 `eslint.config.mjs`（ESLint 10 + `globals`）；分两组检查管理台 18 个原生 ES 模块（`internal/web/dist/app*.js`，browser + ES module）与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则只聚焦逻辑错误与模块卫生（`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`），不启用风格类规则；CI `test` job 新增 `frontend eslint` 步骤（`npm ci && npm run lint:js`）；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入。
 - **首轮清零 31 处 ESLint 问题**：15 个模块里 30 个未被使用的 import 绑定（其中 4 处为整条空导入删除），`tools/frontend-unit.mjs` / `tools/health-check.mjs` / `tools/ui-check.mjs` 各 1 个未使用局部变量；`app.js` 的 `renderErrorHTML` 唯一使用点在模块内部，由导出改为私有。
