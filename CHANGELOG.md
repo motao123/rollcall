@@ -3,7 +3,7 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
-### 未发布（2026-12-21，P2-2 阶段一：多用户与角色——团队成员账号、权限分级与成员管理）
+### v1.70.0（2026-12-21，多用户与角色：团队成员账号、三级角色权限与成员管理）
 
 - **团队成员账号（最多 50 个）**：主账号仍保存在 `admin-user.json`（TOTP / Passkey / 账号资料修改全部保留）；新增 `data/team-users.json`（0600，原子写，拒绝符号链接 / 未知字段 / 超大文件，用户名与邮箱唯一），每个成员有独立 PBKDF2 密码哈希与会话版本号。成员只支持密码登录（无 TOTP / Passkey）；`/api/admin/account*` 与 `/api/admin/users*` 一律不可被成员访问。
 - **角色与权限边界（服务端路由表强制）**：`admin`（除主账号安全与成员管理外的全部管理权限）、`operator`（只读 + 告警确认/静默、通知重试、维护窗口、人工事件）、`viewer`（只读）。路由表新增 `authOperator`（`/api/admin/alerts/`、`/api/admin/silences*`、`/api/admin/notify/jobs/{id}/retry`、`/api/admin/maintenance*`、`/api/admin/incidents*`）与 `authOwner`（`/api/admin/account*`、`/api/admin/users*`，只认管理令牌或主账号会话，**不接受 API 令牌**，防止团队管理员借管理范围令牌提升权限）；角色不足返回 `403` 与「权限不足：当前角色（…）无权执行该操作」（不返回 401，不会让前端误判会话失效）；同一写操作的 `X-Requested-With` 同源头校验保持不变。
