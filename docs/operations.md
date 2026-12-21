@@ -1172,7 +1172,7 @@ curl -fsS http://127.0.0.1:19080/metrics \
 ## 10. 上线后检查清单
 
 - [ ] `rollcall-server -version` / `rollcall-agent -version` 与发布版本一致，产物的 SHA-256 与发布记录一致
-- [ ] `dist/SHA256SUMS` 恰好 12 行（server/agent/rollsign × amd64/arm64/arm/386）；
+- [ ] `dist/SHA256SUMS` 恰好 24 行（server/agent/mcp/vantage/theme/rollsign × amd64/arm64/arm/386）；
       少了 `rollsign-linux-*` 就等于发布包里留了一个没人核对的二进制，而它正是签发 Agent 更新清单的工具
 - [ ] 如启用服务端发行签名：`dist/rollcall-server-linux-*.sig` 由离线私钥生成，
       控制端 `/etc/rollcall/release.pub` 与 `/opt/rollcall/rollsign` 已就位；

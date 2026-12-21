@@ -1,0 +1,21 @@
+/* 极光极简（aurora-minimal）— Rollcall 公开状态页示例主题包
+ * 只改设计令牌 + 两处细节，演示主题包结构；完整说明见 docs/themes.md。
+ */
+html[data-theme-pack="aurora-minimal"] {
+  --rc-accent: #35608f;
+  --rc-accent-2: #4a7cb0;
+  --rc-accent-soft: rgba(53, 96, 143, 0.1);
+  --rc-radius: 14px;
+  --rc-radius-sm: 9px;
+}
+
+html[data-theme-pack="aurora-minimal"][data-theme="dark"] {
+  --rc-accent: #7db3e0;
+  --rc-accent-2: #9cc6ea;
+  --rc-accent-soft: rgba(125, 179, 224, 0.14);
+}
+
+/* 顶栏底部换成强调色细线 */
+html[data-theme-pack="aurora-minimal"] .topbar {
+  border-bottom: 1px solid var(--rc-accent-soft);
+}

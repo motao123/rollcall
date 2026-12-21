@@ -595,6 +595,11 @@ Agent 上报只认节点令牌。
 - **安全边界**：主题脚本与站点同源运行（CSP 仍为 `script-src 'self'`），
   能读取公开页可见的数据并发起同源请求；安装主题等同授予管理员权限，只使用可信来源。
   主题资源不在加密备份内，迁移时需单独备份 `themes/` 目录
+- **开发与校验 CLI**：Release 附带 `rollcall-theme-linux-<arch>`（也可 `go run ./cmd/theme`）：
+  `rollcall-theme init <name>` 生成骨架（`theme.json` / `status.css` / `status.js` / `README.md`，生成后立即用服务端同款校验自检并回滚失败产物）、
+  `rollcall-theme validate [-json] <dir>` 本地校验、`rollcall-theme list [-data <dir>]` 列出已安装主题；
+  校验复用 `internal/themepack`，本地通过即服务端通过。示例主题见 `examples/themes/aurora-minimal/`，
+  完整规范、令牌清单、分发与排障见 **[docs/themes.md](docs/themes.md)**
 
 ### 7. Agent 签名自更新（可选，默认关闭）
 
@@ -1542,6 +1547,7 @@ rollcall/
 │   ├── agent/main.go        只读 Agent 入口
 │   ├── mcp/main.go          只读 MCP stdio 服务
 │   ├── vantage/main.go      多视角探测 worker（独立令牌，只拉目标并上报结果）
+│   ├── theme/main.go        公开页主题包 CLI（init / validate / list，复用 themepack 校验）
 │   └── rollsign/main.go     发布签名工具（keygen / pubkey / sign / sign-release / verify-release）
 ├── internal/
 │   ├── model/               数据结构（无依赖）
@@ -1586,7 +1592,7 @@ rollcall/
 │       └── dist/            go:embed 前端产物
 │           ├── index.html   管理后台外壳
 │           ├── tokens.css   三端共享设计令牌（颜色 / 字体栈 / 圆角 / 动效，v1.59.0）
-│           ├── app.js       管理台入口模块 + 其余 12 个原生 ES 模块（零打包）
+│           ├── app.js       管理台入口模块 + 其余 17 个原生 ES 模块（零打包）
 │           ├── style.css    管理后台样式
 │           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
 │           ├── i18n.js      公开页（/status 与 /monitor）中/英多语言运行时（中文原文作词典 key，~388 条）
@@ -1595,7 +1601,9 @@ rollcall/
 ├── deploy/                  systemd 单元、Docker Compose 与配置样例
 ├── tools/                   ui-check / check-contrast / audit-headers 等校验脚本
 ├── docs/operations.md       备份、升级、插件、自更新与故障排查
+├── docs/themes.md           公开状态页主题包开发指南（规范 / CLI / 令牌 / 分发）
 ├── docs/release-checklist.md 发版验收清单
+├── examples/themes/         示例主题包（aurora-minimal，随校验测试守卫）
 ├── .github/workflows/ci.yml gofmt / vet / test / -race / 交叉编译 / 前端检查
 └── LICENSE                  MIT
 ```

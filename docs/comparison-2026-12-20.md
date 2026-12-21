@@ -375,6 +375,7 @@
 | P1-4 UI i18n（第二批：监控页） | 部分完成 | `/monitor` 接入共享 `i18n.js`（AST 包裹模板字符串文案 + `initLang()` 本地化静态外壳），与 `/status` 共用语言选择与 388 条英文词典；Go 测试 `TestMonitorPageLoadsI18nBeforeMonitorJS`；演示实例双语切换/详情页/残留审计通过、`ui-check` 62/62；管理台与后端 API 错误/通知文案英文未做 |
 | P2-6 事件 Webhook（第一批） | 部分完成（第十四批次） | 新增 `internal/eventsub`：4 类事件（`node.status` / `service.status` / `cert.expiring` / `backup.failed`）与 `webhook.test` 测试事件，JSON POST + `X-Rollcall-Signature`（HMAC-SHA256(secret, timestamp + "." + body)）、跨重试不变的事件 ID、仅 2xx 算送达、不跟随重定向、10s/1m/5m/15m 退避重试至多 5 次；出站走 `netguard` 并与通知通道共用 `-allow-private-notify`；管理接口 `/api/admin/webhooks*`（列表脱敏、`/secret` 显式读取、`/test` 同步测试）；管理台设置页新增第 7 个页签「事件订阅」（`app-webhooks.js`，列表/表单/密钥/测试/启停/删除/最近投递）；单测覆盖 `eventsub`、Web 管理接口与告警引擎节点回调，`frontend-unit` 37 项、演示实例端到端 22 项与 `ui-check` 62/62；未含 v1 API 全覆盖与 OpenAPI 双向比对 |
 | P2-6 v1 只读接口全覆盖（第二批） | 已完成（第十五批次） | P2-6 收口：新增 7 个固定路径 v1 端点（`overview` / `overview/trend` / `live` / `assets` / `renewals` / `compare` / `services/compare`）与子树 `/api/v1/nodes/`（`/{id}`、`/{id}/series`），全部 `authReadonly`；legacy 处理器抽取出 `buildOverview` / `buildAssetRows` / `buildLiveNodes` / `buildOverviewTrend` / `renewalViews` / `buildCompare` / `buildServiceCompare` / `nodeDetailPayload` / `nodeSeriesPayload` 与 v1 共用，保证数字一致；OpenAPI 扩到 17 个 path + 7 个组件 schema，双向比对支持子树路由模板，新增 `TestEveryReadonlyLegacyRouteHasV1Counterpart` 锁定全部只读 legacy 接口都有同鉴权级别的 v1 实现；管理写接口仍走 `/api/admin/*` |
+| P2-7 主题与插件生态（第一批） | 部分完成（第十六批次） | 新增 `cmd/theme`（`rollcall-theme` CLI：`init` 生成骨架并自检回滚 / `validate [-json]` / `list [-data] [-json]` / `version`，校验复用 `internal/themepack`）；仓库示例主题 `examples/themes/aurora-minimal/` 并由 `example_test.go` 守卫；新增 `docs/themes.md` 开发指南并接入文档站（规范/令牌/分发约定/索引/排障）；`Makefile` 与 CI 校验和计数 20 → 24，Release 资产 25 → 29；未做：官方集中市场/管理台主题化（安全边界需另行界定，维持延后） |
 
 **执行中的额外发现**：
 
@@ -382,4 +383,4 @@
 - `FuzzParseCaps` 发现 `ParseCaps` 的超长上限可被非法 UTF-8 绕过（64 字节输入规整后膨胀到约 192 字节）→ 已修复为在 token 边界截断，并保留回归种子。
 - `staticcheck` 当前有 11 条存量告警（SA1019 crypto 弃用、未使用符号/变量、3 条错误文案大小写等），暂以 advisory 运行；清零后应去掉 `continue-on-error` 转为门禁。
 
-**未开始 / 待资源**：P1 其余（P1-1 的 tsc/ESLint 静态检查护栏未引入、采集深度第三批——磁盘健康、i18n 后续批次——管理台与后端 API/通知文案）；P1-6 的在线 Demo 托管；P2 其余条目（持久化演进、多用户/SSO、多状态页与自定义域名、Agent 平台、主题生态）。P2-6（事件 Webhook + v1 全覆盖）已完成。
+**未开始 / 待资源**：P1 其余（P1-1 的 tsc/ESLint 静态检查护栏未引入、采集深度第三批——磁盘健康、i18n 后续批次——管理台与后端 API/通知文案）；P1-6 的在线 Demo 托管；P2 其余条目（持久化演进、多用户/SSO、多状态页与自定义域名、Agent 平台、管理台主题化）。P2-6 已完成；P2-7 第一批（主题 CLI / 示例 / 开发指南）已完成，官方市场与管理台主题化明确延后。

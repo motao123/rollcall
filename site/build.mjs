@@ -29,6 +29,7 @@ const REPO = 'https://github.com/motao123/rollcall/blob/main/';
 const DOCS = [
   { id: 'architecture', src: 'docs/architecture.md', out: 'docs/architecture.html', title: '架构说明' },
   { id: 'operations', src: 'docs/operations.md', out: 'docs/operations.html', title: '运维手册' },
+  { id: 'themes', src: 'docs/themes.md', out: 'docs/themes.html', title: '主题包开发' },
   { id: 'release-checklist', src: 'docs/release-checklist.md', out: 'docs/release-checklist.html', title: '发版验收清单' },
   { id: 'comparison', src: 'docs/comparison-2026-12-20.md', out: 'docs/comparison.html', title: '同类项目对比' },
   { id: 'contributing', src: 'CONTRIBUTING.md', out: 'docs/contributing.html', title: '贡献指南' },

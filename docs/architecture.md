@@ -11,6 +11,7 @@
 | `rollcall-agent` | 只读采集并单向 POST 上报 | 不 import `os/exec`、不 `net.Listen`；唯一代码替换路径是本机签名清单自更新 |
 | `rollcall-mcp` | 只读 MCP stdio 客户端 | 用只读作用域令牌查询面板 API，不接触节点 |
 | `rollcall-vantage` | 多视角探测 worker（独立令牌 `X-Vantage-Token`） | 只拉探测目标 + 上报结果；不复用 Agent 通道、不接收管理指令；无入站监听 |
+| `rollcall-theme` | 公开状态页主题包 CLI（init / validate / list） | 只读写本地文件、不联网；校验复用 `internal/themepack` |
 | `rollsign` | 发行/更新签名工具 | 私钥只在签名机 |
 
 ## 2. 数据流
@@ -208,3 +209,12 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 同源构造 | `views.go`（`buildOverview` / `buildAssetRows` / `nodeDetailPayload` / `nodeSeriesPayload`）、`stream.go`（`buildLiveNodes`）、`overviewtrend.go`（`buildOverviewTrend`）、`renewals.go`（`renewalViews`）、`compare.go`（`compareQuery` / `compareQueryFrom` / `buildCompare`）、`service_compare.go`（`buildServiceCompare`） | legacy 处理器改为调用同一份构造函数，只保留参数解析与错误码；两条路由的数字与排序不可能分叉。`compare` 分页只切 `items`，`summary` 按过滤后的全部节点计算；`assets` 的合计始终是全部资产，不随分页变化 |
 | OpenAPI 扩展 | `internal/web/openapi.go` | 新增 9 个 path（含 `/api/v1/nodes/{id}` 与 `/{id}/series` 模板路径）与 7 个 components schema（Overview / LiveNode / AssetRow / Renewal / CompareNode / CompareSummary / ServiceCompareGroup），配套 `oaPathParam` / `oaSchemaOf` / `oaObjGet` 辅助 |
 | 防漂移测试 | `apiv1_more_test.go`、`apiv1_ext_test.go` | 路由↔文档双向比对支持子树路由：以 `/` 结尾的路由承接文档中以它为前缀的模板路径，反之每个模板路径必须落在已登记子树路由下（文档 17 个 path / 15 个固定字面路由）；`TestEveryReadonlyLegacyRouteHasV1Counterpart` 要求路由表中每个 `authReadonly` 的 legacy 接口都登记并有同鉴权级别的 v1 实现；`TestV1ExtReadEndpointsParity` 对 9 个接口做 v1↔legacy 深比较、分页/过滤/排序、404/400/405/401 |
+
+## 15. v1.66.0 主题包 CLI 与开发指南（P2-7 第一批）
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| CLI | `cmd/theme/main.go`、`cmd/theme/template/*` | 子命令 `init`（`-dir/-title/-author/-description/-version` 生成 `theme.json`（`encoding/json` 序列化，标题含引号也合法）+ `status.css` + `status.js` + `README.md`，生成后调用 `themepack.Load` 自检并回滚失败产物，拒绝覆盖已有目录）、`validate [-json]`（任意目录按父目录+目录名走 `themepack.Load`，文本/JSON 两种输出，退出码 0/1/2）、`list [-data] [-json]`（`themepack.Discover(<data>/themes)` 列出有效/无效主题与原因）、`version`/`help` |
+| 示例主题 | `examples/themes/aurora-minimal/` | 只改 `--rc-accent*` 与圆角并给顶栏加细线；`status.js` 演示同源脚本挂载；`internal/themepack/example_test.go` 守卫示例必须通过服务端校验且 CSS 用主题名限定作用域 |
+| 文档 | `docs/themes.md`、`site/build.mjs`（`themes` 文档页） | 主题包目录结构、`theme.json` 字段约束、资源规则、注入位置与作用域（`data-theme-pack` / `data-theme="dark"`）、常用 `--rc-*` 令牌表、示例主题、分发约定（GitHub topic `rollcall-theme` + Discussions + 本页人工索引）、安全边界与排障 |
+| 发布链 | `Makefile`（`cross_build rollcall-theme,theme,<arch>` ×4、`SHA256SUMS` 增加 `rollcall-theme-linux-*`）、`.github/workflows/ci.yml`（校验和行数 20 → 24）、`docs/release-checklist.md` / `docs/operations.md` 计数同步 | Release 资产 25 → 29（24 二进制 + `SHA256SUMS` + 4 个 `.sig`） |

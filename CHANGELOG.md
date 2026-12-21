@@ -3,6 +3,15 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### 未发布（2026-12-21，P2-7 第一批：rollcall-theme 主题包 CLI、示例主题与开发指南）
+
+- **新增 `rollcall-theme` CLI（`cmd/theme`）**：`init`（`-dir` / `-title` / `-author` / `-description` / `-version`，生成 `theme.json` + `status.css` + `status.js` + `README.md`，清单走 `encoding/json` 序列化、模板 `//go:embed`，生成后立刻用 `themepack.Load` 自检、失败回滚，拒绝覆盖已有目录）、`validate [-json]`（任意目录按「父目录 + 目录名」走服务端同款 `themepack.Load`，文本/JSON 输出，退出码 0/1/2）、`list [-data] [-json]`（只读扫描 `<data>/themes` 并列出有效/无效原因）、`version` / `help`。
+- **示例主题**：新增 `examples/themes/aurora-minimal/`（冷色强调 + 圆角令牌与顶栏细线，`status.js` 演示同源脚本挂载），`internal/themepack/example_test.go` 守卫仓库示例必须通过服务端校验且 CSS 用 `html[data-theme-pack="…"]` 限定作用域。
+- **开发指南与文档站**：新增 `docs/themes.md`（主题包目录结构、`theme.json` 字段约束、资源与符号链接规则、注入位置、`data-theme-pack` / `data-theme="dark"` 作用域、常用 `--rc-*` 令牌表、示例主题、分发约定与人工索引、安全边界、排障），接入 `site/build.mjs` 文档页（`docs/themes.html`）并在中/英文首页文档区加卡片；`README.md` 主题包章节、项目结构、`README_EN.md` 与 `docs/architecture.md`（二进制表 + §15）同步。
+- **发布链**：`Makefile` 的 `linux` 目标增加 `rollcall-theme` ×4 架构并把 `rollcall-theme-linux-*` 纳入 `SHA256SUMS`；CI release 校验和行数断言 20 → 24；`docs/release-checklist.md`、`docs/operations.md` 的资产/行数说明同步（Release 资产 25 → 29）。
+- **测试**：`cmd/theme/main_test.go`（init→validate→list 全流程与 JSON 输出、含引号标题、非法主题名/已存在目录/缺参数、无效清单/未知字段/缺资源/name 不一致、list 空目录与混合有效无效条目、help/version/未知子命令）；`themepack` 示例守卫测试。
+- 未含：官方集中主题市场与管理台主题化（需另行界定安全边界，维持延后）。
+
 ### v1.65.0（2026-12-21，v1 只读接口全覆盖与 OpenAPI 扩展）
 
 - **新增 9 个 `/api/v1` 只读端点**：`/api/v1/overview`、`/api/v1/overview/trend`（`range=24h|7d`）、`/api/v1/live`（分页 + `group`/`q` 过滤，附 `rev`）、`/api/v1/assets`（分页，附 `monthlyTotal`/`remainingTotal`，合计不随分页变化）、`/api/v1/renewals`（分页 + `nodeId` 过滤，带 `nodeName`）、`/api/v1/compare`（分页 + `nodeIds`/`group`/`favorite`，附按过滤后全部节点计算的 `summary`）、`/api/v1/services/compare`（分页，附 `vantage`/`note`/`singles`/`ungrouped`）、子树 `/api/v1/nodes/{id}` 与 `/api/v1/nodes/{id}/series`；全部 `authReadonly`、仅 GET，列表资源统一 `{items,total,limit,offset,hasMore}` 分页信封，聚合与单资源返回与 legacy 同构对象。
