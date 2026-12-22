@@ -2,8 +2,6 @@ package collect
 
 import (
 	"strings"
-
-	"github.com/motao123/rollcall/internal/model"
 )
 
 // Windows SMART 相关的纯数据解析（不调用任何系统 API，任意平台可单测）：
@@ -127,15 +125,4 @@ func parseWindowsNVMeHealth(buf []byte, returned uint32) ([]byte, bool) {
 	log := make([]byte, dataLen)
 	copy(log, buf[start:end])
 	return log, true
-}
-
-// windowsSmartParse 解析一条 Windows 盘的读取结果（纯函数，便于单测）。
-func windowsSmartParse(name, modelName string, nvmeLog, ataData []byte) (model.DiskInfo, bool) {
-	if len(nvmeLog) > 0 {
-		return parseNVMeSMART(nvmeLog, name, modelName)
-	}
-	if len(ataData) > 0 {
-		return parseATASMART(ataData, name, modelName)
-	}
-	return model.DiskInfo{}, false
 }

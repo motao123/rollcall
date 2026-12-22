@@ -60,6 +60,13 @@ func sysctlUint(name string) (uint64, bool) {
 		return 0, false
 	}
 	raw := []byte(s)
+	// ★ 标准库 syscall.Sysctl 会把末尾的 NUL 字节当作字符串结束符截掉：
+	// 整数型 sysctl 的高位字节通常是 0（例如 8 字节的 hw.memsize 在高位为 0 时
+	// 只剩 7 字节、4 字节页计数只剩 3 字节），直接按 len 判断会全部解析失败。
+	// 这里按「少 1 字节即补回 0」恢复定长整数。
+	if len(raw) == 3 || len(raw) == 7 {
+		raw = append(raw, 0)
+	}
 	switch len(raw) {
 	case 4:
 		return uint64(binary.LittleEndian.Uint32(raw)), true
@@ -132,6 +139,9 @@ func memAvailableBytes() (total, avail uint64) {
 	return total, avail
 }
 
+// ptr64 报告当前平台指针宽度是否为 64 位（决定 BSD sysctl 结构体是否含 8 字节 long）。
+func ptr64() bool { return ^uintptr(0) > 0xffffffff }
+
 // Collect 采集一次核心指标。
 func (c *Collector) Collect() model.Metrics {
 	m := model.Metrics{TS: time.Now().Unix()}
@@ -139,7 +149,12 @@ func (c *Collector) Collect() model.Metrics {
 	// CPU：kern.cp_time 两次采样差分。
 	c.cpuMu.Lock()
 	if s, err := syscall.Sysctl("kern.cp_time"); err == nil {
-		if idle, tot, ok := parseCPTime([]byte(s)); ok {
+		want := 20
+		if ptr64() {
+			want = 40
+		}
+		raw, _ := padSysctlBinary([]byte(s), want)
+		if idle, tot, ok := parseCPTime(raw); ok {
 			if c.prevTot > 0 && tot > c.prevTot {
 				dTot := float64(tot - c.prevTot)
 				dIdle := float64(0)
@@ -157,7 +172,12 @@ func (c *Collector) Collect() model.Metrics {
 
 	// 负载
 	if s, err := syscall.Sysctl("vm.loadavg"); err == nil {
-		if l1, l5, l15, ok := parseLoadAvg([]byte(s)); ok {
+		want := 16
+		if ptr64() {
+			want = 24
+		}
+		raw, _ := padSysctlBinary([]byte(s), want)
+		if l1, l5, l15, ok := parseLoadAvg(raw); ok {
 			m.Load1, m.Load5, m.Load15 = l1, l5, l15
 		}
 	}

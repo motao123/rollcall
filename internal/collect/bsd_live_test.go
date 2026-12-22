@@ -5,6 +5,7 @@ package collect
 import (
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -47,11 +48,27 @@ func TestCollectLiveBSD(t *testing.T) {
 	if m1.CPUPct < 0 || m1.CPUPct > 100 {
 		t.Fatalf("CPU 使用率越界: %v", m1.CPUPct)
 	}
-	if m1.Load1 == 0 && m1.Load5 == 0 && m1.Load15 == 0 {
-		t.Fatal("负载全为 0（vm.loadavg 未解析成功）")
+	// 直接核对各二进制 sysctl 能否解析（系统空闲时负载可能为 0，不能以非零断言）。
+	wantCP, wantLoad := 20, 16
+	if ptr64() {
+		wantCP, wantLoad = 40, 24
 	}
-	if runtime.GOOS == "darwin" && m1.SwapTotal == 0 {
-		t.Fatal("darwin SwapTotal 为 0（vm.swapusage 未解析成功）")
+	if s, err := syscall.Sysctl("kern.cp_time"); err != nil {
+		t.Fatalf("kern.cp_time sysctl 失败: %v", err)
+	} else if raw, _ := padSysctlBinary([]byte(s), wantCP); func() bool { _, _, ok := parseCPTime(raw); return ok }() == false {
+		t.Fatalf("kern.cp_time 解析失败（原始 %d 字节，期望 %d）", len(s), wantCP)
+	}
+	if s, err := syscall.Sysctl("vm.loadavg"); err != nil {
+		t.Fatalf("vm.loadavg sysctl 失败: %v", err)
+	} else if raw, _ := padSysctlBinary([]byte(s), wantLoad); func() bool { _, _, _, ok := parseLoadAvg(raw); return ok }() == false {
+		t.Fatalf("vm.loadavg 解析失败（原始 %d 字节，期望 %d）", len(s), wantLoad)
+	}
+	if runtime.GOOS == "darwin" {
+		if s, err := syscall.Sysctl("vm.swapusage"); err != nil {
+			t.Fatalf("vm.swapusage sysctl 失败: %v", err)
+		} else if _, _, ok := parseSwapUsage([]byte(s)); !ok {
+			t.Fatalf("vm.swapusage 解析失败（原始 %d 字节）", len(s))
+		}
 	}
 
 	// 建立 CPU 差分基线后再次采集：第二次必须落在合法区间（允许 0）。

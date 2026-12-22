@@ -83,3 +83,45 @@ func TestModelHost(t *testing.T) {
 		t.Fatalf("HostInfo 异常: %+v", h)
 	}
 }
+
+func TestPadSysctlBinaryAndUintRecovery(t *testing.T) {
+	// syscall.Sysctl 会把末尾 NUL 当字符串结束符截掉：40 字节 cp_time 高位为 0 时变 39，
+	// 24 字节 loadavg 变 23；必须补回 1 个 0 才能按 64 位结构解析。
+	cp := make([]byte, 40)
+	binary.LittleEndian.PutUint64(cp[32:], 12345) // idle 低位有值、高位为 0
+	if raw, ok := padSysctlBinary(cp[:39], 40); !ok || len(raw) != 40 || parseUint64At(raw, 32) != 12345 {
+		t.Fatalf("cp_time 高位 NUL 截断恢复失败: ok=%v len=%d", ok, len(raw))
+	}
+	if _, ok := padSysctlBinary(cp[:38], 40); ok {
+		t.Fatal("少 2 字节不应通过补齐（避免把畸形结构误当有效）")
+	}
+	// 4 字节整数末字节为 0：len==3 应恢复为 4 字节值。
+	if got := recoverSmallSysctl([]byte{0x00, 0x00, 0x30, 0x00}); got != 0x00300000 {
+		t.Fatalf("4 字节整数截断恢复失败: %#x", got)
+	}
+	if got := recoverSmallSysctl([]byte{0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00}); got != 0x100000 {
+		t.Fatalf("8 字节整数截断恢复失败: %#x", got)
+	}
+}
+
+func parseUint64At(b []byte, off int) uint64 {
+	if len(b) < off+8 {
+		return 0
+	}
+	return binary.LittleEndian.Uint64(b[off:])
+}
+
+// recoverSmallSysctl 复现 sysctlUint 的恢复规则（纯函数，便于跨平台单测）。
+func recoverSmallSysctl(raw []byte) uint64 {
+	raw = append([]byte(nil), raw...)
+	if len(raw) == 3 || len(raw) == 7 {
+		raw = append(raw, 0)
+	}
+	switch len(raw) {
+	case 4:
+		return uint64(binary.LittleEndian.Uint32(raw))
+	case 8:
+		return binary.LittleEndian.Uint64(raw)
+	}
+	return 0
+}

@@ -139,7 +139,16 @@ func readSMARTDisksWindows() []model.DiskInfo {
 		if len(nvmeLog) == 0 && len(ataData) == 0 {
 			continue
 		}
-		if d, ok := windowsSmartParse(name, mdl, nvmeLog, ataData); ok {
+		var (
+			d  model.DiskInfo
+			ok bool
+		)
+		if len(nvmeLog) > 0 {
+			d, ok = parseNVMeSMART(nvmeLog, name, mdl)
+		} else if len(ataData) > 0 {
+			d, ok = parseATASMART(ataData, name, mdl)
+		}
+		if ok {
 			out = append(out, d)
 		}
 	}

@@ -81,3 +81,17 @@ func modelHost(hostname, osName, kernel, arch, cpuModel string, cores int) model
 		Cores:    cores,
 	}
 }
+
+// padSysctlBinary 恢复被 syscall.Sysctl 截掉的末尾 NUL（定长二进制结构）。
+// want 为结构体完整字节数（64 位下 kern.cp_time=40、vm.loadavg=24）。
+func padSysctlBinary(raw []byte, want int) ([]byte, bool) {
+	if len(raw) == want {
+		return raw, true
+	}
+	if len(raw) == want-1 {
+		return append(raw, 0), true
+	}
+	return raw, false
+}
+
+// ptr64 报告当前平台指针宽度是否为 64 位（决定 BSD sysctl 结构体是否含 8 字节 long）。
