@@ -146,28 +146,9 @@ func ptr64() bool { return ^uintptr(0) > 0xffffffff }
 func (c *Collector) Collect() model.Metrics {
 	m := model.Metrics{TS: time.Now().Unix()}
 
-	// CPU：kern.cp_time 两次采样差分。
+	// CPU：两次采样差分（darwin 走 Mach host_statistics，FreeBSD 走 kern.cp_time）。
 	c.cpuMu.Lock()
-	if s, err := syscall.Sysctl("kern.cp_time"); err == nil {
-		want := 20
-		if ptr64() {
-			want = 40
-		}
-		raw, _ := padSysctlBinary([]byte(s), want)
-		if idle, tot, ok := parseCPTime(raw); ok {
-			if c.prevTot > 0 && tot > c.prevTot {
-				dTot := float64(tot - c.prevTot)
-				dIdle := float64(0)
-				if idle >= c.prevIdle {
-					dIdle = float64(idle - c.prevIdle)
-				}
-				if dTot > 0 {
-					m.CPUPct = clamp100((dTot - dIdle) / dTot * 100)
-				}
-			}
-			c.prevIdle, c.prevTot = idle, tot
-		}
-	}
+	c.sampleCPU(&m)
 	c.cpuMu.Unlock()
 
 	// 负载

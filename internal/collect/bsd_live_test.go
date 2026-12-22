@@ -40,7 +40,7 @@ func TestCollectLiveBSD(t *testing.T) {
 	if m1.TS <= 0 {
 		t.Fatalf("Metrics.TS 无效: %+v", m1)
 	}
-	if m1.MemTotal == 0 || m1.MemUsed == 0 || m1.MemUsed > m1.MemTotal {
+	if m1.MemTotal == 0 || m1.MemUsed == 0 || m1.MemUsed >= m1.MemTotal {
 		t.Fatalf("内存指标异常: total=%d used=%d", m1.MemTotal, m1.MemUsed)
 	}
 	if m1.DiskTotal == 0 || m1.DiskUsed == 0 || m1.DiskUsed > m1.DiskTotal {
@@ -53,14 +53,12 @@ func TestCollectLiveBSD(t *testing.T) {
 		t.Fatalf("CPU 使用率越界: %v", m1.CPUPct)
 	}
 	// 直接核对各二进制 sysctl 能否解析（系统空闲时负载可能为 0，不能以非零断言）。
-	wantCP, wantLoad := 20, 16
+	wantLoad := 16
 	if ptr64() {
-		wantCP, wantLoad = 40, 24
+		wantLoad = 24
 	}
-	if s, err := syscall.Sysctl("kern.cp_time"); err != nil {
-		t.Fatalf("kern.cp_time sysctl 失败: %v", err)
-	} else if raw, _ := padSysctlBinary([]byte(s), wantCP); func() bool { _, _, ok := parseCPTime(raw); return ok }() == false {
-		t.Fatalf("kern.cp_time 解析失败（原始 %d 字节，期望 %d）", len(s), wantCP)
+	if _, tot, ok := bsdCPUTicksProbe(); !ok || tot == 0 {
+		t.Fatalf("CPU 累计计数读取失败（darwin: Mach host_statistics；freebsd: kern.cp_time）: ok=%v total=%d", ok, tot)
 	}
 	if s, err := syscall.Sysctl("vm.loadavg"); err != nil {
 		t.Fatalf("vm.loadavg sysctl 失败: %v", err)

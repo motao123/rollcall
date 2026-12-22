@@ -323,7 +323,9 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   实机运行发现并修复 **BSD sysctl 二进制值被 NUL 截断**：Go `syscall.Sysctl` 以字符串语义去掉末尾 NUL，
   使 `hw.physmem`/`hw.memsize`（8→7 字节）、页计数（4→3 字节）、`kern.cp_time`（40→39 字节）、`vm.loadavg`（24→23 字节）
   解析失败；`sysctlUint` 对 3/7 字节补 0、`collect_bsd.go` 新增 `padSysctlBinary(raw, want)` 对定长结构补 0，
-  `bsd_parse_test.go` 增补 `TestPadSysctlBinaryAndUintRecovery`。
+  `bsd_parse_test.go` 增补 `TestPadSysctlBinaryAndUintRecovery`。同时发现 macOS 无 `kern.cp_time`（ENOENT），
+  新增 `collect/mach_darwin.go` + `mach_darwin.s`：`//go:cgo_import_dynamic` 导入 libSystem 的 `mach_host_self` / `host_statistics`，
+  汇编 trampoline + `//go:linkname` 到 `syscall.syscall6` 读取 `HOST_CPU_LOAD_INFO`（无 cgo、无 os/exec），32 位 tick 用 uint32 差分处理回绕。
 - **SQLite 变体**：Makefile 新增 `sqlite` 目标与 `cross_build_sqlite` 宏，`linux` 目标增加 4 架构 `rollcall-server-sqlite-linux-*`
   （校验和 27 → 31 行），`sign-release` 为 8 个服务端二进制生成签名；CI test job 增加 `go test -tags sqlite ./internal/store/`，
   包含 `TestSQLiteScaleManyNodesRestart`（40 节点 × 2880 点，约 11.5 万点，写入 + 落盘 + 关闭重开逐节点核对）。
