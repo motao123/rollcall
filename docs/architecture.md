@@ -320,6 +320,10 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 - **CI 实机验证**：新增 `macos-agent`（`macos-latest`：`go test -run TestCollectLiveBSD ./internal/collect/` + 构建运行 darwin Agent）
   与 `freebsd-agent`（Ubuntu 交叉编译 `go test -c` 与 FreeBSD Agent，经 `vmactions/freebsd-vm` 在 FreeBSD VM 内运行）
   两个 job；`release` job 的 `needs` 加入二者。Windows job 新增 `TestCollectLiveWindows`（核心指标 + 磁盘健康校验）。
+  实机运行发现并修复 **BSD sysctl 二进制值被 NUL 截断**：Go `syscall.Sysctl` 以字符串语义去掉末尾 NUL，
+  使 `hw.physmem`/`hw.memsize`（8→7 字节）、页计数（4→3 字节）、`kern.cp_time`（40→39 字节）、`vm.loadavg`（24→23 字节）
+  解析失败；`sysctlUint` 对 3/7 字节补 0、`collect_bsd.go` 新增 `padSysctlBinary(raw, want)` 对定长结构补 0，
+  `bsd_parse_test.go` 增补 `TestPadSysctlBinaryAndUintRecovery`。
 - **SQLite 变体**：Makefile 新增 `sqlite` 目标与 `cross_build_sqlite` 宏，`linux` 目标增加 4 架构 `rollcall-server-sqlite-linux-*`
   （校验和 27 → 31 行），`sign-release` 为 8 个服务端二进制生成签名；CI test job 增加 `go test -tags sqlite ./internal/store/`，
   包含 `TestSQLiteScaleManyNodesRestart`（40 节点 × 2880 点，约 11.5 万点，写入 + 落盘 + 关闭重开逐节点核对）。

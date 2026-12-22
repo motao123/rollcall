@@ -22,8 +22,12 @@ func TestCollectLiveBSD(t *testing.T) {
 	if h.Hostname == "" || h.Hostname == "unknown" {
 		t.Fatalf("Host.Hostname 为空: %+v", h)
 	}
-	if h.OS == "" || !strings.Contains(strings.ToLower(h.OS), runtime.GOOS) {
-		t.Fatalf("Host.OS 未包含平台名 %s: %+v", runtime.GOOS, h)
+	wantOS := "FreeBSD"
+	if runtime.GOOS == "darwin" {
+		wantOS = "macOS"
+	}
+	if h.OS == "" || !strings.Contains(h.OS, wantOS) {
+		t.Fatalf("Host.OS 未包含平台名 %s: %+v", wantOS, h)
 	}
 	if h.Kernel == "" || h.Arch != runtime.GOARCH || h.Cores != runtime.NumCPU() {
 		t.Fatalf("Host 内核/架构/核心数不符合预期: %+v", h)
