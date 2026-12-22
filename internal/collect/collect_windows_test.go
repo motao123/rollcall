@@ -11,8 +11,15 @@ import (
 
 func TestWindowsCollectCoreMetrics(t *testing.T) {
 	c := New()
-	if !Supported() || DetectCaps() != nil {
-		t.Fatal("Windows 应声明支持采集且无温度能力")
+	if !Supported() {
+		t.Fatal("Windows 应声明支持采集")
+	}
+	// v1.73.1 起 Windows 在能读到物理盘 SMART 时上报 "smart"；其余能力项尚未支持。
+	caps := DetectCaps()
+	for _, cp := range caps {
+		if cp != "smart" {
+			t.Fatalf("Windows 不应声明未知能力项: %v", caps)
+		}
 	}
 	h := c.Host()
 	if h.Hostname == "" || h.Cores < 1 || !strings.HasPrefix(h.OS, "Windows") {
@@ -28,8 +35,17 @@ func TestWindowsCollectCoreMetrics(t *testing.T) {
 	}
 
 	m := c.Collect()
-	t.Logf("windows metrics: cpu=%.2f mem=%d/%d swap=%d/%d disk=%d/%d load=%.2f procs=%d tcp=%d uptime=%d rx=%d tx=%d nics=%d",
-		m.CPUPct, m.MemUsed, m.MemTotal, m.SwapUsed, m.SwapTotal, m.DiskUsed, m.DiskTotal, m.Load1, m.Procs, m.TCPConn, m.Uptime, m.NetRx, m.NetTx, len(m.NICs))
+	t.Logf("windows metrics: cpu=%.2f mem=%d/%d swap=%d/%d disk=%d/%d load=%.2f procs=%d tcp=%d uptime=%d rx=%d tx=%d nics=%d disks=%d caps=%v",
+		m.CPUPct, m.MemUsed, m.MemTotal, m.SwapUsed, m.SwapTotal, m.DiskUsed, m.DiskTotal, m.Load1, m.Procs, m.TCPConn, m.Uptime, m.NetRx, m.NetTx, len(m.NICs), len(m.Disks), caps)
+	// SMART 能力与磁盘摘要需保持一致：声明了 smart 就必须有盘；读到的盘字段需合法。
+	if len(caps) == 1 && len(m.Disks) == 0 {
+		t.Fatal("声明了 smart 能力但 Collect 未返回任何磁盘")
+	}
+	for _, d := range m.Disks {
+		if d.Name == "" || (d.Health != "ok" && d.Health != "warning" && d.Health != "critical" && d.Health != "unknown") {
+			t.Fatalf("磁盘摘要字段异常: %+v", d)
+		}
+	}
 	if m.DiskReadBytes > 0x7fffffffffffffff || m.DiskWriteBytes > 0x7fffffffffffffff {
 		t.Fatalf("磁盘 IO 计数异常: read=%d write=%d", m.DiskReadBytes, m.DiskWriteBytes)
 	}

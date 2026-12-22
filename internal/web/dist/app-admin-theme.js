@@ -52,7 +52,7 @@ export async function mountAdminThemePanel() {
         </div>
       </div>
       <div class="form-actions">
-        ${canEdit ? '<button class="btn primary" type="submit">保存管理台主题</button>' : '<span class="field-hint">当前角色只读，仅管理员或主账号可修改管理台主题。</span>'}${tr("\n      </div>\n    </form>\n    <p class=\"field-hint section-hint\">管理台主题对整个面板生效（含登录页），与「公开状态页主题包」相互独立；深浅色切换由右上角主题按钮控制，预设同时提供浅色与深色两套色值。</p>")}`;
+        ${canEdit ? tr("<button class=\"btn primary\" type=\"submit\">保存管理台主题</button>") : tr("<span class=\"field-hint\">当前角色只读，仅管理员或主账号可修改管理台主题。</span>")}${tr("\n      </div>\n    </form>\n    <p class=\"field-hint section-hint\">管理台主题对整个面板生效（含登录页），与「公开状态页主题包」相互独立；深浅色切换由右上角主题按钮控制，预设同时提供浅色与深色两套色值。</p>")}`;
 
   const form = panel.querySelector('#adminThemeForm');
   const presetSel = form.querySelector('[name=adminThemePreset]');

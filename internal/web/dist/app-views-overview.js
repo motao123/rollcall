@@ -109,7 +109,7 @@ function overviewRowCells(n) {
   const disk = hasData ? pct(n.latest.diskUsed, n.latest.diskTotal) : null;
   const days = n.expireAt ? Math.ceil((new Date(n.expireAt).getTime() - Date.now()) / 86400000) : null;
   return `<td data-cell="state"><span class="dot ${st.tone}"></span> <span class="state-text">${st.text}</span></td>
-            <td class="strong" data-cell="name">${esc(n.name)}${days != null && days <= 30 ? ` <span class="badge ${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}${tr("\" title=\"到期 ")}${esc(n.expireAt)}">${days < 0 ? '已过期' : days + ' 天'}</span>` : ''}${n.agentOutdated ? ` <span class="badge warn" title="Agent ${esc(n.agentVersion || '')}${tr(" 低于控制端\">可升级</span>")}` : ''}</td>
+            <td class="strong" data-cell="name">${esc(n.name)}${days != null && days <= 30 ? ` <span class="badge ${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}${tr("\" title=\"到期 ")}${esc(n.expireAt)}">${days < 0 ? tr("已过期") : days + tr(" 天")}</span>` : ''}${n.agentOutdated ? ` <span class="badge warn" title="Agent ${esc(n.agentVersion || '')}${tr(" 低于控制端\">可升级</span>")}` : ''}</td>
             <td data-cell="region">${esc(n.region || '—')}</td>
             <td data-s="font-size:11.5px" data-cell="os">${esc(n.host?.os || '—')}</td>
             <td class="num" data-cell="cpu">${tbar(cpu)}</td>
@@ -223,7 +223,7 @@ export function patchLive(ov, nodes) {
   if (pageSlice.length !== alertEls.length) return false;
   for (let i = 0; i < alertEls.length; i++) if (alertEls[i].dataset.node !== pageSlice[i].id) return false;
   const alertMeta = $('#alertMeta');
-  if (alertMeta) alertMeta.textContent = `${alerting.length}${tr(" 台节点异常")}${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
+  if (alertMeta) alertMeta.textContent = `${alerting.length}${tr(" 台节点异常")}${alertPages > 1 ? `${tr(" · 第 ")}${state.alertPage}/${alertPages}${tr(" 页")}` : ''}`;
 
   const kpis = $('.kpis');
   if (!kpis) return false;
@@ -289,7 +289,7 @@ function fleetTrendHTML(trend) {
           </div>
           ${areaChart(cpu, 'var(--accent)', { times, label: 'CPU', height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n        <div class=\"panel chart-panel\">\n          <div class=\"panel-head\">\n            <span>平均内存</span>\n            <span class=\"mono\">")}${fixed(last.mem, 1)}%</span>
           </div>
-          ${areaChart(mem, 'var(--ok)', { times, label: '内存', height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n      </div>\n      <div class=\"panel top-panel\">\n        <div class=\"panel-head\">\n          <span>资源占用 Top 8</span>\n          <div class=\"seg\" role=\"group\" aria-label=\"Top 指标\">\n            ")}${TOP_METRICS.map(([k, t]) => `<button class="btn sm ${metric === k ? 'primary' : ''}" data-ov-top="${k}">${t}</button>`).join('')}
+          ${areaChart(mem, 'var(--ok)', { times, label: tr("内存"), height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n      </div>\n      <div class=\"panel top-panel\">\n        <div class=\"panel-head\">\n          <span>资源占用 Top 8</span>\n          <div class=\"seg\" role=\"group\" aria-label=\"Top 指标\">\n            ")}${TOP_METRICS.map(([k, t]) => `<button class="btn sm ${metric === k ? 'primary' : ''}" data-ov-top="${k}">${t}</button>`).join('')}
           </div>
         </div>
         <div id="topList">${topListHTML(trend, metric)}</div>
@@ -319,7 +319,7 @@ export async function viewOverview() {
   const alertPages = Math.max(1, Math.ceil(alerting.length / ALERT_PAGE_SIZE));
   if (!Number.isInteger(state.alertPage) || state.alertPage < 1 || state.alertPage > alertPages) state.alertPage = 1;
   const alertPageItems = alerting.slice((state.alertPage - 1) * ALERT_PAGE_SIZE, state.alertPage * ALERT_PAGE_SIZE);
-  const alertMetaText = `${alerting.length}${tr(" 台节点异常")}${alertPages > 1 ? ` · 第 ${state.alertPage}/${alertPages} 页` : ''}`;
+  const alertMetaText = `${alerting.length}${tr(" 台节点异常")}${alertPages > 1 ? `${tr(" · 第 ")}${state.alertPage}/${alertPages}${tr(" 页")}` : ''}`;
   // 空状态统一带标题与下一步提示；检索无结果时提供「清除检索」按钮。
   const emptyNodes = state.search
     ? emptyForSearch(tr("节点"))
@@ -328,25 +328,16 @@ export async function viewOverview() {
   $('#view').innerHTML = `
     <div class="kpis">${overviewKpisHTML(ov)}</div>
 
-    ${alerting.length ? `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">正在告警</h2>
-        <span class="section-meta" id="alertMeta">${alertMetaText}</span>
+    ${alerting.length ? `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">正在告警</h2>\n        <span class=\"section-meta\" id=\"alertMeta\">")}${alertMetaText}</span>
       </div>
       <div class="panel">
         ${alertPageItems.map((n) => `
           <div class="alert-item" data-s="cursor:pointer" data-node="${esc(n.id)}">${alertItemInner(n)}</div>`).join('')}
-        ${alertPages > 1 ? `
-        <div class="table-pager alert-pager" role="navigation" aria-label="正在告警分页">
-          <button class="btn tiny" id="alertPrev" type="button" aria-label="上一页"${state.alertPage <= 1 ? ' disabled' : ''}>上一页</button>
-          <span class="pager-info" aria-live="polite">第 <b class="mono">${state.alertPage}</b> / ${alertPages} 页 · 共 ${alerting.length} 台</span>
-          <button class="btn tiny" id="alertNext" type="button" aria-label="下一页"${state.alertPage >= alertPages ? ' disabled' : ''}>下一页</button>
-        </div>` : ''}
+        ${alertPages > 1 ? `${tr("\n        <div class=\"table-pager alert-pager\" role=\"navigation\" aria-label=\"正在告警分页\">\n          <button class=\"btn tiny\" id=\"alertPrev\" type=\"button\" aria-label=\"上一页\"")}${state.alertPage <= 1 ? ' disabled' : ''}${tr(">上一页</button>\n          <span class=\"pager-info\" aria-live=\"polite\">第 <b class=\"mono\">")}${state.alertPage}</b> / ${alertPages}${tr(" 页 · 共 ")}${alerting.length}${tr(" 台</span>\n          <button class=\"btn tiny\" id=\"alertNext\" type=\"button\" aria-label=\"下一页\"")}${state.alertPage >= alertPages ? ' disabled' : ''}${tr(">下一页</button>\n        </div>")}` : ''}
       </div>
     </section>` : ''}
 
-    ${fleetTrendHTML(trend)}${tr("\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点状态</h2>\n        ")}${sectionActions(`${lists.length} 台 · 按服务商分组`, canManage ? '<button class="btn sm primary" id="wizBtn">＋ 接入节点</button>' : '')}
+    ${fleetTrendHTML(trend)}${tr("\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点状态</h2>\n        ")}${sectionActions(`${lists.length}${tr(" 台 · 按服务商分组")}`, canManage ? tr("<button class=\"btn sm primary\" id=\"wizBtn\">＋ 接入节点</button>") : '')}
       </div>
       <div class="prov-strip">${provChipsHTML(providerRows)}${tr("</div>\n      <div class=\"table-wrap\"><table class=\"node-table\" data-page-size=\"10\">\n        <thead><tr>\n          <th>状态</th><th>节点</th><th>位置</th><th>系统</th>\n          <th class=\"num\">CPU</th><th class=\"num\">内存</th><th class=\"num\">磁盘</th>\n          <th class=\"num\">负载</th><th class=\"num\">流量 ↓/↑</th><th class=\"num\">在线</th><th>24 小时 CPU</th>\n        </tr></thead>\n        <tbody>\n          ")}${providerRows.map((r) => `
             <tr class="prov-row" id="provrow-${esc(r.p)}"><td colspan="11">${provRowInner(r)}</td></tr>
@@ -433,43 +424,23 @@ export async function viewNodes() {
   const shownCards = list.slice(0, cardLimit);
   const hiddenCards = Math.max(0, list.length - shownCards.length);
 
-  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">全部节点</h2>\n        ")}${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length} 台</span>`, canManage ? '<button class="btn sm" id="nezhaBtn" type="button">⇩ 从 Nezha 迁移</button><button class="btn sm primary" id="wizBtn2">＋ 接入节点</button>' : '')}${tr("\n      </div>\n      <div class=\"filter-bar\">\n        <select id=\"filterProvider\" aria-label=\"按服务商筛选\">")}${opt('', '全部服务商', f.provider)}${providers.map((p) => opt(p, p, f.provider)).join('')}${tr("</select>\n        <select id=\"filterGroup\" aria-label=\"按分组筛选\">")}${opt('', '全部分组', f.group)}${groups.map((g) => opt(g, g, f.group)).join('')}${tr("</select>\n        <div class=\"state-chips\" role=\"group\" aria-label=\"按状态筛选\">")}${stateChips}${tr("</div>\n        <button class=\"btn sm\" id=\"filterReset\" type=\"button\">重置筛选</button>\n        <span class=\"state-chips\" role=\"group\" aria-label=\"视图模式\">\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'table' ? ' on' : ''}${tr("\" data-view-mode=\"table\" title=\"表格视图（支持批量操作）\">表格</button>\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'cards' ? ' on' : ''}${tr("\" data-view-mode=\"cards\" title=\"卡片视图（移动端推荐）\">卡片</button>\n        </span>\n        ")}${(f.provider || f.group || f.state || state.search) ? `<span class="section-meta">已启用筛选</span>` : ''}
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">全部节点</h2>\n        ")}${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length}${tr(" 台</span>")}`, canManage ? tr("<button class=\"btn sm\" id=\"nezhaBtn\" type=\"button\">⇩ 从 Nezha 迁移</button><button class=\"btn sm primary\" id=\"wizBtn2\">＋ 接入节点</button>") : '')}${tr("\n      </div>\n      <div class=\"filter-bar\">\n        <select id=\"filterProvider\" aria-label=\"按服务商筛选\">")}${opt('', tr("全部服务商"), f.provider)}${providers.map((p) => opt(p, p, f.provider)).join('')}${tr("</select>\n        <select id=\"filterGroup\" aria-label=\"按分组筛选\">")}${opt('', tr("全部分组"), f.group)}${groups.map((g) => opt(g, g, f.group)).join('')}${tr("</select>\n        <div class=\"state-chips\" role=\"group\" aria-label=\"按状态筛选\">")}${stateChips}${tr("</div>\n        <button class=\"btn sm\" id=\"filterReset\" type=\"button\">重置筛选</button>\n        <span class=\"state-chips\" role=\"group\" aria-label=\"视图模式\">\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'table' ? ' on' : ''}${tr("\" data-view-mode=\"table\" title=\"表格视图（支持批量操作）\">表格</button>\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'cards' ? ' on' : ''}${tr("\" data-view-mode=\"cards\" title=\"卡片视图（移动端推荐）\">卡片</button>\n        </span>\n        ")}${(f.provider || f.group || f.state || state.search) ? `${tr("<span class=\"section-meta\">已启用筛选</span>")}` : ''}
       </div>
       ${viewMode === 'cards'
-        ? `<div class="node-grid">${shownCards.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}${hiddenCards ? `<div class="node-cards-more" data-s="grid-column:1/-1"><button class="btn sm" id="nodeCardsMore" type="button">显示更多（剩余 ${hiddenCards} 台）</button></div>` : ''}</div>
-           ${canManage ? '<p class="field-hint" data-s="margin-top:8px">批量操作请切换到表格视图</p>' : ''}`
+        ? `<div class="node-grid">${shownCards.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}${hiddenCards ? `${tr("<div class=\"node-cards-more\" data-s=\"grid-column:1/-1\"><button class=\"btn sm\" id=\"nodeCardsMore\" type=\"button\">显示更多（剩余 ")}${hiddenCards}${tr(" 台）</button></div>")}` : ''}</div>
+           ${canManage ? tr("<p class=\"field-hint\" data-s=\"margin-top:8px\">批量操作请切换到表格视图</p>") : ''}`
         : `
-      ${canManage ? `<div id="batchBar" hidden class="batch-bar">
-        <span data-s="font-size:12px;color:var(--fg-2)">已选 <b id="batchCount" class="mono">0</b> 台</span>
-        <span data-s="flex:1"></span>
-        <button class="btn tiny" data-batch="group">改分组</button>
-        <button class="btn tiny" data-batch="provider">改服务商</button>
-        <button class="btn tiny" data-batch="region">改地区</button>
-        <button class="btn tiny" data-batch="expire">改到期日</button>
-        <button class="btn tiny" data-batch="currency">改币种</button>
-        <button class="btn tiny" data-batch="weight">改权重</button>
-        <button class="btn tiny" data-batch="favorite">改收藏</button>
-        <button class="btn tiny" data-batch="exempt">告警豁免</button>
-        <button class="btn tiny" data-batch="traffic">改流量</button>
-        <button class="btn tiny" data-batch="tags">改标签</button>
-        <button class="btn tiny" data-batch="upgrade">加入升级清单</button>
-        <button class="btn tiny danger" data-batch="delete">删除</button>
-      </div>` : ''}
+      ${canManage ? `${tr("<div id=\"batchBar\" hidden class=\"batch-bar\">\n        <span data-s=\"font-size:12px;color:var(--fg-2)\">已选 <b id=\"batchCount\" class=\"mono\">0</b> 台</span>\n        <span data-s=\"flex:1\"></span>\n        <button class=\"btn tiny\" data-batch=\"group\">改分组</button>\n        <button class=\"btn tiny\" data-batch=\"provider\">改服务商</button>\n        <button class=\"btn tiny\" data-batch=\"region\">改地区</button>\n        <button class=\"btn tiny\" data-batch=\"expire\">改到期日</button>\n        <button class=\"btn tiny\" data-batch=\"currency\">改币种</button>\n        <button class=\"btn tiny\" data-batch=\"weight\">改权重</button>\n        <button class=\"btn tiny\" data-batch=\"favorite\">改收藏</button>\n        <button class=\"btn tiny\" data-batch=\"exempt\">告警豁免</button>\n        <button class=\"btn tiny\" data-batch=\"traffic\">改流量</button>\n        <button class=\"btn tiny\" data-batch=\"tags\">改标签</button>\n        <button class=\"btn tiny\" data-batch=\"upgrade\">加入升级清单</button>\n        <button class=\"btn tiny danger\" data-batch=\"delete\">删除</button>\n      </div>")}` : ''}
       <div class="table-wrap"><table class="nodes-table" data-page-size="10">
         <thead><tr>
-          ${canManage ? '<th class="col-check"><input type="checkbox" id="selAll" aria-label="全选"></th>' : ''}
-          <th title="在线 / 离线：15 分钟无上报判为离线">状态</th><th>节点</th><th>服务商</th><th title="机房所在地区">位置</th><th title="操作系统与内核">系统</th>
-          <th class="num" title="当前 CPU 使用率">CPU</th><th class="num" title="当前内存使用率">内存</th><th class="num" title="磁盘空间使用率">磁盘</th>
-          <th class="num" title="1 / 5 / 15 分钟平均负载">负载</th><th class="num" title="自上次开机起的运行时长">运行时长</th><th class="num" title="实时网速与计费周期用量">流量</th>${canManage ? '<th class="num">操作</th>' : ''}
+          ${canManage ? tr("<th class=\"col-check\"><input type=\"checkbox\" id=\"selAll\" aria-label=\"全选\"></th>") : ''}${tr("\n          <th title=\"在线 / 离线：15 分钟无上报判为离线\">状态</th><th>节点</th><th>服务商</th><th title=\"机房所在地区\">位置</th><th title=\"操作系统与内核\">系统</th>\n          <th class=\"num\" title=\"当前 CPU 使用率\">CPU</th><th class=\"num\" title=\"当前内存使用率\">内存</th><th class=\"num\" title=\"磁盘空间使用率\">磁盘</th>\n          <th class=\"num\" title=\"1 / 5 / 15 分钟平均负载\">负载</th><th class=\"num\" title=\"自上次开机起的运行时长\">运行时长</th><th class=\"num\" title=\"实时网速与计费周期用量\">流量</th>")}${canManage ? tr("<th class=\"num\">操作</th>") : ''}
         </tr></thead>
         <tbody>${list.map((n) => `<tr class="row-click" data-node="${esc(n.id)}">
-            ${canManage ? `<td><input type="checkbox" class="row-sel" data-id="${esc(n.id)}" aria-label="选择 ${esc(n.name)}"></td>` : ''}
+            ${canManage ? `<td><input type="checkbox" class="row-sel" data-id="${esc(n.id)}${tr("\" aria-label=\"选择 ")}${esc(n.name)}"></td>` : ''}
             ${nodesRowCells(n)}
             ${canManage ? `<td class="num"><div class="row-actions">
-              ${n.agentOutdated ? `<button class="btn tiny primary" data-node-upgrade="${esc(n.id)}" title="获取该机器的 Agent 升级命令">升级</button>` : ''}
-              <button class="btn tiny" data-node-edit="${esc(n.id)}">编辑</button>
-              <button class="btn tiny" data-node-agent="${esc(n.id)}">接入</button>
-            </div></td>` : ''}
+              ${n.agentOutdated ? `<button class="btn tiny primary" data-node-upgrade="${esc(n.id)}${tr("\" title=\"获取该机器的 Agent 升级命令\">升级</button>")}` : ''}
+              <button class="btn tiny" data-node-edit="${esc(n.id)}${tr("\">编辑</button>\n              <button class=\"btn tiny\" data-node-agent=\"")}${esc(n.id)}${tr("\">接入</button>\n            </div></td>")}` : ''}
           </tr>`).join('') || `<tr><td colspan="${canManage ? 13 : 11}" class="cell-empty">${emptyNodes}</td></tr>`}</tbody>
       </table></div>`}
     </section>`;
@@ -711,10 +682,10 @@ export function openTrafficAdjustDialog(nodeId, currentUsed, after) {
 function openBatchTrafficDialog(ids, after) {
   batchDialog(ids, tr("批量设置流量配额"), `
     <div class="grid-2">
-      ${field('月度配额（GB，0 = 不限制）', 'trafficQuotaGb', '', { type: 'number', placeholder: '0' })}
-      ${field('重置日', 'trafficResetDay', '1', { type: 'number', hint: '每月 1–28 日' })}
+      ${field(tr("月度配额（GB，0 = 不限制）"), 'trafficQuotaGb', '', { type: 'number', placeholder: '0' })}
+      ${field(tr("重置日"), 'trafficResetDay', '1', { type: 'number', hint: tr("每月 1–28 日") })}
     </div>
-    ${selectField('计费口径', 'trafficMode', 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}${tr("\n    <div class=\"field-hint\">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。配额归零表示不限制。</div>")}`,
+    ${selectField(tr("计费口径"), 'trafficMode', 'sum', TRAFFIC_MODES.map((x) => ({ v: x.v, t: x.t })))}${tr("\n    <div class=\"field-hint\">按商家计费方式选择：双边计费用「收发合计」，只算单向用对应单边口径。配额归零表示不限制。</div>")}`,
   after, (f) => ({
     trafficQuotaGb: Number(f.trafficQuotaGb.value) || 0,
     trafficResetDay: Number(f.trafficResetDay.value) || 0,

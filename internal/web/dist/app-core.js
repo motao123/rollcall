@@ -838,7 +838,7 @@ export function areaChart(values, color, opts = {}) {
   const numMin = validNums.length ? Math.min(...validNums) : 0;
   const numMax = validNums.length ? Math.max(...validNums) : 0;
   const numLast = validNums.length ? validNums[validNums.length - 1] : 0;
-  const ariaLabel = `${opts.label || '指标'}${tr(" 历史曲线，共 ")}${values.length}${tr(" 个点，范围 ")}${fmt(numMin)}${tr(" 至 ")}${fmt(numMax)}${tr("，最新 ")}${fmt(numLast)}${tr("；左右方向键逐点读取，PageUp/PageDown 跳 10%")}`;
+  const ariaLabel = `${opts.label || tr("指标")}${tr(" 历史曲线，共 ")}${values.length}${tr(" 个点，范围 ")}${fmt(numMin)}${tr(" 至 ")}${fmt(numMax)}${tr("，最新 ")}${fmt(numLast)}${tr("；左右方向键逐点读取，PageUp/PageDown 跳 10%")}`;
   // 机群均值虚线路径：连续非空区段分段绘制（机群数据可能有缺口）。
   let refPath = '';
   if (ref) {

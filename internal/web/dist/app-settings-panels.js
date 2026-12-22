@@ -28,22 +28,17 @@ export function bindHeartbeatUI() {
     panel.innerHTML = `${tr("<div class=\"table-wrap\"><table class=\"heartbeat-table\">\n      <thead><tr><th>状态</th><th>名称</th><th class=\"num\" title=\"两次心跳的最大允许间隔\">间隔</th><th class=\"num\" title=\"超过间隔后额外等待的宽限时间\">宽限</th><th>最近上报</th><th>上报地址</th><th class=\"num\">操作</th></tr></thead>\n      <tbody>")}${items.map((it) => {
         const ref = Math.max(it.lastAt || 0, it.createdAt || 0);
         const overdue = now - ref > (it.intervalSec || 0) + (it.graceSec || 0);
-        const state = !it.enabled ? '<span class="badge mute">已停用</span>'
-          : !it.lastAt ? '<span class="badge mute">等待首次上报</span>'
-            : overdue ? '<span class="badge crit">超时</span>' : '<span class="badge ok">正常</span>';
+        const state = !it.enabled ? tr("<span class=\"badge mute\">已停用</span>")
+          : !it.lastAt ? tr("<span class=\"badge mute\">等待首次上报</span>")
+            : overdue ? tr("<span class=\"badge crit\">超时</span>") : tr("<span class=\"badge ok\">正常</span>");
         return `<tr>
           <td>${state}</td>
           <td class="strong">${esc(it.name)}${it.note ? `<div class="field-hint">${esc(it.note)}</div>` : ''}</td>
           <td class="num mono">${esc(String(it.intervalSec))}s</td>
           <td class="num mono">${esc(String(it.graceSec))}s</td>
           <td data-s="font-size:11.5px">${it.lastAt ? esc(clock(it.lastAt)) : '—'}${it.lastMsg ? `<div class="field-hint" title="${esc(it.lastMsg)}">${esc(it.lastMsg)}</div>` : ''}</td>
-          <td><div class="row-actions"><input class="mono" data-s="width:200px" readonly value="${esc(pingUrl(it))}" aria-label="心跳上报地址"><button class="btn tiny" type="button" data-hb-copy="${esc(it.id)}">复制</button></div></td>
-          <td class="num"><div class="row-actions">
-            <button class="btn tiny" type="button" data-hb-edit="${esc(it.id)}">编辑</button>
-            <button class="btn tiny" type="button" data-hb-toggle="${esc(it.id)}">${it.enabled ? '停用' : '启用'}</button>
-            <button class="btn tiny danger" type="button" data-hb-del="${esc(it.id)}">删除</button>
-          </div></td>
-        </tr>`;
+          <td><div class="row-actions"><input class="mono" data-s="width:200px" readonly value="${esc(pingUrl(it))}${tr("\" aria-label=\"心跳上报地址\"><button class=\"btn tiny\" type=\"button\" data-hb-copy=\"")}${esc(it.id)}${tr("\">复制</button></div></td>\n          <td class=\"num\"><div class=\"row-actions\">\n            <button class=\"btn tiny\" type=\"button\" data-hb-edit=\"")}${esc(it.id)}${tr("\">编辑</button>\n            <button class=\"btn tiny\" type=\"button\" data-hb-toggle=\"")}${esc(it.id)}">${it.enabled ? tr("停用") : tr("启用")}</button>
+            <button class="btn tiny danger" type="button" data-hb-del="${esc(it.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
       }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">把上报地址配到脚本末尾（如 <code>curl -fsS -m 5 URL</code>）；超过「间隔 + 宽限」未收到即触发「心跳超时未上报」告警（可在告警页调整开关、严重度与通知渠道）。</p>")}`;
   };
   const load = async () => {
@@ -53,7 +48,7 @@ export function bindHeartbeatUI() {
   };
   const openForm = (it) => {
     const isEdit = !!it;
-    const dlg = openDialog(isEdit ? tr("编辑心跳项") : tr("新增心跳项"), `${tr("\n      <form id=\"hbForm\" class=\"form-grid\">\n        <label class=\"field\"><span class=\"field-label\">名称</span><input name=\"name\" required maxlength=\"60\" value=\"")}${esc(isEdit ? it.name : '')}${tr("\" placeholder=\"例如：每晚备份脚本\"></label>\n        <label class=\"field\"><span class=\"field-label\">备注（可选，最多 200 字）</span><input name=\"note\" maxlength=\"200\" value=\"")}${esc(isEdit ? (it.note || '') : '')}${tr("\" placeholder=\"例如：每天 3 点整点备份\"></label>\n        <div class=\"grid-2\">\n          <label class=\"field\"><span class=\"field-label\">心跳间隔（秒）</span><input name=\"intervalSec\" type=\"number\" min=\"1\" max=\"604800\" required value=\"")}${esc(String(isEdit ? it.intervalSec : 3600))}${tr("\"><span class=\"field-hint\">脚本多久调用一次心跳 URL</span></label>\n          <label class=\"field\"><span class=\"field-label\">宽限（秒）</span><input name=\"graceSec\" type=\"number\" min=\"0\" max=\"86400\" required value=\"")}${esc(String(isEdit ? it.graceSec : 300))}${tr("\"><span class=\"field-hint\">间隔后再等多久仍未上报才告警；0 表示无宽限</span></label>\n        </div>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? '保存修改' : '创建心跳项'}${tr("</button>\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
+    const dlg = openDialog(isEdit ? tr("编辑心跳项") : tr("新增心跳项"), `${tr("\n      <form id=\"hbForm\" class=\"form-grid\">\n        <label class=\"field\"><span class=\"field-label\">名称</span><input name=\"name\" required maxlength=\"60\" value=\"")}${esc(isEdit ? it.name : '')}${tr("\" placeholder=\"例如：每晚备份脚本\"></label>\n        <label class=\"field\"><span class=\"field-label\">备注（可选，最多 200 字）</span><input name=\"note\" maxlength=\"200\" value=\"")}${esc(isEdit ? (it.note || '') : '')}${tr("\" placeholder=\"例如：每天 3 点整点备份\"></label>\n        <div class=\"grid-2\">\n          <label class=\"field\"><span class=\"field-label\">心跳间隔（秒）</span><input name=\"intervalSec\" type=\"number\" min=\"1\" max=\"604800\" required value=\"")}${esc(String(isEdit ? it.intervalSec : 3600))}${tr("\"><span class=\"field-hint\">脚本多久调用一次心跳 URL</span></label>\n          <label class=\"field\"><span class=\"field-label\">宽限（秒）</span><input name=\"graceSec\" type=\"number\" min=\"0\" max=\"86400\" required value=\"")}${esc(String(isEdit ? it.graceSec : 300))}${tr("\"><span class=\"field-hint\">间隔后再等多久仍未上报才告警；0 表示无宽限</span></label>\n        </div>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? tr("保存修改") : tr("创建心跳项")}${tr("</button>\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
     dlg.querySelector('#hbForm').onsubmit = async (e) => {
       e.preventDefault();
       const f = formData(e.target);
@@ -128,20 +123,16 @@ export function bindVantageUI() {
     }
     panel.innerHTML = `${tr("<div class=\"table-wrap\"><table class=\"vantage-table\">\n      <thead><tr><th>状态</th><th>名称</th><th>区域</th><th>最近拉取</th><th>接入命令</th><th class=\"num\">操作</th></tr></thead>\n      <tbody>")}${workers.map((wk) => {
         const age = wk.lastSeen ? (Math.floor(Date.now() / 1000) - wk.lastSeen) : 0;
-        const state = !wk.enabled ? '<span class="badge mute">已停用</span>'
-          : !wk.lastSeen ? '<span class="badge mute">等待首次拉取</span>'
-            : age > 600 ? '<span class="badge warn">超过 10 分钟无拉取</span>' : '<span class="badge ok">在线</span>';
+        const state = !wk.enabled ? tr("<span class=\"badge mute\">已停用</span>")
+          : !wk.lastSeen ? tr("<span class=\"badge mute\">等待首次拉取</span>")
+            : age > 600 ? tr("<span class=\"badge warn\">超过 10 分钟无拉取</span>") : tr("<span class=\"badge ok\">在线</span>");
         return `<tr>
           <td>${state}</td>
           <td class="strong">${esc(wk.name)}</td>
           <td>${esc(wk.region || '—')}</td>
           <td data-s="font-size:11.5px">${wk.lastSeen ? esc(clock(wk.lastSeen)) : '—'}${wk.lastIp ? `<div class="field-hint mono">${esc(wk.lastIp)}</div>` : ''}</td>
-          <td><div class="row-actions"><input class="mono" data-s="width:210px" readonly value="${esc(workerCmd(wk))}" aria-label="worker 接入命令"><button class="btn tiny" type="button" data-vg-copy="${esc(wk.id)}">复制</button></div></td>
-          <td class="num"><div class="row-actions">
-            <button class="btn tiny" type="button" data-vg-toggle="${esc(wk.id)}">${wk.enabled ? '停用' : '启用'}</button>
-            <button class="btn tiny danger" type="button" data-vg-del="${esc(wk.id)}">删除</button>
-          </div></td>
-        </tr>`;
+          <td><div class="row-actions"><input class="mono" data-s="width:210px" readonly value="${esc(workerCmd(wk))}${tr("\" aria-label=\"worker 接入命令\"><button class=\"btn tiny\" type=\"button\" data-vg-copy=\"")}${esc(wk.id)}${tr("\">复制</button></div></td>\n          <td class=\"num\"><div class=\"row-actions\">\n            <button class=\"btn tiny\" type=\"button\" data-vg-toggle=\"")}${esc(wk.id)}">${wk.enabled ? tr("停用") : tr("启用")}</button>
+            <button class="btn tiny danger" type="button" data-vg-del="${esc(wk.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
       }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">已收到 ")}${covered}${tr(" 个服务的外部视角结果。worker 二进制在 release 的 <code>rollcall-vantage-linux-&lt;arch&gt;</code>（或 <code>go build ./cmd/vantage</code>）；它只拉取探测目标并上报结果，不接收管理指令、不复用 Agent 上报通道。</p>")}`;
   };
   const load = async () => {

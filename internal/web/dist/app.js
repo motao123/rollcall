@@ -1052,12 +1052,12 @@ function buildDiagnosticsText() {
   return [
     tr("Rollcall 前端诊断信息"),
     `${tr("生成时间: ")}${new Date().toISOString()}`,
-    `${tr("服务端版本: ")}${state.serverVersion || '未知'}`,
+    `${tr("服务端版本: ")}${state.serverVersion || tr("未知")}`,
     `${tr("页面: ")}${location.pathname}${location.hash}`,
     `${tr("视口: ")}${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio || 1}x`,
     `${tr("浏览器: ")}${navigator.userAgent}`,
-    `${tr("在线: ")}${navigator.onLine ? '是' : '否'}${tr(" · 实时通道: ")}${state.streamAlive ? '已连接' : '未连接'}${tr(" · 连续轮询失败: ")}${state.liveFails || 0}`,
-    `${tr("渲染状态: ")}${state.rendering ? '渲染中' : '空闲'}${tr(" · 弹窗数: ")}${document.querySelectorAll('.modal-mask').length}`,
+    `${tr("在线: ")}${navigator.onLine ? tr("是") : tr("否")}${tr(" · 实时通道: ")}${state.streamAlive ? tr("已连接") : tr("未连接")}${tr(" · 连续轮询失败: ")}${state.liveFails || 0}`,
+    `${tr("渲染状态: ")}${state.rendering ? tr("渲染中") : tr("空闲")}${tr(" · 弹窗数: ")}${document.querySelectorAll('.modal-mask').length}`,
     '',
     `${tr("最近前端错误（")}${recentErrs.length}）：`,
     ...(recentErrs.length ? recentErrs : [tr("- 无")]),
@@ -1288,7 +1288,7 @@ export function showPasskeyRegisterDialog() {
 }
 
 export function showPasskeyRevokeDialog(credID, name) {
-  const d = openDialog(tr("吊销 Passkey"), `${tr("\n    <p class=\"modal-sub\">吊销「")}${esc(name || '该凭据')}${tr("」后，对应设备将无法再用 Passkey 登录。此操作需当前密码确认。</p>\n    <label class=\"field\"><span class=\"field-label\">当前密码</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn danger\" type=\"button\" id=\"pkRevokeGo\">吊销</button>\n    </div>")}`);
+  const d = openDialog(tr("吊销 Passkey"), `${tr("\n    <p class=\"modal-sub\">吊销「")}${esc(name || tr("该凭据"))}${tr("」后，对应设备将无法再用 Passkey 登录。此操作需当前密码确认。</p>\n    <label class=\"field\"><span class=\"field-label\">当前密码</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn danger\" type=\"button\" id=\"pkRevokeGo\">吊销</button>\n    </div>")}`);
   d.querySelector('#pkRevokeGo').onclick = async () => {
     const password = d.querySelector('[name=pkPassword]').value;
     try {
@@ -1311,13 +1311,13 @@ export function showAgentWizard() {
   if (!state.authenticated) { showLoginGate(); return; }
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:560px\">\n    <div class=\"modal-title\">接入新节点</div>\n    <p class=\"modal-sub\">填写台账信息并创建，随后会生成一条在目标服务器上执行的安装命令。</p>\n    <form id=\"wizardForm\" class=\"form-grid\">\n      ")}${field('名称', 'name', '', { required: true, placeholder: '例如 腾讯云-上海' })}
-      ${field('服务商', 'provider', '', { placeholder: '棉花云 / 腾讯云 …' })}
-      ${field('位置', 'region', '', { placeholder: '美国 / 香港 …' })}
-      ${field('分组', 'group', 'prod', { placeholder: 'prod / test / probe' })}
-      ${field('到期日', 'expireAt', '', { placeholder: '2027-06-01' })}
-      ${field('年付价', 'price', '', { type: 'number', placeholder: '11.00' })}
-      ${selectField('币种', 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"wizCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\">创建并生成命令</button>\n      </div>\n    </form>\n  </div>")}`;
+  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:560px\">\n    <div class=\"modal-title\">接入新节点</div>\n    <p class=\"modal-sub\">填写台账信息并创建，随后会生成一条在目标服务器上执行的安装命令。</p>\n    <form id=\"wizardForm\" class=\"form-grid\">\n      ")}${field(tr("名称"), 'name', '', { required: true, placeholder: tr("例如 腾讯云-上海") })}
+      ${field(tr("服务商"), 'provider', '', { placeholder: tr("棉花云 / 腾讯云 …") })}
+      ${field(tr("位置"), 'region', '', { placeholder: tr("美国 / 香港 …") })}
+      ${field(tr("分组"), 'group', 'prod', { placeholder: 'prod / test / probe' })}
+      ${field(tr("到期日"), 'expireAt', '', { placeholder: '2027-06-01' })}
+      ${field(tr("年付价"), 'price', '', { type: 'number', placeholder: '11.00' })}
+      ${selectField(tr("币种"), 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"wizCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\">创建并生成命令</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
   dlg.querySelector('#wizCancel').onclick = close;

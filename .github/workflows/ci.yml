@@ -105,6 +105,11 @@ jobs:
           go test -coverprofile=coverage.out -covermode=atomic ./...
           go tool cover -func=coverage.out | tail -n 1 | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # SQLite 后端测试带 sqlite 构建标签，默认 go test 不会编译到它们；
+      # 包含 40 节点 × 2880 点（满 24h 环）的规模回归。
+      - name: go test (sqlite backend)
+        run: go test -tags sqlite ./internal/store/
+
       # 标准库与依赖漏洞门禁：go.mod 固定在已修复版本（当前 1.27.5），
       # 有新公告时这里会先红，而不是等用户机器上被扫出来。
       - name: govulncheck
@@ -183,9 +188,49 @@ jobs:
       - name: go test -race
         run: go test -race ./...
 
+  # 真实 macOS / FreeBSD 运行验证（v1.73.1）：纯逻辑单测用构造字节覆盖解析边界，
+  # 这里在真实内核上执行采集（sysctl / statfs ABI）并运行交叉编译出的 Agent。
+  macos-agent:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+      - name: 真实 macOS 采集测试
+        run: go test -v -run TestCollectLiveBSD ./internal/collect/
+      - name: 构建并运行 macOS Agent
+        run: |
+          go build -o rollcall-agent-darwin ./cmd/agent
+          ./rollcall-agent-darwin -version
+
+  freebsd-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+      - name: 交叉编译 FreeBSD 测试二进制与 Agent
+        run: |
+          GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go test -c -o freebsd-collect.test ./internal/collect
+          GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -o rollcall-agent-freebsd-amd64 ./cmd/agent
+      - name: 在 FreeBSD 虚拟机中真实运行采集与 Agent
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          run: |
+            uname -a
+            chmod +x freebsd-collect.test rollcall-agent-freebsd-amd64
+            ./freebsd-collect.test -test.v -test.run TestCollectLiveBSD
+            ./rollcall-agent-freebsd-amd64 -version
+
   # Windows 目标此前只在 linux 上做 `GOOS=windows go vet`，带 windows 构建标签的
   # 采集/模型代码从未真正跑过测试。这里在真实 Windows runner 上补跑这两个包，
   # 覆盖 /proc 之外的 syscall 分支（其余依赖 POSIX 权限位的用例不在本 job 范围）。
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -252,7 +297,7 @@ jobs:
   release:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    needs: [test, race, ui]
+    needs: [test, race, ui, macos-agent, freebsd-agent]
     timeout-minutes: 30
     permissions:
       contents: write
@@ -273,7 +318,8 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS
-          # 27 = server/mcp/vantage/theme/rollsign × amd64/arm64/arm/386（24）
+          # 31 = server/mcp/vantage/theme/rollsign × amd64/arm64/arm/386（24）
+          #    + server-sqlite × 4（v1.73.1 起发布 SQLite 变体）
           #    + agent × 7（linux×4 + darwin amd64/arm64 + freebsd amd64）。
           # rollsign 是签发 Agent 更新清单的工具，少一条校验和就等于
           # 发布包里留了一个没人核对的二进制（Makefile 曾用 rollcall-*
@@ -281,7 +327,7 @@ jobs:
           # ★ 这里的计数必须与 Makefile linux 目标的产物清单同步改，
           #   v1.21.0 加 rollcall-mcp 时漏改导致 tag CI 红而 main 绿
           #   （该 job 只在 tag 上跑）。
-          test "$(wc -l < SHA256SUMS)" -eq 27
+          test "$(wc -l < SHA256SUMS)" -eq 31
 
       - name: publish release
         env:

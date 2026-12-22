@@ -51,7 +51,7 @@ export function nodeCard(n) {
   const cardCls = n.state === 'offline' ? 'offline' : n.state === 'stale' ? 'stale' : '';
   const days = n.expireAt ? Math.ceil((new Date(n.expireAt).getTime() - Date.now()) / 86400000) : null;
   const expireBadge = days != null && days <= 30
-    ? `<span class="badge ${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}${tr("\" title=\"到期 ")}${esc(n.expireAt)}">${days < 0 ? '已过期' : days + ' 天'}</span>` : '';
+    ? `<span class="badge ${days < 0 ? 'crit' : days <= 7 ? 'crit' : 'warn'}${tr("\" title=\"到期 ")}${esc(n.expireAt)}">${days < 0 ? tr("已过期") : days + tr(" 天")}</span>` : '';
   const agentBadge = n.agentOutdated
     ? `<span class="badge warn" title="Agent ${esc(n.agentVersion || '')}${tr(" 低于控制端\">可升级</span>")}` : '';
   const flag = flagEmoji(n.country);
@@ -70,8 +70,8 @@ export function nodeCard(n) {
     </div>
     <div class="nc-bars">
       ${barRow('CPU', cpu, 75, 90)}
-      ${barRow('内存', mem, 80, 92)}
-      ${barRow('磁盘', disk, 80, 90)}
+      ${barRow(tr("内存"), mem, 80, 92)}
+      ${barRow(tr("磁盘"), disk, 80, 90)}
     </div>
     <div class="nc-spark">${sparkline(spark, st.tone === 'ok' ? 'var(--accent)' : 'var(--fg-3)')}</div>
     <div class="nc-foot">

@@ -17,7 +17,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.73.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.73.1**（`./rollcall-server -version` 可查）。
 
 **在线 Demo**（只读种子数据，15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：
 [控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
@@ -61,7 +61,7 @@ sudo install -m 0755 rollcall-agent-linux-amd64 /opt/rollcall/agent/rollcall-age
 
 </details>
 
-> 注意：Linux Agent 采集完整指标，Windows Agent 采集核心指标（CPU / 内存 / 系统盘 / 提交内存 / 64 位网卡流量 / 最佳努力磁盘 IO）；其他平台可连接但无数据。对外提供服务请先配好
+> 注意：Linux Agent 采集完整指标，Windows Agent 采集核心指标（CPU / 内存 / 系统盘 / 提交内存 / 64 位网卡流量 / 最佳努力磁盘 IO / SMART 磁盘健康），macOS 与 FreeBSD Agent 采集核心指标（CPU / 内存 / 根分区 / 负载 / 运行时长，不含网络、进程与 SMART）；其他平台不采集指标。对外提供服务请先配好
 > HTTPS（见「八、安全设计要点」的三种方式）。
 
 **目录**：[为什么做](#一为什么做这个项目) · [核心功能](#二核心功能) · [数据采集](#三数据采集与展示) ·
@@ -282,6 +282,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
 - **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、官方主题市场（`rollcall-theme search/install`）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
+- **v1.73.1 修复与收尾**：① 管理台英文界面修复——`tr()` 改为 HTML 感知（`app-i18n-html.js` 切分片段，只翻译文本节点与 placeholder / title / aria-label 属性值，id / class / data-* 逐字节保留），修复 v1.73.0 中英文词典由整段模板合成导致 `id="restoreFile"` 被拆成 `id="restore File"`、英文模式下初始化早于词典声明触发 `ReferenceError` 的缺陷；词典重建为 2000 条纯文本 key（全部 tr() 文本 100% 覆盖，无中文残留），并加前端护栏锁定往返一致与覆盖率；② Windows Agent 新增 SMART/NVMe 磁盘健康（`IOCTL_STORAGE_QUERY_PROPERTY` / `SMART_RCV_DRIVE_DATA` 只读 ioctl，NVMe 普通权限可读，型号与温度/寿命/通电时长/媒体错误/健康摘要进入 `disks` 与 `smart` 能力头）；③ SQLite 后端发布预编译变体 `rollcall-server-sqlite-linux-<arch>`（`make sqlite` 可本机构建，另含 4 个签名），CI 新增 `-tags sqlite` 测试与 40 节点 × 2880 点（满 24h 原始环）规模回归；④ CI 新增真实 macOS（`macos-latest`）与 FreeBSD 虚拟机任务，执行 `TestCollectLiveBSD` 与 Agent 二进制 `-version`，release 任务以这两项为依赖；⑤ 新增 Windows 实机采集测试 `TestCollectLiveWindows`。
 - **成员两步验证与角色化主视图（v1.72.0）**：团队成员（admin / operator / viewer）可在用户菜单「我的账号」（`#/account`）自助启用 / 停用
   TOTP 两步验证（当前密码 + 6 位动态码确认，停用需消费动态码；`POST /api/admin/me/totp` 为新增 `authSelf` 级别：只接受面板会话 + 同源头，
   管理令牌与 API 令牌不可用）；启用后密码登录需额外动态码（缺码返回 `totpRequired`，同一时间步防重放），OIDC / SSO 登录不受影响；
@@ -291,9 +292,11 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   逐台可见性、公开备注、可见字段、区块、标题、公告与自定义域名；管理台「状态页 → 附加状态页」可新建 / 编辑 / 轮换令牌 / 删除，
   管理接口 `/api/admin/status-pages*`；数据接口 `/api/status/<slug>`（含 `/node/<hid>`、`/incidents`、`/stream`）按该页配置裁剪，
   各页令牌 Cookie 独立命名（主页面 `rollcall_st`，附加页 `rollcall_st_<slug>`）互不覆盖
-- **Windows Agent（核心指标）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、系统提交内存（Swap 近似）、
+- **Windows Agent（核心指标 + 磁盘健康）**：`internal/collect/collect_windows.go` 用系统 API 采集 CPU、内存、系统盘、系统提交内存（Swap 近似）、
   负载近似、运行时长、进程数、TCP 连接数、64 位网卡累计收发字节（`GetIfTable2` / `MIB_IF_ROW2`，不再有 4GB 回绕）与
-  最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）。不执行外部命令、不监听端口；温度与自更新仍仅 Linux
+  最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）；v1.73.1 起通过 `smart_windows.go` 的只读 ioctl
+  采集 NVMe SMART/Health Log（`IOCTL_STORAGE_QUERY_PROPERTY`，普通权限即可）与 ATA SMART READ DATA（需管理员/服务权限），
+  型号来自 `STORAGE_DEVICE_DESCRIPTOR`，读到时上报 `smart` 能力（`disks` 含温度/通电时长/寿命消耗/媒体错误/健康）。不执行外部命令、不监听端口；CPU 温度与自更新仍仅 Linux
 - **API v1 扩展与 OpenAPI**：`/api/v1/*` 已覆盖全部只读数据接口（告警 / 告警归档 / 节点台账 / 节点详情与序列 /
   服务 / 规则 / 总览 / 趋势 / 实时 / 资产 / 续费 / 节点对比 / 服务对比 / 通知队列 / 审计），列表接口统一
   `{items,total,limit,offset,hasMore}` 分页信封；公开的 `/api/v1/openapi.json` 与路由表双向比对（新增 v1 路由漏写文档会失败），
@@ -403,7 +406,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 > 一律 **404**，不是 403——403 等于告诉扫描器这里确实有页面），
 > 或配访问令牌把链接变成"知道链接才进得来"的私享页。
 >
-> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台目前仍为中文。
+> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台同样支持中 / 英切换（2000 条英文词典覆盖全部界面文案，登录页与顶栏均有语言按钮，API 错误与通知语言随 Cookie `rollcall_lang` 生效）。
 
 #### 5.1 控制台式视图 `/monitor`（v1.41.0）
 
@@ -761,7 +764,10 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 
 Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`GlobalMemoryStatusEx`、`GetDiskFreeSpaceExW`、
 `GetPerformanceInfo`（进程数与提交内存 = 物理内存 + 页面文件）、`GetTcpTable`、`GetIfTable2`（64 位网卡计数，旧系统回退 `GetIfTable`）、
-`IOCTL_DISK_PERFORMANCE`（磁盘 IO，需管理员/服务权限）。
+`IOCTL_DISK_PERFORMANCE`（磁盘 IO，需管理员/服务权限）；磁盘健康（v1.73.1）通过 `IOCTL_STORAGE_QUERY_PROPERTY`
+（`StorageDeviceProperty` 取型号/总线；`StorageDeviceProtocolSpecificProperty` + NVMe Log Page `0x02` 取健康日志）
+与 `SMART_RCV_DRIVE_DATA`（ATA SMART READ DATA）采集，解析逻辑在 `smart_windows_parse.go`（跨平台单测），
+读不到或虚拟盘时静默为空且不上报 `smart` 能力。
 
 **Docker 容器摘要**只在小 Linux cgroup v2 主机上采集：Agent 遍历
 `/sys/fs/cgroup`（systemd 驱动的 `system.slice/docker-<id>.scope` 与 cgroupfs 驱动的 `docker/<id>` 两种布局），
@@ -803,7 +809,12 @@ Windows 不采集温度。`temps` 同为上报体新增字段，需**先升级�
 - 快照损坏会隔离为 `state.json.corrupt-<时间>` 并拒绝启动，
   而不是静默以空库运行（否则全部节点与令牌会凭空消失）
 
-**为什么不用 SQLite？** 40 台规模下，环形缓冲 + JSON 已足够，且少一个依赖就少一个需要审计和升级的组件。若未来规模翻数倍，替换 `internal/store` 即可，上层无感。
+**默认文件存储 vs 可选 SQLite（v1.73.0+）**：40 台规模下「环形缓冲 + JSON 快照 + 追加日志」已足够，因此**默认构建不引入任何 SQLite 驱动**，保持零第三方依赖。
+需要单文件数据库承载状态与序列点时，使用带 `-tags sqlite` 的 SQLite 变体（`modernc.org/sqlite`，纯 Go 无 CGO）：
+Release 提供预编译 `rollcall-server-sqlite-linux-<arch>`（4 架构，附签名），可 `make sqlite` 本机构建；运行时加
+`-sqlite /opt/rollcall/data/rollcall.db` 或 `ROLLCALL_SQLITE` 启用，首次启动自动把现有文件后端数据迁移进 `kv` + `series_points` 表；
+旧的 `state.json` / `history.json` 保留不动，回退时停服换回标准版二进制即可。单连接 + WAL，写入由服务端串行化；
+CI 含 `-tags sqlite` 单测与 40 节点 × 2880 点（满 24h 原始环，约 11.5 万点）写入/重开恢复规模回归。
 
 ### 展示：服务端聚合 + 前端自绘
 
@@ -862,7 +873,7 @@ Windows 不采集温度。`temps` 同为上报体新增字段，需**先升级�
 - 命令面板：`Ctrl / ⌘ + K` 或账号菜单打开，可跳转页面或执行切换主题 / 刷新 / 打开公开页与监控页 / 最近消息记录 / 运行诊断 / 快捷键说明
 - 运行诊断：展示服务端版本、连接与轮询状态、最近 20 条前端脚本错误 / 未处理 Promise 拒绝与最近通知，一键复制（不自动外发）
 - Toast 最近 40 条保留在内存，可在命令面板 →「最近消息记录」回看或清空
-- 表单行内校验：所有表单 `noValidate` 接管原生气泡，必填 / 格式 / 范围错误统一为中文 `.field-err`，修正后自动清除
+- 表单行内校验：所有表单 `noValidate` 接管原生气泡，必填 / 格式 / 范围错误统一为 `.field-err`（随界面语言显示中 / 英文），修正后自动清除
 - 弹窗打开时锁定背景滚动；表格：排序表头保留字段口径说明；分页器带 `aria-label` 且翻页后焦点留在分页器内；勾选行高亮
 - 横向溢出的表格左右边缘渐隐，下方显示「左右滑动查看全部列 →」（滚到尽头消失）；桌面端表头吸顶；窄屏节点卡片分块加载（首批 12 张 + 显示更多）
 - 空状态统一为图标 + 标题 + 说明 + 操作；检索无结果可一键「清除检索」
@@ -933,7 +944,7 @@ sudo install -m 0755 "rollcall-agent-linux-$ARCH" /usr/local/bin/rollcall-agent
 ```
 
 发布包由 CI 用 `make linux` 构建（`CGO_ENABLED=0 -trimpath -buildvcs=false`，静态链接，无 glibc 版本要求），
-`SHA256SUMS` 覆盖全部 20 个产物（server / agent / mcp / vantage / rollsign × 4 架构；`v1.21.0` 起，v1.56.0 增加 vantage）。
+`SHA256SUMS` 覆盖全部 31 个产物（server / mcp / vantage / theme / rollsign × 4 架构 + agent × 7（Linux 4 架构 + macOS amd64/arm64 + FreeBSD amd64）+ SQLite 变体 server-sqlite × 4；v1.56.0 增加 vantage、v1.66.0 增加 theme、v1.73.0 增加 macOS/FreeBSD Agent、v1.73.1 增加 SQLite 变体）。
 `v1.10.5` 之前的 tag 没有发布资产，只能走下面的源码构建。
 
 **方式 1：从源码构建**
@@ -965,7 +976,8 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o rollcall-agent ./cmd/agent
 >
 > 在 Windows 上跑 `go test ./...` 会**跳过**几个依赖 POSIX 权限位的用例
 > （插件可执行位、`0600` 文件权限、原子替换回滚），这是平台差异而非失败；
-> 对应的安全断言在 Linux/CI 上照常执行。
+> 对应的安全断言在 Linux/CI 上照常执行。CI 的 `windows` 任务在真实 Windows runner 上运行
+> `go test ./internal/collect/... ./internal/model/...`（含 `TestCollectLiveWindows` 实机采集与 SMART 校验）。
 
 ### 2. 预览 UI（可选）
 
@@ -1799,16 +1811,17 @@ rollcall/
    探测结果会明确提示原因，不会静默失败
 2. 长历史依赖本地分层聚合（默认 1h 层 365 天）；更长期归档或多实例仍需外接 TSDB
 3. 单实例单进程，无水平扩展设计（40 台满环实测 RSS 约 361MB，建议 1.5–2GB 内存，容量数据见「十、容量基线」）
-4. 无自定义角色、多租户与 SAML：v1.70.0 起支持主账号 + 团队成员（admin / operator / viewer 三种固定角色），
-   v1.71.0 起支持 OIDC / SSO 单点登录（外部身份提供方；SAML 未支持），v1.72.0 起成员可自助启用 TOTP 两步验证（仍不支持 Passkey，
-   主账号仍只有单一账号，适合个人/小团队）
-5. Agent 自更新仅支持 Linux（Windows Agent 只采集核心指标且不支持自更新），且要求对二进制目录有写权限；控制端升级由运维执行，
+4. 数据面多租户明确不跟进（保持单实例）：身份侧支持主账号 + 最多 50 名团队成员，v1.70.0 起内置 admin / operator / viewer 角色，
+   v1.71.0 起支持 OIDC/SSO，v1.72.0 起成员可自助启用 TOTP，v1.73.0 起支持自定义角色、SAML 2.0 SSO、成员级 Passkey 与最多 8 个额外租户 OIDC 身份源；
+   多副本部署与每租户独立数据面仍未支持
+5. Agent 自更新仅支持 Linux（Windows / macOS / FreeBSD Agent 采集指标但不支持自更新），且要求对二进制目录有写权限；控制端升级由运维执行，
    可用 `deploy/rollcall-server-upgrade.sh` 一键完成，但**不支持**远程下发升级
 6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；
    通知插件是本机受信任扩展而非沙箱；两者都需要管理权限才能配置
 7. Windows Agent 的 Swap 指标用系统提交内存（Commit Charge = 物理内存 + 页面文件，`GetPerformanceInfo`）近似，并非页面文件单独
-   用量；磁盘 IO 需管理员/服务权限读取 `IOCTL_DISK_PERFORMANCE`，普通权限下留空（0）；温度不采集；`load*` 为「CPU 使用率 × 核数」
-   的近似值。网卡计数已改用 64 位 `GetIfTable2`（`MIB_IF_ROW2`），不再有 32 位 4GB 回绕；旧系统无 `GetIfTable2` 时回退 `GetIfTable`
+   用量；磁盘 IO 需管理员/服务权限读取 `IOCTL_DISK_PERFORMANCE`，普通权限下留空（0）；CPU 温度不采集（磁盘温度见 `disks[].tempC`）；
+   `load*` 为「CPU 使用率 × 核数」的近似值。磁盘健康（v1.73.1）的 NVMe SMART 用普通权限可读，ATA SMART READ DATA 需管理员/服务权限；
+   网卡计数已改用 64 位 `GetIfTable2`（`MIB_IF_ROW2`），不再有 32 位 4GB 回绕；旧系统无 `GetIfTable2` 时回退 `GetIfTable`
 8. 心跳/多视角探测/更新提示的边界：心跳上报地址即凭据，泄露后只能伪造「还活着」；多视角 worker 只读（拉目标 + 报结果）；
    更新检查默认关闭，开启后只提示不自动升级
 9. 容器指标仅覆盖 Linux cgroup v2 上的 Docker 容器（systemd 或 cgroupfs 驱动；不含 Podman / containerd 直接运行与 Kubernetes Pod）；
@@ -2091,4 +2104,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.73.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.73.1）。

@@ -54,10 +54,18 @@ GOOS=$(4) GOARCH=$(3) CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags 
 	-o dist/$(1)-$(4)-$(3) ./cmd/$(2)
 endef
 
+# SQLite 变体：同一服务端加 -tags sqlite（modernc.org/sqlite，纯 Go 无 CGO），
+# 默认构建不编译驱动，仅该变体支持 -sqlite / ROLLCALL_SQLITE。
+# $(1)=架构
+define cross_build_sqlite
+GOOS=linux GOARCH=$(1) CGO_ENABLED=0 go build -tags sqlite -trimpath -buildvcs=false -ldflags "$(LDFLAGS_CROSS)" \
+	-o dist/rollcall-server-sqlite-linux-$(1) ./cmd/server
+endef
+
 # 发行签名私钥路径（仅 `make sign-release` 使用；私钥绝不能提交）
 ROLLSIGN_KEY ?=
 
-.PHONY: all server agent rollsign linux sign-release clean clean-data demo fmt vet test
+.PHONY: all server agent rollsign sqlite linux sign-release clean clean-data demo fmt vet test
 
 all: server agent rollsign
 
@@ -69,6 +77,10 @@ agent:
 
 rollsign:
 	go build -trimpath -buildvcs=false -ldflags "$(VERSION_FLAG)" -o $(BINARY_SIGN) ./cmd/rollsign
+
+# 本机 SQLite 变体（需 -tags sqlite；运行时可加 -sqlite 启用数据库后端）。
+sqlite:
+	go build -tags sqlite -trimpath -buildvcs=false -ldflags "$(VERSION_FLAG)" -o $(BINARY_SERVER)-sqlite ./cmd/server
 
 # 交叉编译到 Linux。
 # 先清空 dist：否则上一轮/其它目标的旧产物会混进发布包。
@@ -84,6 +96,10 @@ linux:
 	$(call cross_build,rollcall-server,server,arm64)
 	$(call cross_build,rollcall-server,server,arm)
 	$(call cross_build,rollcall-server,server,386)
+	$(call cross_build_sqlite,amd64)
+	$(call cross_build_sqlite,arm64)
+	$(call cross_build_sqlite,arm)
+	$(call cross_build_sqlite,386)
 	$(call cross_build,rollcall-agent,agent,amd64)
 	$(call cross_build,rollcall-agent,agent,arm64)
 	$(call cross_build,rollcall-agent,agent,arm)
@@ -109,11 +125,11 @@ linux:
 	$(call cross_build,rollsign,rollsign,386)
 	# 先写临时文件再原子替换：`> SHA256SUMS` 会在 sha256sum 报错（产物缺失）
 	# 之前就把上一次的校验和截断，留下一个空文件却仍然继续往下走。
-	@cd dist && sha256sum rollcall-server-linux-* rollcall-agent-linux-* rollcall-agent-darwin-* rollcall-agent-freebsd-* rollcall-mcp-linux-* rollcall-vantage-linux-* rollcall-theme-linux-* rollsign-linux-* > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS
+	@cd dist && sha256sum rollcall-server-linux-* rollcall-server-sqlite-linux-* rollcall-agent-linux-* rollcall-agent-darwin-* rollcall-agent-freebsd-* rollcall-mcp-linux-* rollcall-vantage-linux-* rollcall-theme-linux-* rollsign-linux-* > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS
 	@ls -lh dist/
 	@cat dist/SHA256SUMS
 
-# 为 dist/ 中的四个服务端二进制生成 Ed25519 发行签名（<文件>.sig）。
+# 为 dist/ 中的服务端二进制（标准 4 个 + SQLite 变体 4 个）生成 Ed25519 发行签名（<文件>.sig）。
 # 先执行 make linux VERSION=v1.14.0，再在签名机上：
 #   make sign-release ROLLSIGN_KEY=/root/rollcall-release.key VERSION=v1.14.0
 # 私钥只留在签名机；公钥安装到控制端 /etc/rollcall/release.pub。
@@ -124,6 +140,8 @@ sign-release: rollsign
 	@for arch in amd64 arm64 arm 386; do \
 		./$(BINARY_SIGN) sign-release -key "$(ROLLSIGN_KEY)" -version "$(VERSION)" \
 			-file dist/rollcall-server-linux-$$arch -out dist/rollcall-server-linux-$$arch.sig || exit 1; \
+		./$(BINARY_SIGN) sign-release -key "$(ROLLSIGN_KEY)" -version "$(VERSION)" \
+			-file dist/rollcall-server-sqlite-linux-$$arch -out dist/rollcall-server-sqlite-linux-$$arch.sig || exit 1; \
 	done
 
 # -demo 模式会忽略 -data 并改用临时目录，这里不再传 -data。
@@ -143,7 +161,7 @@ test:
 
 # clean 只清理构建产物；data/ 是运行时状态（含监控历史与令牌），不在此删除。
 clean:
-	rm -f $(BINARY_SERVER) $(BINARY_AGENT) $(BINARY_SIGN)
+	rm -f $(BINARY_SERVER) $(BINARY_AGENT) $(BINARY_SIGN) $(BINARY_SERVER)-sqlite
 	rm -rf dist
 
 # 显式清空运行时数据，仅在确认要丢弃监控历史与令牌时使用。

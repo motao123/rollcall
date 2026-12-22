@@ -37,7 +37,7 @@
 | 2.2 | 提交 | `git commit -m "..."` | 提交信息含版本号与根因一句话 |
 | 2.3 | 打 tag + 推送 | `git tag vX.Y.Z && git push origin main vX.Y.Z` | 两条推送都成功 |
 | 2.4 | main 流水线 | `gh run list --limit 2` | `success` |
-| 2.5 | tag 流水线 | 同上 | `success`，**release 出现 25 个资产**（24 二进制 + SHA256SUMS；签名上传后共 29 个） |
+| 2.5 | tag 流水线 | 同上 | `success`，**release 出现 32 个资产**（31 二进制 + SHA256SUMS；签名上传后共 40 个） |
 
 > tag 流水线偶发 `exit 143`（race job 被 SIGTERM）：`gh run rerun <id> --failed` 即可，不必改代码。
 
@@ -46,9 +46,9 @@
 | # | 检查 | 命令 | 期望 |
 |---|---|---|---|
 | 3.1 | 本地四架构构建 | 见下方命令块 | 无报错 |
-| 3.2 | digest 对比 | 本地 `sha256sum` vs `gh api ... releases/tags/vX.Y.Z --jq '.assets[].digest'` | **24/24 完全一致** |
-| 3.3 | 签名 | `make sign-release ROLLSIGN_KEY=... VERSION=vX.Y.Z`（服务端四个架构） | 4 个 `rollcall-server-linux-*.sig` 生成 |
-| 3.4 | 上传签名 | `gh release upload vX.Y.Z dist/rollcall-server-linux-*.sig --clobber` | 上传成功，release 共 29 个资产 |
+| 3.2 | digest 对比 | 本地 `sha256sum` vs `gh api ... releases/tags/vX.Y.Z --jq '.assets[].digest'` | **31/31 完全一致** |
+| 3.3 | 签名 | `make sign-release ROLLSIGN_KEY=... VERSION=vX.Y.Z`（服务端四个架构 + SQLite 变体四个架构） | 8 个 `.sig` 生成（`rollcall-server-linux-*.sig` 与 `rollcall-server-sqlite-linux-*.sig`） |
+| 3.4 | 上传签名 | `gh release upload vX.Y.Z dist/rollcall-server-linux-*.sig dist/rollcall-server-sqlite-linux-*.sig --clobber` | 上传成功，release 共 40 个资产 |
 
 ```bash
 # 3.1 本地构建（必须钉工具链，否则与 CI 产物不同）

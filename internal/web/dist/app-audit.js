@@ -73,21 +73,21 @@ export async function viewAudit() {
 
   $('#view').innerHTML = `
     <div class="kpis" data-s="margin-bottom:20px">
-      ${kpi('匹配记录', total, '条', `当前筛选 · 每页 ${limit} 条`)}
-      ${kpi('内存保留', stats.count || 0, '条', '最近操作可直接检索')}
-      ${kpi('保留期', stats.retentionDays || 90, '天', '过期自动清理')}
-      ${kpi('审计文件', bytes(stats.bytes || 0), '', stats.earliest ? '最早 ' + clock(stats.earliest) : '尚无记录')}${tr("\n    </div>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">管理操作</h2>\n        ")}${sectionActions('只记录元数据，不保存请求体与密码')}
+      ${kpi(tr("匹配记录"), total, tr("条"), `${tr("当前筛选 · 每页 ")}${limit}${tr(" 条")}`)}
+      ${kpi(tr("内存保留"), stats.count || 0, tr("条"), tr("最近操作可直接检索"))}
+      ${kpi(tr("保留期"), stats.retentionDays || 90, tr("天"), tr("过期自动清理"))}
+      ${kpi(tr("审计文件"), bytes(stats.bytes || 0), '', stats.earliest ? tr("最早 ") + clock(stats.earliest) : tr("尚无记录"))}${tr("\n    </div>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">管理操作</h2>\n        ")}${sectionActions(tr("只记录元数据，不保存请求体与密码"))}
       </div>
       <div class="panel panel-pad" data-s="margin-bottom:12px">
         <div class="toolbar">
           <select id="auditRange">
-            ${[['24h', '最近 24 小时'], ['7d', '最近 7 天'], ['30d', '最近 30 天'], ['90d', '最近 90 天'], ['', '全部时间']]
+            ${[['24h', tr("最近 24 小时")], ['7d', tr("最近 7 天")], ['30d', tr("最近 30 天")], ['90d', tr("最近 90 天")], ['', tr("全部时间")]]
               .map(([v, t]) => `<option value="${v}"${v === f.range ? ' selected' : ''}>${t}</option>`).join('')}
           </select>
           <select id="auditAction">
             ${AUDIT_ACTIONS.map(([v, t]) => `<option value="${esc(v)}"${v === f.action ? ' selected' : ''}>${esc(t)}</option>`).join('')}
           </select>
-          <span class="section-meta">${state.search ? '关键词：' + esc(state.search) : '可在右上角搜索操作人、路径或 IP'}${tr("</span>\n        </div>\n      </div>\n      <div class=\"table-wrap\">\n        <table class=\"audit-table\" data-page-size=\"10\">\n          <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>方式</th><th>方法</th><th>路径</th><th class=\"num\">状态</th><th>IP</th></tr></thead>\n          <tbody>")}${entries.map((e) => `<tr>
+          <span class="section-meta">${state.search ? tr("关键词：") + esc(state.search) : tr("可在右上角搜索操作人、路径或 IP")}${tr("</span>\n        </div>\n      </div>\n      <div class=\"table-wrap\">\n        <table class=\"audit-table\" data-page-size=\"10\">\n          <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>方式</th><th>方法</th><th>路径</th><th class=\"num\">状态</th><th>IP</th></tr></thead>\n          <tbody>")}${entries.map((e) => `<tr>
             <td class="mono" data-s="font-size:11.5px;white-space:nowrap">${esc(fmtTime(e.ts))}</td>
             <td class="strong">${esc(e.action)}${e.detail ? `<div class="field-hint">${esc(e.detail)}</div>` : ''}</td>
             <td>${esc(e.actor || '—')}</td>
@@ -97,17 +97,13 @@ export async function viewAudit() {
             <td class="num">${statusBadge(e.status)}</td>
             <td class="mono" data-s="font-size:11.5px">${esc(e.ip || '—')}</td>
           </tr>`).join('') || `<tr><td colspan="8" class="cell-empty">${state.search
-            ? emptyForSearch('审计记录')
+            ? emptyForSearch(tr("审计记录"))
             : (f.action || f.range)
-              ? emptyStateHTML('没有匹配的审计记录', { hint: '当前时间范围与动作筛选下没有记录；调整上方筛选条件后再试。' })
-              : emptyStateHTML('暂无审计记录', { hint: '登录、配置修改、令牌增删与数据导出都会记录在这里。' })}</td></tr>`}</tbody>
+              ? emptyStateHTML(tr("没有匹配的审计记录"), { hint: tr("当前时间范围与动作筛选下没有记录；调整上方筛选条件后再试。") })
+              : emptyStateHTML(tr("暂无审计记录"), { hint: tr("登录、配置修改、令牌增删与数据导出都会记录在这里。") })}</td></tr>`}</tbody>
         </table>
       </div>
-      ${pages > 1 ? `<div class="table-pager" role="navigation" aria-label="审计记录分页">
-        <button class="btn tiny" type="button" data-audit-page="-1" aria-label="上一页" ${page <= 1 ? 'disabled' : ''}>上一页</button>
-        <span class="pager-info" aria-live="polite">第 <b class="mono">${page}</b> / ${pages} 页 · 共 ${total} 条</span>
-        <button class="btn tiny" type="button" data-audit-page="1" aria-label="下一页" ${page >= pages ? 'disabled' : ''}>下一页</button>
-      </div>` : ''}${tr("\n      <p class=\"field-hint section-hint\">\n        审计日志保存在数据目录的 <code>audit.jsonl</code>（权限 0600），保留 ")}${stats.retentionDays || 90}${tr(" 天。\n        登录失败、令牌增删、配置修改与数据导出都会记录；不记录请求体，避免密码与令牌泄露。\n      </p>\n    </section>")}`;
+      ${pages > 1 ? `${tr("<div class=\"table-pager\" role=\"navigation\" aria-label=\"审计记录分页\">\n        <button class=\"btn tiny\" type=\"button\" data-audit-page=\"-1\" aria-label=\"上一页\" ")}${page <= 1 ? 'disabled' : ''}${tr(">上一页</button>\n        <span class=\"pager-info\" aria-live=\"polite\">第 <b class=\"mono\">")}${page}</b> / ${pages}${tr(" 页 · 共 ")}${total}${tr(" 条</span>\n        <button class=\"btn tiny\" type=\"button\" data-audit-page=\"1\" aria-label=\"下一页\" ")}${page >= pages ? 'disabled' : ''}${tr(">下一页</button>\n      </div>")}` : ''}${tr("\n      <p class=\"field-hint section-hint\">\n        审计日志保存在数据目录的 <code>audit.jsonl</code>（权限 0600），保留 ")}${stats.retentionDays || 90}${tr(" 天。\n        登录失败、令牌增删、配置修改与数据导出都会记录；不记录请求体，避免密码与令牌泄露。\n      </p>\n    </section>")}`;
 
   $('#auditRange').onchange = (e) => {
     state.auditFilters.range = e.target.value;

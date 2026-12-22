@@ -239,7 +239,7 @@ function refreshAccountCard() {
   const nameEl = $('.account-name');
   if (nameEl) nameEl.textContent = name;
   const info = $('.account-info .field-hint');
-  if (info) info.textContent = `${u.email || '未设置邮箱'}${tr(" · 会话有效期 7 天")}`;
+  if (info) info.textContent = `${u.email || tr("未设置邮箱")}${tr(" · 会话有效期 7 天")}`;
   updateUserMenu();
 }
 
@@ -250,13 +250,7 @@ function applyAccountResponse(res) {
 
 export function showAccountDialog() {
   const u = state.user || {};
-  const dlg = openDialog(tr("编辑管理员账号"), `${tr("\n    <p class=\"modal-sub\">保存后当前浏览器会自动续签会话，其他已登录设备需要重新登录。</p>\n    <form class=\"form-grid\" id=\"accountForm\">\n      <label class=\"field\">\n        <span class=\"field-label\">用户名 *</span>\n        <input type=\"text\" name=\"username\" value=\"")}${esc(u.username || '')}${tr("\" required minlength=\"2\" maxlength=\"32\"\n          pattern=\"[A-Za-z0-9][A-Za-z0-9._-]{1,31}\" autocomplete=\"username\">\n        <span class=\"field-hint\">2–32 位字母、数字、点、下划线或连字符</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">邮箱</span>\n        <input type=\"email\" name=\"email\" value=\"")}${esc(u.email || '')}${tr("\" maxlength=\"254\" autocomplete=\"email\">\n        <span class=\"field-hint\">可选；填写后可用邮箱登录</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"currentPassword\" required autocomplete=\"current-password\">\n        <span class=\"field-hint\">验证身份后才能保存</span>\n      </label>\n      ")}${String(u.totpEnabled) === 'true' ? `
-      <label class="field">
-        <span class="field-label">动态验证码 *</span>
-        <input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
-          autocomplete="one-time-code" placeholder="身份验证器中的 6 位数字" required>
-        <span class="field-hint">已启用两步验证，修改账号需要动态码（每个码只能用一次）</span>
-      </label>` : ''}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">保存账号</button>\n      </div>\n    </form>")}`);
+  const dlg = openDialog(tr("编辑管理员账号"), `${tr("\n    <p class=\"modal-sub\">保存后当前浏览器会自动续签会话，其他已登录设备需要重新登录。</p>\n    <form class=\"form-grid\" id=\"accountForm\">\n      <label class=\"field\">\n        <span class=\"field-label\">用户名 *</span>\n        <input type=\"text\" name=\"username\" value=\"")}${esc(u.username || '')}${tr("\" required minlength=\"2\" maxlength=\"32\"\n          pattern=\"[A-Za-z0-9][A-Za-z0-9._-]{1,31}\" autocomplete=\"username\">\n        <span class=\"field-hint\">2–32 位字母、数字、点、下划线或连字符</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">邮箱</span>\n        <input type=\"email\" name=\"email\" value=\"")}${esc(u.email || '')}${tr("\" maxlength=\"254\" autocomplete=\"email\">\n        <span class=\"field-hint\">可选；填写后可用邮箱登录</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"currentPassword\" required autocomplete=\"current-password\">\n        <span class=\"field-hint\">验证身份后才能保存</span>\n      </label>\n      ")}${String(u.totpEnabled) === 'true' ? `${tr("\n      <label class=\"field\">\n        <span class=\"field-label\">动态验证码 *</span>\n        <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\"\n          autocomplete=\"one-time-code\" placeholder=\"身份验证器中的 6 位数字\" required>\n        <span class=\"field-hint\">已启用两步验证，修改账号需要动态码（每个码只能用一次）</span>\n      </label>")}` : ''}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">保存账号</button>\n      </div>\n    </form>")}`);
   const form = dlg.querySelector('#accountForm');
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -285,13 +279,7 @@ export function showAccountDialog() {
 }
 
 export function showPasswordDialog() {
-  const dlg = openDialog(tr("修改管理员密码"), `${tr("\n    <p class=\"modal-sub\">密码至少 12 个字符。修改成功后其他设备上的会话立即失效，当前浏览器自动续签。</p>\n    <form class=\"form-grid\" id=\"passwordForm\">\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"currentPassword\" required autocomplete=\"current-password\">\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">新密码 *</span>\n        <input type=\"password\" name=\"newPassword\" required minlength=\"12\" autocomplete=\"new-password\">\n        <span class=\"field-hint\">至少 12 个字符</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">确认新密码 *</span>\n        <input type=\"password\" name=\"confirmPassword\" required minlength=\"12\" autocomplete=\"new-password\">\n      </label>\n      ")}${String((state.user || {}).totpEnabled) === 'true' ? `
-      <label class="field">
-        <span class="field-label">动态验证码 *</span>
-        <input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
-          autocomplete="one-time-code" placeholder="身份验证器中的 6 位数字" required>
-        <span class="field-hint">已启用两步验证，修改密码需要动态码（每个码只能用一次）</span>
-      </label>` : ''}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">修改密码</button>\n      </div>\n    </form>")}`);
+  const dlg = openDialog(tr("修改管理员密码"), `${tr("\n    <p class=\"modal-sub\">密码至少 12 个字符。修改成功后其他设备上的会话立即失效，当前浏览器自动续签。</p>\n    <form class=\"form-grid\" id=\"passwordForm\">\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"currentPassword\" required autocomplete=\"current-password\">\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">新密码 *</span>\n        <input type=\"password\" name=\"newPassword\" required minlength=\"12\" autocomplete=\"new-password\">\n        <span class=\"field-hint\">至少 12 个字符</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">确认新密码 *</span>\n        <input type=\"password\" name=\"confirmPassword\" required minlength=\"12\" autocomplete=\"new-password\">\n      </label>\n      ")}${String((state.user || {}).totpEnabled) === 'true' ? `${tr("\n      <label class=\"field\">\n        <span class=\"field-label\">动态验证码 *</span>\n        <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\"\n          autocomplete=\"one-time-code\" placeholder=\"身份验证器中的 6 位数字\" required>\n        <span class=\"field-hint\">已启用两步验证，修改密码需要动态码（每个码只能用一次）</span>\n      </label>")}` : ''}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">修改密码</button>\n      </div>\n    </form>")}`);
   const form = dlg.querySelector('#passwordForm');
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -391,7 +379,7 @@ export function showTOTPDisableDialog() {
 }
 
 export function showRawToken(token, meta) {
-  const dlg = openDialog(tr("API 令牌已创建"), `${tr("\n    <p class=\"modal-sub\">明文只显示这一次，关闭后无法再次查看。请立即复制并保存到密钥管理系统。</p>\n    <pre class=\"code\" id=\"rawTokenText\" data-s=\"word-break:break-all\"></pre>\n    <p class=\"field-hint\">名称：")}${esc((meta && meta.name) || '')}${tr(" · 范围：")}${esc(((meta && meta.scopes) || []).join(', '))}${tr(" · 路径：")}${esc(((meta && meta.paths) || []).join(', ') || '全部')}${tr("</p>\n    <div class=\"form-actions\">\n      <button class=\"btn primary\" id=\"copyTokenBtn\" type=\"button\">复制令牌</button>\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n    </div>")}`);
+  const dlg = openDialog(tr("API 令牌已创建"), `${tr("\n    <p class=\"modal-sub\">明文只显示这一次，关闭后无法再次查看。请立即复制并保存到密钥管理系统。</p>\n    <pre class=\"code\" id=\"rawTokenText\" data-s=\"word-break:break-all\"></pre>\n    <p class=\"field-hint\">名称：")}${esc((meta && meta.name) || '')}${tr(" · 范围：")}${esc(((meta && meta.scopes) || []).join(', '))}${tr(" · 路径：")}${esc(((meta && meta.paths) || []).join(', ') || tr("全部"))}${tr("</p>\n    <div class=\"form-actions\">\n      <button class=\"btn primary\" id=\"copyTokenBtn\" type=\"button\">复制令牌</button>\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n    </div>")}`);
   dlg.querySelector('#rawTokenText').textContent = token;
   dlg.querySelector('#copyTokenBtn').onclick = async (e) => {
     try {

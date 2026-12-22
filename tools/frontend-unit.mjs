@@ -11,7 +11,7 @@
 import vm from 'node:vm';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -353,6 +353,92 @@ function testStatusI18n() {
     `entries=${Object.keys(dict).length} cjk=${cjkEn.slice(0, 3).join(' | ')} tpl=${badTpl.slice(0, 3).join(' | ')}`);
 }
 
+
+/* ---------------- 管理台多语言词典与 HTML 片段安全护栏 ---------------- */
+
+// v1.73.0 的英文词典由整段模板片段合成，曾把 id="restoreFile" 拆成
+// id="restore File"、生成器还把词典放在初始化之后（英文模式 ReferenceError）。
+// 这里锁定三条不变量：词典只收纯文本 key 且译文无中文/无属性片段；所有 tr()
+// 的含标签片段经切分再拼接必须逐字节一致；所有文本节点 key 都有译文。
+async function testAdminI18n() {
+  const i18nPath = path.join(dist, 'app-i18n.js');
+  const i18nSrc = fs.readFileSync(i18nPath, 'utf8');
+  const m = i18nSrc.match(/const EN = \{\r?\n([\s\S]*?)\r?\n\};\r?\n/);
+  const dict = {};
+  let badLines = 0;
+  if (m) {
+    for (const line of m[1].split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t) continue;
+      let i = 1;
+      while (i < t.length) {
+        if (t[i] === '\\') { i += 2; continue; }
+        if (t[i] === '"') break;
+        i++;
+      }
+      try {
+        const k = JSON.parse(t.slice(0, i + 1));
+        const v = JSON.parse(t.slice(i + 1).replace(/^:\s*/, '').replace(/,$/, ''));
+        dict[k] = v;
+      } catch (_) { badLines++; }
+    }
+  }
+  const n = Object.keys(dict).length;
+  ok('管理台英文词典可完整解析', !!m && badLines === 0 && n >= 1900, `entries=${n} bad=${badLines}`);
+
+  const CJK = /[\u4e00-\u9fff]/;
+  const CJK_PUNCT = /[\u3000-\u303f\uff01-\uff5e]/;
+  let htmlKeys = 0;
+  let badVals = 0;
+  for (const [k, v] of Object.entries(dict)) {
+    if (/<\/?[A-Za-z]|="/.test(k)) htmlKeys++;
+    if (!v || CJK.test(v) || CJK_PUNCT.test(v) || /(?:id|class|data-[\w-]+|placeholder|aria-label)="/.test(v) || /<\/?[A-Za-z][^>]*\s+[A-Za-z-]+="/.test(v)) badVals++;
+  }
+  ok('词典只含纯文本 key，译文无中文/无属性或标签改写',
+    n >= 1900 && htmlKeys === 0 && badVals === 0, `htmlKeys=${htmlKeys} badVals=${badVals}`);
+
+  const htmlMod = await import(pathToFileURL(path.join(dist, 'app-i18n-html.js')).href);
+  const adminFiles = fs.readdirSync(dist).filter((f) => /^app.*\.js$/.test(f) && f !== 'app-i18n.js' && f !== 'app-i18n-html.js');
+  let trCalls = 0;
+  let htmlCalls = 0;
+  let rtFail = 0;
+  const missing = new Set();
+  for (const f of adminFiles) {
+    const src = fs.readFileSync(path.join(dist, f), 'utf8');
+    for (const mm of src.matchAll(/(?<![A-Za-z0-9_$])tr\("((?:\\.|[^"\\])*)"\)/g)) {
+      const val = JSON.parse('"' + mm[1] + '"');
+      trCalls++;
+      if (/[<>"]/.test(val)) {
+        htmlCalls++;
+        if (htmlMod.htmlTranslateParts(val).map(([, p]) => p).join('') !== val) rtFail++;
+        for (const [kind, part] of htmlMod.htmlTranslateParts(val)) {
+          if (kind !== 'text') continue;
+          const t = part.trim();
+          if (CJK.test(t) && !dict[t]) missing.add(t);
+        }
+      } else if (CJK.test(val) && !dict[val]) {
+        missing.add(val);
+      }
+    }
+  }
+  ok('全部 tr() 含标签片段往返一致（标签与属性逐字节保留）',
+    trCalls >= 1500 && htmlCalls >= 500 && rtFail === 0, `calls=${trCalls} html=${htmlCalls} fail=${rtFail}`);
+  ok('全部 tr() 文本节点与纯文本 key 都有英文译文（100% 覆盖）',
+    missing.size === 0, `missing=${missing.size} ${[...missing].slice(0, 5).join(' | ')}`);
+
+  // 真实运行时行为：用 ?lang=en 导入 app-i18n.js（Node 下无 document，不触发外壳翻译）。
+  globalThis.location = { search: '?lang=en' };
+  globalThis.localStorage = { _v: {}, getItem(k) { return this._v[k] ?? null; }, setItem(k, v) { this._v[k] = String(v); } };
+  const mod = await import(pathToFileURL(i18nPath).href + '?t=' + Date.now());
+  const a = mod.tr('<div class="x" id="restoreFile">备份文件（.rcbk）</div>');
+  const b = mod.tr('" aria-label="在本页显示节点 ');
+  const c = mod.tr('未知文案XYZ');
+  ok('tr() 只翻译文本节点，id/class 等属性原样保留',
+    a === '<div class="x" id="restoreFile">Backup file (.rcbk)</div>', a);
+  ok('tr() 翻译属性值片段且不破坏引号', b === '" aria-label="Show node on this page ', b);
+  ok('tr() 未收录文案原样回退（不丢内容）', c === '未知文案XYZ', c);
+}
+
 /* ---------------- 主流程 ---------------- */
 
 console.log('前端纯逻辑单测：');
@@ -361,6 +447,8 @@ console.log('跨界面主题一致性：');
 testThemeConsistency();
 console.log('公开状态页多语言词典护栏：');
 testStatusI18n();
+console.log('管理台多语言词典与 HTML 片段安全护栏：');
+await testAdminI18n();
 console.log('文档一致性护栏：');
 testDocsGuard();
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

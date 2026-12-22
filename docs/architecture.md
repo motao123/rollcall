@@ -298,3 +298,28 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 - **主题市场**：`themes/index.json`（`tools/theme-registry.mjs` 生成，digest = SHA256(Σ path+"\n"+content+"\n")），`cmd/theme/market.go` 的 `search` / `install` 只接受固定文件集合，摘要不符/校验失败即回滚。
 - **按页监控与徽章**：`/monitor/<slug>` 在 HTML 注入 `data-status-page`，`monitor.js` 以 `STATUS_PATH` 切换 API/详情/SSE；`/status/<slug>/badge.svg` 复用 `handleStatusBadgePage`；`withStatusDomainRoot` 增加 `/monitor` 与 `/badge.svg`。
 - **Agent 平台**：`collect/collect_bsd.go`（darwin/freebsd：kern.cp_time、vm.loadavg、页计数、vm.swapusage、statfs、kern.boottime）与 `collect_bsd_parse.go`（解析函数跨平台单测）；`collect_other.go` 收窄为其余平台占位。
+
+## 23. v1.73.1 英文管理台模板安全修复、Windows SMART、SQLite 变体与实机验证
+
+- **英文管理台 i18n 根因与修复**：v1.73.0 的 AST 包裹把含 HTML 的模板片段整段交给 `tr()`，词典由整段字符串合成，导致英文模式下
+  `id="restoreFile"` 被拆成 `id="restore File"`、`data-*` / `class` 被改写；同时 `const EN` 位于模块初始化之后，英文模式加载即
+  `ReferenceError: Cannot access 'EN' before initialization`（中文模式因 `tr` 提前返回未暴露）。v1.73.1 新增 `dist/app-i18n-html.js`
+  的片段感知切分器：按状态机区分标签 / 属性值 / 文本，`tr()` 只翻译标签间文本节点与 `placeholder` / `title` / `aria-label` /
+  `aria-roledescription` 白名单属性值，标签与其余属性逐字节保留；支持片段从属性值中间开始 / 结束（前一个表达式在属性内）。
+  `dist/app-i18n.js` 的运行时初始化移到 `const EN` 之后；`.auth/extract_keys.mjs` 用同一模块提取纯文本 key，
+  `.auth/wrap_admin_i18n_tpl.mjs` 二次包裹模板表达式内部的中文字面量与嵌套模板。词典重建为 2000 条纯文本 key（全部 `tr()` 文本节点
+  100% 覆盖、无中文 / 中文标点 / 属性片段残留）；`tools/frontend-unit.mjs` 新增护栏：逐条断言 650+ 含标签 `tr()` 片段
+  `join(parts) === input`、缺译文数为 0、词典无 HTML key、`tr()` 实机行为（Node 中 `?lang=en` 导入）。
+- **管理台英文交互验证**：真实浏览器在 `?lang=en` 下遍历 overview / nodes / compare / services / alerts / assets / statuspage / audit /
+  settings / account，设置页 7 个页签逐个切换，断言 `restoreFile` / `saveNotify` / `backupBtn` / `teamAddBtn` / `samlTestBtn` /
+  `themePreview` 等 16 个关键 id 全部存在、无 JS 运行时错误、登录层英文可渲染、中文模式无回归。
+- **Windows SMART**：`collect/smart_windows.go`（只读 DeviceIoControl：`IOCTL_STORAGE_QUERY_PROPERTY` 取 `STORAGE_DEVICE_DESCRIPTOR`
+  与 NVMe Health Log LID=0x02；`SMART_RCV_DRIVE_DATA` 取 ATA SMART READ DATA）与 `smart_windows_parse.go`（跨平台纯解析单测）；
+  物理盘以最小访问权限（0）打开即可读 NVMe 健康，ATA 透传才需管理员 / 服务权限；`Collect` 写入 `Metrics.Disks`，
+  `DetectCaps` 仅在真正读到盘时上报 `smart`。实机验证（Windows 11 + 2 块 NVMe，非管理员）：型号、温度、通电小时、寿命消耗均正确。
+- **CI 实机验证**：新增 `macos-agent`（`macos-latest`：`go test -run TestCollectLiveBSD ./internal/collect/` + 构建运行 darwin Agent）
+  与 `freebsd-agent`（Ubuntu 交叉编译 `go test -c` 与 FreeBSD Agent，经 `vmactions/freebsd-vm` 在 FreeBSD VM 内运行）
+  两个 job；`release` job 的 `needs` 加入二者。Windows job 新增 `TestCollectLiveWindows`（核心指标 + 磁盘健康校验）。
+- **SQLite 变体**：Makefile 新增 `sqlite` 目标与 `cross_build_sqlite` 宏，`linux` 目标增加 4 架构 `rollcall-server-sqlite-linux-*`
+  （校验和 27 → 31 行），`sign-release` 为 8 个服务端二进制生成签名；CI test job 增加 `go test -tags sqlite ./internal/store/`，
+  包含 `TestSQLiteScaleManyNodesRestart`（40 节点 × 2880 点，约 11.5 万点，写入 + 落盘 + 关闭重开逐节点核对）。

@@ -7,8 +7,10 @@
 //
 // 已覆盖：CPU、内存、系统盘（SystemDrive）、负载近似
 // （CPU 使用率 × 核数）、运行时长、进程数、TCP 连接数、按网卡汇总的收发字节、
-// 提交内存（Swap 近似）、最佳努力的磁盘 IO 字节。
-// 未覆盖：温度、steal/iowait（Windows 没有稳定的标准库友好接口）。
+// 提交内存（Swap 近似）、最佳努力的磁盘 IO 字节、磁盘健康摘要
+// （v1.73.1 起：NVMe SMART/Health Log 与 ATA SMART READ DATA，仅只读 ioctl）。
+// 未覆盖：CPU 温度、steal/iowait（Windows 没有稳定的标准库友好接口；
+// 磁盘温度随 SMART 摘要里的 disks[].tempC 上报）。
 //
 // v1.59.0 改进：
 //   - 网卡计数改用 GetIfTable2 的 64 位累计字节（MIB_IF_ROW2），不再有 32 位
@@ -194,7 +196,14 @@ func New() *Collector { return &Collector{} }
 func Supported() bool { return true }
 
 // DetectCaps 返回可选采集能力：Windows 不采集温度，故无能力项。
-func DetectCaps() []string { return nil }
+// DetectCaps 返回可选采集能力：v1.73.1 起在能读到物理盘 SMART/NVMe 健康日志时
+// 上报 "smart"（与 Linux 同口径：真读到数据才算具备能力）；Windows 无统一温度接口。
+func DetectCaps() []string {
+	if windowsSmartCapable() {
+		return []string{"smart"}
+	}
+	return nil
+}
 
 // Host 返回静态系统信息（仅首次读取）。
 func (c *Collector) Host() model.HostInfo {
@@ -573,6 +582,7 @@ func (c *Collector) Collect() model.Metrics {
 	m.TCPConn = tcpConnCount()
 	m.NetRx, m.NetTx, m.NICs = netStats()
 	m.DiskReadBytes, m.DiskWriteBytes = diskIOBytes()
+	m.Disks = readSMARTDisksWindows()
 	// Windows 没有 POSIX load average：用「CPU 使用率 × 核数」作为可比较的近似，
 	// 让 load/load5/load15 规则至少不会因为恒为 0 而永远沉默。
 	load := m.CPUPct / 100 * float64(runtime.NumCPU())

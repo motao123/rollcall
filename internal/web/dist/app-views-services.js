@@ -22,7 +22,7 @@ function serviceCompareSection(data) {
     body = `${tr("<div class=\"table-wrap\"><table class=\"services-table svc-compare-table\">\n      <thead><tr><th>探测</th><th>归属节点</th><th>类型</th><th>目标</th><th>状态</th>\n        <th class=\"num\" title=\"最近一次探测的往返延迟\">延迟</th><th class=\"num\" title=\"ICMP 探测的丢包率与延迟抖动\">丢包 / 抖动</th><th class=\"num\" title=\"HTTPS 目标的证书剩余天数\">证书</th><th class=\"num\" title=\"最近 24 小时探测成功率\">24 小时可用率</th></tr></thead>\n      <tbody>")}${groups.map(serviceCompareGroupHTML).join('')}</tbody>
     </table></div>`;
   }
-  return `${tr("<section class=\"section\">\n    <div class=\"section-head\">\n      <h2 class=\"section-title\">同目标并排</h2>\n      ")}${sectionActions(`${groups.length} 组 · 同一主机的多条探测`)}
+  return `${tr("<section class=\"section\">\n    <div class=\"section-head\">\n      <h2 class=\"section-title\">同目标并排</h2>\n      ")}${sectionActions(`${groups.length}${tr(" 组 · 同一主机的多条探测")}`)}
     </div>
     <p class="section-note">${esc(note)}</p>
     ${body}
@@ -92,25 +92,25 @@ export async function viewServices() {
   const vSummary = (vantages && vantages.summary) || {};
   state.data.nodes = nodes;
   const list = svcs.filter((s) => matchesSearch([s.name, s.target, s.type, s.enabled === false ? tr("已停用") : '']));
-  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">服务探测</h2>\n        ")}${sectionActions(`${list.length}/${svcs.length} 个目标 · 由服务端主动探测`, canManage ? '<button class="btn sm primary" id="svcAdd">＋ 新增探测</button>' : '')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"services-table\" data-page-size=\"10\">\n        <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th>\n          <th class=\"num\" title=\"最近一次探测的往返延迟\">延迟</th><th class=\"num\" title=\"ICMP 探测的丢包率与延迟抖动\">丢包 / 抖动</th><th class=\"num\" title=\"HTTPS 目标的证书剩余天数\">证书</th><th class=\"num\" title=\"最近 24 小时探测成功率\">24 小时可用率</th><th>最近 2 小时</th>\n          <th title=\"由独立部署的多视角探测 worker 从其他网络位置上报的结果（与左侧「状态」列的服务端视角不同）\">外部视角</th>")}${canManage ? '<th class="num">操作</th>' : ''}</tr></thead>
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">服务探测</h2>\n        ")}${sectionActions(`${list.length}/${svcs.length}${tr(" 个目标 · 由服务端主动探测")}`, canManage ? tr("<button class=\"btn sm primary\" id=\"svcAdd\">＋ 新增探测</button>") : '')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"services-table\" data-page-size=\"10\">\n        <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th>\n          <th class=\"num\" title=\"最近一次探测的往返延迟\">延迟</th><th class=\"num\" title=\"ICMP 探测的丢包率与延迟抖动\">丢包 / 抖动</th><th class=\"num\" title=\"HTTPS 目标的证书剩余天数\">证书</th><th class=\"num\" title=\"最近 24 小时探测成功率\">24 小时可用率</th><th>最近 2 小时</th>\n          <th title=\"由独立部署的多视角探测 worker 从其他网络位置上报的结果（与左侧「状态」列的服务端视角不同）\">外部视角</th>")}${canManage ? tr("<th class=\"num\">操作</th>") : ''}</tr></thead>
         <tbody>${list.map((s) => {
           const spark = (s.spark || []).slice(-120).map((p) => p[1]);
           const up = s.uptime || 0;
           const cd = s.certDays;
           const enabled = s.enabled !== false;
           const certCell = cd === 0
-            ? '<span class="badge crit">已过期</span>'
+            ? tr("<span class=\"badge crit\">已过期</span>")
             : cd > 0
-              ? `<span class="badge ${cd <= 14 ? 'crit' : cd <= 30 ? 'warn' : 'mute'}">${cd} 天</span>`
+              ? `<span class="badge ${cd <= 14 ? 'crit' : cd <= 30 ? 'warn' : 'mute'}">${cd}${tr(" 天</span>")}`
               : '—';
           const loss = Number(s.lossPct || 0);
           const jitter = Number(s.jitterMs || 0);
           const vs = vSummary[s.id];
           const vCell = vs && vs.total > 0
-            ? `<span class="badge ${vs.down === 0 ? 'ok' : vs.ok > 0 ? 'warn' : 'crit'}" title="${esc((vs.results || []).map((r) => (r.workerName || r.workerId) + '：' + (r.ok ? '可达 ' + (r.latencyMs || 0) + 'ms' : '失败')).join('；'))}">${vs.ok}/${vs.total}${vs.down === 0 ? ' 可达' : ' 异常'}</span>`
-            : '<span class="state-text" title="尚无外部 worker 上报该服务结果">—</span>';
+            ? `<span class="badge ${vs.down === 0 ? 'ok' : vs.ok > 0 ? 'warn' : 'crit'}" title="${esc((vs.results || []).map((r) => (r.workerName || r.workerId) + '：' + (r.ok ? tr("可达 ") + (r.latencyMs || 0) + 'ms' : tr("失败"))).join('；'))}">${vs.ok}/${vs.total}${vs.down === 0 ? tr(" 可达") : tr(" 异常")}</span>`
+            : tr("<span class=\"state-text\" title=\"尚无外部 worker 上报该服务结果\">—</span>");
           return `<tr>
-            <td><span class="dot ${!enabled ? 'off' : s.ok ? 'ok' : 'crit'}"></span>${enabled ? '' : ' <span class="badge mute">已停用</span>'}</td>
+            <td><span class="dot ${!enabled ? 'off' : s.ok ? 'ok' : 'crit'}"></span>${enabled ? '' : tr(" <span class=\"badge mute\">已停用</span>")}</td>
             <td class="strong" title="${esc(s.name)}">${esc(s.name)}</td>
             <td><span class="badge mute">${esc(s.type.toUpperCase())}</span></td>
             <td class="mono target-cell" title="${esc(s.target)}">${esc(s.target)}</td>
@@ -121,15 +121,12 @@ export async function viewServices() {
             <td class="spark-cell"><div class="spark-box">${sparkline(spark, s.ok ? 'var(--ok)' : 'var(--crit)', 22)}</div></td>
             <td>${vCell}</td>
             ${canManage ? `<td class="num"><div class="row-actions">
-              <button class="btn tiny" data-svc-test="${esc(s.id)}">检测</button>
-              <button class="btn tiny" data-svc-edit="${esc(s.id)}">编辑</button>
-              <button class="btn tiny" data-svc-toggle="${esc(s.id)}">${enabled ? '停用' : '启用'}</button>
-              <button class="btn tiny danger" data-svc-del="${esc(s.id)}">删除</button>
-            </div></td>` : ''}
+              <button class="btn tiny" data-svc-test="${esc(s.id)}${tr("\">检测</button>\n              <button class=\"btn tiny\" data-svc-edit=\"")}${esc(s.id)}${tr("\">编辑</button>\n              <button class=\"btn tiny\" data-svc-toggle=\"")}${esc(s.id)}">${enabled ? tr("停用") : tr("启用")}</button>
+              <button class="btn tiny danger" data-svc-del="${esc(s.id)}${tr("\">删除</button>\n            </div></td>")}` : ''}
           </tr>`;
         }).join('') || `<tr><td colspan="${canManage ? 11 : 10}" class="cell-empty">${state.search
-          ? emptyForSearch('服务')
-          : emptyStateHTML('还没有探测目标', { hint: '添加 HTTP / TCP / DNS / ICMP 目标后，系统会按间隔主动探测可用性、延迟与证书到期。' })}</td></tr>`}</tbody>
+          ? emptyForSearch(tr("服务"))
+          : emptyStateHTML(tr("还没有探测目标"), { hint: tr("添加 HTTP / TCP / DNS / ICMP 目标后，系统会按间隔主动探测可用性、延迟与证书到期。") })}</td></tr>`}</tbody>
       </table></div>
     </section>
     ${serviceCompareSection(svcCompare)}`;
@@ -192,7 +189,7 @@ export async function testServiceNow(svc, btn) {
     try {
       const r = await adminApi('/api/admin/services/' + encodeURIComponent(svc.id) + '/test', { method: 'POST' });
       if (!r.ok) {
-        toast(`${svc.name}${tr(" 检测失败：")}${r.detail || '目标不可达'}`, 'err');
+        toast(`${svc.name}${tr(" 检测失败：")}${r.detail || tr("目标不可达")}`, 'err');
         return;
       }
       const bits = [tr("连通正常")];
@@ -210,17 +207,17 @@ export async function testServiceNow(svc, btn) {
 export function openServiceDialog(svc, nodes, after) {
   const editing = !!svc;
   const headersText = Object.entries(svc?.headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
-  const dlg = openDialog(editing ? tr("编辑探测目标") : tr("新增探测目标"), `${tr("\n    <p class=\"modal-sub\">HTTP/HTTPS 会同时校验证书，并支持自定义方法、请求头、请求体与响应断言；TCP/DNS 只判断连通性；ICMP 测的是「机器在不在线 + 往返延迟」（仅 IPv4，需控制端内核允许非特权 ping）。间隔最小 10 秒。</p>\n    <form id=\"svcDialogForm\" class=\"form-grid\">\n      ")}${field('名称', 'name', svc?.name || '', { required: true, placeholder: '例如 example.com' })}
-      ${selectField('类型', 'type', svc?.type || 'https', [{ v: 'https', t: 'HTTPS' }, { v: 'http', t: 'HTTP' }, { v: 'tcp', t: 'TCP' }, { v: 'dns', t: 'DNS' }, { v: 'icmp', t: 'ICMP（ping）' }])}
-      ${field('目标', 'target', svc?.target || '', { required: true, placeholder: 'https://example.com / 1.2.3.4:3306 / 1.1.1.1（ICMP 只填主机）' })}
-      ${field('间隔（秒）', 'interval', String(svc?.interval || 60), { type: 'number', min: 10, max: 86400, title: '请输入 10–86400 之间的秒数', hint: '10–86400 秒' })}
-      ${selectField('请求方法', 'method', svc?.method || 'GET', [{ v: 'GET', t: 'GET' }, { v: 'HEAD', t: 'HEAD' }, { v: 'POST', t: 'POST' }])}${tr("\n      <div class=\"field\">\n        <span class=\"field-label\">请求头（仅 HTTP/HTTPS，可选）</span>\n        <textarea name=\"headers\" rows=\"2\" placeholder=\"每行一个 Name: value，例如 Authorization: Bearer ...\">")}${esc(headersText)}${tr("</textarea>\n        <span class=\"field-hint\">最多 20 个、总长 ≤8KB；以明文保存在服务端快照，勿填长期高权限凭据</span>\n      </div>\n      <div class=\"field\">\n        <span class=\"field-label\">请求体（仅 POST，可选，≤4KB）</span>\n        <textarea name=\"reqBody\" rows=\"2\" placeholder='例如 {\"ping\":true}'>")}${esc(svc?.body || '')}</textarea>
+  const dlg = openDialog(editing ? tr("编辑探测目标") : tr("新增探测目标"), `${tr("\n    <p class=\"modal-sub\">HTTP/HTTPS 会同时校验证书，并支持自定义方法、请求头、请求体与响应断言；TCP/DNS 只判断连通性；ICMP 测的是「机器在不在线 + 往返延迟」（仅 IPv4，需控制端内核允许非特权 ping）。间隔最小 10 秒。</p>\n    <form id=\"svcDialogForm\" class=\"form-grid\">\n      ")}${field(tr("名称"), 'name', svc?.name || '', { required: true, placeholder: tr("例如 example.com") })}
+      ${selectField(tr("类型"), 'type', svc?.type || 'https', [{ v: 'https', t: 'HTTPS' }, { v: 'http', t: 'HTTP' }, { v: 'tcp', t: 'TCP' }, { v: 'dns', t: 'DNS' }, { v: 'icmp', t: 'ICMP（ping）' }])}
+      ${field(tr("目标"), 'target', svc?.target || '', { required: true, placeholder: tr("https://example.com / 1.2.3.4:3306 / 1.1.1.1（ICMP 只填主机）") })}
+      ${field(tr("间隔（秒）"), 'interval', String(svc?.interval || 60), { type: 'number', min: 10, max: 86400, title: tr("请输入 10–86400 之间的秒数"), hint: tr("10–86400 秒") })}
+      ${selectField(tr("请求方法"), 'method', svc?.method || 'GET', [{ v: 'GET', t: 'GET' }, { v: 'HEAD', t: 'HEAD' }, { v: 'POST', t: 'POST' }])}${tr("\n      <div class=\"field\">\n        <span class=\"field-label\">请求头（仅 HTTP/HTTPS，可选）</span>\n        <textarea name=\"headers\" rows=\"2\" placeholder=\"每行一个 Name: value，例如 Authorization: Bearer ...\">")}${esc(headersText)}${tr("</textarea>\n        <span class=\"field-hint\">最多 20 个、总长 ≤8KB；以明文保存在服务端快照，勿填长期高权限凭据</span>\n      </div>\n      <div class=\"field\">\n        <span class=\"field-label\">请求体（仅 POST，可选，≤4KB）</span>\n        <textarea name=\"reqBody\" rows=\"2\" placeholder='例如 {\"ping\":true}'>")}${esc(svc?.body || '')}</textarea>
       </div>
-      ${field('断言：包含关键字', 'assertKeyword', svc?.assertKeyword || '', { maxlength: 256, placeholder: '例如 "status":"ok"', hint: '响应体前 64KB 必须包含该文本；留空不校验' })}
-      ${field('断言：JSON 路径', 'assertJsonPath', svc?.assertJsonPath || '', { maxlength: 256, placeholder: 'data.ok 或 items.0.status', hint: '点路径，数组用下标；留空不校验' })}
-      ${field('断言：JSON 期望值', 'assertJsonEquals', svc?.assertJsonEquals || '', { maxlength: 256, placeholder: 'true', hint: '填写后要求路径值等于该文本；留空只判断路径存在' })}
-      ${selectField('归属节点', 'nodeId', svc?.nodeId || '', [{ v: '', t: '不关联' }].concat(nodes.map((n) => ({ v: n.id, t: n.name }))))}
-      ${checkbox('启用探测', 'enabled', editing ? svc.enabled !== false : true)}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">")}${editing ? '保存修改' : '添加'}</button>
+      ${field(tr("断言：包含关键字"), 'assertKeyword', svc?.assertKeyword || '', { maxlength: 256, placeholder: tr("例如 \"status\":\"ok\""), hint: tr("响应体前 64KB 必须包含该文本；留空不校验") })}
+      ${field(tr("断言：JSON 路径"), 'assertJsonPath', svc?.assertJsonPath || '', { maxlength: 256, placeholder: tr("data.ok 或 items.0.status"), hint: tr("点路径，数组用下标；留空不校验") })}
+      ${field(tr("断言：JSON 期望值"), 'assertJsonEquals', svc?.assertJsonEquals || '', { maxlength: 256, placeholder: 'true', hint: tr("填写后要求路径值等于该文本；留空只判断路径存在") })}
+      ${selectField(tr("归属节点"), 'nodeId', svc?.nodeId || '', [{ v: '', t: tr("不关联") }].concat(nodes.map((n) => ({ v: n.id, t: n.name }))))}
+      ${checkbox(tr("启用探测"), 'enabled', editing ? svc.enabled !== false : true)}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">")}${editing ? tr("保存修改") : tr("添加")}</button>
       </div>
     </form>`);
   const form = dlg.querySelector('#svcDialogForm');

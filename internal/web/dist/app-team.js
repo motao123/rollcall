@@ -29,17 +29,15 @@ function roleOptionsFor(customRoles) {
 function teamFormHTML(m, options) {
   const editing = !!m;
   return `${tr("<form id=\"teamForm\" class=\"form-stack\">\n    <div class=\"grid-2\">\n      <label class=\"field\">\n        <span class=\"field-label\">用户名")}${editing ? '' : ' *'}</span>
-        <input type="text" name="username" value="${esc(m ? m.username : '')}" maxlength="32" ${editing ? 'readonly' : 'required'}${tr(" placeholder=\"例如 alice\" autocomplete=\"off\">\n        <span class=\"field-hint\">2–32 位字母、数字、点、下划线或连字符，以字母或数字开头；创建后不可修改</span>\n      </label>\n      ")}${field('邮箱（可选，可用于登录）', 'email', m ? (m.email || '') : '', { hint: '同一邮箱不能与主账号或其他成员重复' })}
+        <input type="text" name="username" value="${esc(m ? m.username : '')}" maxlength="32" ${editing ? 'readonly' : 'required'}${tr(" placeholder=\"例如 alice\" autocomplete=\"off\">\n        <span class=\"field-hint\">2–32 位字母、数字、点、下划线或连字符，以字母或数字开头；创建后不可修改</span>\n      </label>\n      ")}${field(tr("邮箱（可选，可用于登录）"), 'email', m ? (m.email || '') : '', { hint: tr("同一邮箱不能与主账号或其他成员重复") })}
     </div>
     <div class="grid-2">
-      ${selectField('角色', 'role', m ? m.role : 'viewer', options || ROLE_OPTIONS)}
+      ${selectField(tr("角色"), 'role', m ? m.role : 'viewer', options || ROLE_OPTIONS)}
       ${editing
-    ? `<div class="field"><span class="field-label">状态</span>
-          <label class="check"><input type="checkbox" name="disabled" ${m && m.disabled ? 'checked' : ''}><span>禁用该账号（立即无法登录，旧会话失效）</span></label>
-        </div>`
-    : field('初始密码 *', 'password', '', { type: 'password', required: true, placeholder: '至少 10 位', hint: '成员首次登录用；之后可在列表中重置' })}
+    ? `${tr("<div class=\"field\"><span class=\"field-label\">状态</span>\n          <label class=\"check\"><input type=\"checkbox\" name=\"disabled\" ")}${m && m.disabled ? 'checked' : ''}${tr("><span>禁用该账号（立即无法登录，旧会话失效）</span></label>\n        </div>")}`
+    : field(tr("初始密码 *"), 'password', '', { type: 'password', required: true, placeholder: tr("至少 10 位"), hint: tr("成员首次登录用；之后可在列表中重置") })}
     </div>
-    ${editing ? '<p class="field-hint">修改角色、邮箱或禁用状态后，该成员已登录的会话立即失效，需要用新角色重新登录。</p>' : ''}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">")}${editing ? '保存修改' : '创建成员'}</button>
+    ${editing ? tr("<p class=\"field-hint\">修改角色、邮箱或禁用状态后，该成员已登录的会话立即失效，需要用新角色重新登录。</p>") : ''}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">")}${editing ? tr("保存修改") : tr("创建成员")}</button>
     </div>
   </form>`;
 }
@@ -85,7 +83,7 @@ function openTeamUserDialog(member, options) {
 // openTeamPasswordDialog 为成员重置密码（提交后旧会话立即失效）。
 function openTeamPasswordDialog(member) {
   const dlg = openDialog(`${tr("重置密码：")}${member.username}`, `<form id="teamPwdForm" class="form-stack">
-    ${field('新密码 *', 'password', '', { type: 'password', required: true, placeholder: '至少 10 位', hint: '保存后该成员已登录的会话立即失效，需用新密码重新登录' })}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">重置密码</button>\n    </div>\n  </form>")}`);
+    ${field(tr("新密码 *"), 'password', '', { type: 'password', required: true, placeholder: tr("至少 10 位"), hint: tr("保存后该成员已登录的会话立即失效，需用新密码重新登录") })}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">重置密码</button>\n    </div>\n  </form>")}`);
   const form = dlg.querySelector('#teamPwdForm');
   form.onsubmit = async (ev) => {
     ev.preventDefault();

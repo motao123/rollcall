@@ -43,11 +43,11 @@ export function bindWebhookUI() {
     box.innerHTML = `${tr("<div class=\"table-wrap\"><table class=\"wh-delivery-table\">\n      <thead><tr><th>时间</th><th>订阅</th><th>事件</th><th class=\"num\">尝试</th><th>结果</th><th>详情</th></tr></thead>\n      <tbody>")}${deliveries.slice(0, 20).map((d) => `<tr>
         <td class="mono" data-s="font-size:11.5px">${esc(clock(d.ts))}</td>
         <td class="strong">${esc(d.subName || d.subId)}</td>
-        <td>${esc(d.type === 'webhook.test' ? '测试事件' : eventLabel(d.type))}<div class="field-hint mono" data-s="font-size:11px">${esc(d.id || '')}</div></td>
+        <td>${esc(d.type === 'webhook.test' ? tr("测试事件") : eventLabel(d.type))}<div class="field-hint mono" data-s="font-size:11px">${esc(d.id || '')}</div></td>
         <td class="num mono">#${esc(String(d.attempt || 1))}</td>
         <td>${d.ok
-          ? `<span class="badge ok">成功 ${esc(String(d.status || 200))}</span><div class="field-hint">${esc(String(d.durationMs || 0))}ms</div>`
-          : `<span class="badge crit">失败${d.status ? ' ' + esc(String(d.status)) : ''}</span><div class="field-hint">${esc(String(d.durationMs || 0))}ms</div>`}</td>
+          ? `${tr("<span class=\"badge ok\">成功 ")}${esc(String(d.status || 200))}</span><div class="field-hint">${esc(String(d.durationMs || 0))}ms</div>`
+          : `${tr("<span class=\"badge crit\">失败")}${d.status ? ' ' + esc(String(d.status)) : ''}</span><div class="field-hint">${esc(String(d.durationMs || 0))}ms</div>`}</td>
         <td data-s="font-size:11.5px;word-break:break-word">${d.error ? esc(d.error) : '—'}</td>
       </tr>`).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">失败会按 10 秒 / 1 分钟 / 5 分钟 / 15 分钟退避重试，最多 5 次；同一事件的重试共用事件 ID（<code>X-Rollcall-Delivery</code>），接收方可据此幂等去重。此处仅保留最近 60 条尝试，重启后清空。</p>")}`;
   };
@@ -58,17 +58,13 @@ export function bindWebhookUI() {
       return;
     }
     panel.innerHTML = `${tr("<div class=\"table-wrap\"><table class=\"wh-table\">\n      <thead><tr><th>状态</th><th>名称</th><th>订阅地址</th><th>事件</th><th class=\"num\">操作</th></tr></thead>\n      <tbody>")}${subs.map((it) => `<tr>
-        <td>${it.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge mute">已停用</span>'}</td>
+        <td>${it.enabled ? tr("<span class=\"badge ok\">启用</span>") : tr("<span class=\"badge mute\">已停用</span>")}</td>
         <td class="strong">${esc(it.name)}</td>
         <td><span class="mono" data-s="font-size:11.5px;word-break:break-all">${esc(it.url)}</span></td>
         <td>${evSummary(it.events)}</td>
         <td class="num"><div class="row-actions">
-          <button class="btn tiny" type="button" data-wh-test="${esc(it.id)}">测试</button>
-          <button class="btn tiny" type="button" data-wh-edit="${esc(it.id)}">编辑</button>
-          <button class="btn tiny" type="button" data-wh-toggle="${esc(it.id)}">${it.enabled ? '停用' : '启用'}</button>
-          <button class="btn tiny danger" type="button" data-wh-del="${esc(it.id)}">删除</button>
-        </div></td>
-      </tr>`).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">每个事件以 JSON POST 发送到订阅地址：请求体为 <code>{id,type,ts,data}</code>，签名头为 <code>X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + \".\" + 请求体))</code>，时间戳在 <code>X-Rollcall-Timestamp</code>，事件类型在 <code>X-Rollcall-Event</code>。响应 2xx 视为送达，不跟随重定向。</p>")}`;
+          <button class="btn tiny" type="button" data-wh-test="${esc(it.id)}${tr("\">测试</button>\n          <button class=\"btn tiny\" type=\"button\" data-wh-edit=\"")}${esc(it.id)}${tr("\">编辑</button>\n          <button class=\"btn tiny\" type=\"button\" data-wh-toggle=\"")}${esc(it.id)}">${it.enabled ? tr("停用") : tr("启用")}</button>
+          <button class="btn tiny danger" type="button" data-wh-del="${esc(it.id)}${tr("\">删除</button>\n        </div></td>\n      </tr>")}`).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">每个事件以 JSON POST 发送到订阅地址：请求体为 <code>{id,type,ts,data}</code>，签名头为 <code>X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + \".\" + 请求体))</code>，时间戳在 <code>X-Rollcall-Timestamp</code>，事件类型在 <code>X-Rollcall-Event</code>。响应 2xx 视为送达，不跟随重定向。</p>")}`;
   };
   const load = async () => {
     try {
@@ -90,9 +86,9 @@ export function bindWebhookUI() {
             </label>`).join('')}
           </div>
         </div>
-        <label class="field"><span class="field-label">${isEdit ? '签名密钥（留空保持不变）' : '签名密钥（可选，留空自动生成 48 位随机密钥）'}</span>
-          <input name="secret" maxlength="128" autocomplete="off" placeholder="${isEdit ? '留空保持不变；需要换新密钥请点「重置密钥」' : '至少 8 个字符，与服务端共享的 HMAC 密钥'}${tr("\">\n          <span class=\"field-hint\">接收方用同一密钥校验签名，确认请求来自本实例且未被篡改。</span>\n        </label>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? '保存修改' : '创建订阅'}</button>
-          ${isEdit ? '<button class="btn" type="button" id="whCopySecretBtn">复制现有密钥</button><button class="btn" type="button" id="whRotateBtn">重置密钥</button>' : ''}${tr("\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
+        <label class="field"><span class="field-label">${isEdit ? tr("签名密钥（留空保持不变）") : tr("签名密钥（可选，留空自动生成 48 位随机密钥）")}</span>
+          <input name="secret" maxlength="128" autocomplete="off" placeholder="${isEdit ? tr("留空保持不变；需要换新密钥请点「重置密钥」") : tr("至少 8 个字符，与服务端共享的 HMAC 密钥")}${tr("\">\n          <span class=\"field-hint\">接收方用同一密钥校验签名，确认请求来自本实例且未被篡改。</span>\n        </label>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? tr("保存修改") : tr("创建订阅")}</button>
+          ${isEdit ? tr("<button class=\"btn\" type=\"button\" id=\"whCopySecretBtn\">复制现有密钥</button><button class=\"btn\" type=\"button\" id=\"whRotateBtn\">重置密钥</button>") : ''}${tr("\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
     dlg.querySelector('#whForm').onsubmit = async (e) => {
       e.preventDefault();
       const form = e.target;

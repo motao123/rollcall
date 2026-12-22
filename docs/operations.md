@@ -517,6 +517,23 @@ curl -s -X POST -H "X-Admin-Token: $TOKEN" http://127.0.0.1:19080/api/admin/back
 
 ---
 
+### 可选 SQLite 后端（v1.73.0+；v1.73.1 起发布预编译变体）
+
+默认构建不含任何第三方依赖，状态用 `state.json` / `history.json` / 序列分片文件保存。需要单文件数据库时改用 SQLite 变体
+（`modernc.org/sqlite`，纯 Go 无 CGO）：
+
+- **取得二进制**：Release 资产 `rollcall-server-sqlite-linux-<arch>`（amd64 / arm64 / arm / 386，均附 `.sig` 发行签名）；
+  或源码 `make sqlite`（本机） / `make linux`（`dist/rollcall-server-sqlite-linux-*`）。二进制比标准版大约 4MB。
+- **启用**：启动参数 `-sqlite /opt/rollcall/data/rollcall.db` 或环境变量 `ROLLCALL_SQLITE=/opt/rollcall/data/rollcall.db`。
+- **首次迁移**：首次以 `-sqlite` 启动会把现有文件后端数据（state / history / 各节点序列点）导入 `kv` 与 `series_points` 表；
+  旧的 `state.json` / `history.json` / 分片文件保持原样用于回退。之后标准版与 SQLite 版**不要交叉运行**：SQLite 版的写入只进 `rollcall.db`，
+  回退前请停服确认；直接换回标准版会回到迁移时刻的旧数据。
+- **运行特性**：单连接 + WAL + `busy_timeout=5000`，写入由服务端 `saveMu` 串行；`Save` 写 `kv`（state/history），
+  `FlushSeries` 逐节点 `INSERT … ON CONFLICT(node_id, ts) DO UPDATE`；节点删除/重建时清理孤儿序列点；同一秒重复上报覆盖旧点。
+- **规模验证**：CI 在 `go test -tags sqlite ./internal/store/` 中运行 40 节点 × 2880 点（满 24h 原始环，约 11.5 万点）的写入、
+  落盘、重开恢复回归（开发机实测写入约 1.1s、重开恢复约 0.4s）；仍建议上线前用你的真实数据目录演练一次迁移与回退。
+- **备份**：面板加密备份仍可用（备份内容来自内存态）；如需冷备 SQLite 文件，请停服后复制 `rollcall.db`、`rollcall.db-wal`、`rollcall.db-shm`。
+
 ## 4. 账号、会话与令牌管理
 
 ### 管理员账号
