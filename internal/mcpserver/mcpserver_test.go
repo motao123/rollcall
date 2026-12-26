@@ -173,9 +173,9 @@ func TestToolsCallValidation(t *testing.T) {
 	}
 	// v1.76.0 新增只读工具均应有正常返回
 	for name, want := range map[string]string{
-		"list_rules":     `"metric": "cpu"`,
-		"list_renewals":  `"currency": "USD"`,
-		"get_compare":    `"summary": {`,
+		"list_rules":         `"metric": "cpu"`,
+		"list_renewals":      `"currency": "USD"`,
+		"get_compare":        `"summary": {`,
 		"get_overview_trend": `"points": 3`,
 	} {
 		r := callLine(s, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"`+name+`"}}`)

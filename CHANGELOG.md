@@ -45,6 +45,18 @@
   `internal/web/service_v4_test.go`（API 保存 / 合并 / 清空 / 归一 / 非法值 400 / 全类型 ipVersion）、
   `internal/notify/channels_v176_test.go`（三个新通道请求体 / 平台错误码 / 校验）、`internal/mcpserver/mcpserver_test.go`（11 个工具与新增工具调用、趋势 range 校验）。
 - **文档**：README / README_EN（功能清单、采集来源表、告警指标、通道表、MCP 工具、已知限制）、`docs/architecture.md` §26。
+- **生产验证（v1.76.0，2026-12-26）**：① 部署到 `163.227.192.54`（备份 `rollcall-server.v1.75.0.bak`），`/readyz` 返回 `v1.76.0`，
+  10/10 上传文件 SHA-256 一致，服务端启动检查（前端新资源标记、只读端点未授权 401、OpenAPI 17 路径、journal 无 err）全部通过；
+  ② 控制端本机 Agent 由 v1.41.1 升级到 v1.76.0（备份 `/usr/local/bin/rollcall-agent.v1.41.1.bak`），重启后 2 秒内 active，
+  回读 `/api/nodes/<控制端>` 最新上报：`agentVersion=v1.76.0`、`caps=containers,psi`、`psi`（cpu/mem/io 均 0%）、
+  `diskio`（sda 繁忙度 0.1% / await 0.3ms / 写 89,975 B/s）、`cpuMaxCore=0.4`；同时确认新 Agent 已带起 `conntrack`
+  （113 / 262144）、`inode` 与 5 条 `topProcs`（旧 Agent 从未上报）；③ `.auth/verify_v1760.py` 14 步全部通过、`VERIFY_ERRORS=[]`：
+  含 v1.74/v1.75 全量回归 + v1.76 新增指标规则创建与阈值 400（`disk_await` 25.5、`psi_cpu` 30、`cpu_core` 90）、
+  STARTTLS/ipVersion 服务创建 / PUT 保留 / 显式清空 / 非 TLS 清空 / 非法 400 / `?lang=en` 英文错误、三个新通知通道定义、
+  MCP 对应的 4 个只读端点（`/api/rules`、`/api/renewals`、`/api/compare`、`/api/overview/trend?range=7d`，非法 range 400）、
+  控制端实时采集字段；清理后团队文件 600 / 成员清零、`journalctl -p err` 无输出、`final_readyz` 为 `v1.76.0`；
+  ④ 验证脚本侧修正一处断言：`omitempty` 字段清空后响应省略键，检查改为 `(b.get(k) or "") == ""`（已实测 PUT 清空后
+  `/api/services` 中字段确为缺省，非产品缺陷）。
 
 ### v1.75.0（2026-12-26，拨测与运维再扩展：TLS 探测、HTTP 重定向/Host/响应头断言、inode 与 RAID 采集、周期维护、shields.io 徽章）
 
