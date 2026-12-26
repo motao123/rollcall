@@ -1,5 +1,6 @@
 # Rollcall — 轻量机群监控平台
 
+[![CI](https://github.com/motao123/rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/motao123/rollcall/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/motao123/rollcall?color=2f5d8a)](https://github.com/motao123/rollcall/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/motao123/rollcall)](LICENSE)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/motao123/rollcall)](go.mod)
@@ -23,6 +24,8 @@
 [控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
 部署方式见 [`docs/operations.md`](docs/operations.md) 第 12 节。
 
+**导航**：[3 分钟上手](#3-分钟上手) · [核心能力](#核心能力速览) · [为什么是 Rollcall](#为什么是-rollcall) · [常见问题](#常见问题) · [文档地图](#文档地图) · [开发与验证](#开发与验证) · [参与贡献](#参与贡献)
+
 ## 3 分钟上手
 
 **方式一：Docker 一行启动**（官方镜像随 tag 由 CI 构建发布到 GHCR，`linux/amd64` / `linux/arm64` / `linux/arm/v7`）：
@@ -40,6 +43,14 @@ docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
 > 对公网提供服务请先配好 HTTPS（见 [功能手册 · 八、安全设计要点](docs/manual.md#八安全设计要点) 与 `deploy/docker-compose.yml` 注释）。
 > 端口、时区、反代网段、备份等配置可用 `ROLLCALL_*` 环境变量覆盖（列表见 `deploy/rollcall.env.example` 与 [README_EN.md](README_EN.md#configuration)）。
 > 需要把配置写进文件？`-config /etc/rollcall/rollcall.toml`（或 `ROLLCALL_CONFIG`）支持 TOML 子集配置文件（模板 `deploy/rollcall.toml.example`），优先级 **显式参数 > 环境变量 > 配置文件 > 默认值**。
+
+**方式一补充：Docker Compose**（仓库内 [`deploy/docker-compose.yml`](deploy/docker-compose.yml) 另含命名卷、反代网段配置与 TLS 注释）：
+
+```bash
+export ROLLCALL_ADMIN_PASSWORD='换成至少 12 位的强密码'
+docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml logs rollcall   # 未设密码时首启会打印一次初始密码
+```
 
 **方式二：预编译二进制（无 Docker）**
 
@@ -80,6 +91,19 @@ sudo install -m 0755 rollcall-agent-linux-amd64 /opt/rollcall/agent/rollcall-age
 | 安全与分发 | 单二进制 + 内嵌前端；31 个发布产物带 `SHA256SUMS` 与 Ed25519 `.sig`；Agent 签名自更新与失败回滚；Passkey / TOTP / OIDC / SAML、团队角色、API 令牌、严格 CSP | [安全策略](SECURITY.md) |
 | 运维与自动化 | Prometheus `/metrics`、CSV 导出、带 OpenAPI 的 v1 分页 API、只读 MCP（11 个工具）、心跳（固定间隔或 Cron）、多视角探测、版本更新提示 | [手册 · 十二、HTTP API](docs/manual.md#十二http-apiv1-分页约定) |
 
+<details>
+<summary>更多截图（服务探测、告警、资产台账、设置、移动端）</summary>
+
+| 服务探测 | 告警 | 资产台账 |
+|---|---|---|
+| ![服务探测](docs/screenshots/services.png) | ![告警](docs/screenshots/alerts.png) | ![资产台账](docs/screenshots/assets.png) |
+
+| 节点列表 | 设置 | 移动端 |
+|---|---|---|
+| ![节点列表](docs/screenshots/nodes.png) | ![设置](docs/screenshots/settings.png) | ![移动端](docs/screenshots/mobile.png) |
+
+</details>
+
 ## 为什么是 Rollcall
 
 一句话：**保留「看得清」「装得快」，砍掉「能被执行」的危险面，并补上资产台账。**
@@ -95,6 +119,14 @@ sudo install -m 0755 rollcall-agent-linux-amd64 /opt/rollcall/agent/rollcall-age
 ```bash
 go list -deps ./cmd/agent | grep -x 'os/exec'   # 期望：无输出
 ```
+
+## 常见问题
+
+- **首次登录的密码在哪里？** 启动时用 `ROLLCALL_ADMIN_PASSWORD` 指定；未指定则从 `data/initial-admin-password.txt` 或启动日志获取（登录成功后自动删除）。之后可在「设置 → 管理员账号」修改。
+- **怎么对外提供 HTTPS？** 默认只监听回环，推荐用反向代理（Caddy / nginx）终结 TLS，或用 `ROLLCALL_TLS_CERT` / `ROLLCALL_TLS_KEY` 启用内置 TLS；三种方式见[功能手册 · 八、安全设计要点](docs/manual.md#八安全设计要点)。
+- **40 台节点需要多少资源？** 约 1 vCPU / 1.5–2 GB 内存，10 台以内 512 MB 起步（实测见[容量基线](docs/manual.md#十容量基线)）。
+- **Agent 需要 root 吗？会监听端口吗？** 不需要 root；只读 `/proc` 与 `/sys`，单向 HTTPS 上报，不监听任何端口，也不 import `os/exec`。
+- **怎么升级？** 控制端用 `deploy/rollcall-server-upgrade.sh` 或替换二进制；Agent 可启用签名自更新与失败自动回滚（见[功能手册 · 六、更新与升级](docs/manual.md#六更新与升级)）。
 
 ## 文档地图
 
@@ -133,6 +165,10 @@ make linux      # 交叉编译全部发布产物到 dist/（含 SHA256SUMS）
 - 采集平台差异：Linux 全量；Windows 为核心集 + SMART；macOS / FreeBSD 仅核心主机指标。PSI 需内核 ≥4.20 且启用 `CONFIG_PSI`。
 - 没有 Web 终端、远程命令、定时任务与远程下发升级 —— 这是安全边界而不是功能缺口。
 - 完整列表见 [功能手册 · 九、已知限制](docs/manual.md#九已知限制)。
+
+## 参与贡献
+
+欢迎缺陷报告、文档改进与 PR：先读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)；**安全漏洞不要公开开 Issue**，请按 [SECURITY.md](SECURITY.md) 的流程上报。项目的硬约束是 Agent 只读、零第三方依赖与严格 CSP，PR 需通过 `make test`、`go vet`、ESLint 与前端单测等 CI 检查。
 
 ## 许可
 

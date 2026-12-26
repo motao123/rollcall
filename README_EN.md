@@ -1,5 +1,6 @@
 # Rollcall — Lightweight Fleet Monitoring
 
+[![CI](https://github.com/motao123/rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/motao123/rollcall/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/motao123/rollcall?color=2f5d8a)](https://github.com/motao123/rollcall/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/motao123/rollcall)](LICENSE)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/motao123/rollcall)](go.mod)
@@ -184,6 +185,13 @@ Install the agent on the node with the generated command, then verify the node s
   - No web terminal, remote command execution, scheduled tasks or remote-triggered upgrades — these are excluded by design.
   - Both public pages (`/status` and `/monitor`), the admin UI, API error messages and notification texts support Simplified Chinese and English; user-entered data (node names, notes) is shown as entered.
   - Container metrics cover Docker on Linux cgroup v2 only (systemd or cgroupfs driver; no Podman / containerd / Kubernetes), are kept on the latest snapshot only (no per-container history), and require upgrading the server before agents.
+
+## FAQ
+
+- **Where is the first-login password?** Set `ROLLCALL_ADMIN_PASSWORD` at startup, or read `data/initial-admin-password.txt` / the startup log (removed after the first successful login).
+- **How do I expose it over HTTPS?** It listens on loopback by default — terminate TLS with a reverse proxy (Caddy / nginx) or use the built-in `ROLLCALL_TLS_CERT` / `ROLLCALL_TLS_KEY`. All three options are described in the manual (Chinese).
+- **Does the agent need root or open any port?** No root; read-only `/proc` and `/sys`, outbound-only HTTPS reports, no listening sockets, and no `os/exec` import.
+- **How much RAM for ~40 nodes?** About 1 vCPU / 1.5–2 GB; under 10 nodes starts at 512 MB.
 
 ## Documentation
 
