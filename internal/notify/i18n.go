@@ -64,6 +64,7 @@ var localizeRules = []struct {
 	{regexp.MustCompile(`^(.+) 磁盘健康状态：正常，(.+)$`), `${1} disk health: OK, ${2}`},
 	{regexp.MustCompile(`^(.+) 磁盘健康状态：警告，(.+)$`), `${1} disk health: WARNING, ${2}`},
 	{regexp.MustCompile(`^(.+) 磁盘健康状态：严重，(.+)$`), `${1} disk health: CRITICAL, ${2}`},
+	{regexp.MustCompile(`^(.+) 有 (\d+) 个软 RAID 阵列处于降级/异常状态，(.+)$`), `${1} has ${2} degraded/abnormal software RAID array(s), ${3}`},
 	{regexp.MustCompile(`^(.+) 本月流量使用率 ([\d.]+)%，(.+)$`), `${1} monthly traffic usage ${2}%, ${3}`},
 	{regexp.MustCompile(`^(.+) 按最近趋势预计 ([\d.]+) 天后磁盘写满，(.+)$`), `${1} disk projected full in ${2} days at recent trend, ${3}`},
 	{regexp.MustCompile(`^(.+) 按当前周期速率预计 ([\d.]+) 天后流量配额耗尽，(.+)$`), `${1} traffic quota projected exhausted in ${2} days at current cycle rate, ${3}`},

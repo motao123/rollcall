@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"math"
@@ -171,6 +172,64 @@ func renderStatusBadge(label, message, color string) []byte {
 
 func (s *Server) handleStatusBadge(w http.ResponseWriter, r *http.Request) {
 	s.handleStatusBadgePage(w, r, s.st.StatusPage())
+}
+
+// shieldsColorName 把内部徽章色映射为 shields.io endpoint 支持的标准颜色名
+// （brightgreen / yellow / red / lightgrey），避免依赖十六进制写法差异。
+func shieldsColorName(hex string) string {
+	switch hex {
+	case badgeColorOK:
+		return "brightgreen"
+	case badgeColorWarn:
+		return "yellow"
+	case badgeColorCrit:
+		return "red"
+	case badgeColorInfo:
+		return "lightgrey"
+	default:
+		return "blue"
+	}
+}
+
+// handleStatusBadgeJSON 输出 shields.io endpoint 格式的状态徽章（schemaVersion=1）。
+// 与 SVG 徽章共用同一套可见性口径与门禁（主页面走路由上的 publicGate）。
+func (s *Server) handleStatusBadgeJSON(w http.ResponseWriter, r *http.Request) {
+	s.handleStatusBadgeJSONPage(w, r, s.st.StatusPage())
+}
+
+// handleStatusBadgeJSONPage 按给定页面配置输出 shields.io endpoint JSON。
+func (s *Server) handleStatusBadgeJSONPage(w http.ResponseWriter, r *http.Request, cfg model.StatusPage) {
+	q := r.URL.Query()
+	metric := strings.ToLower(strings.TrimSpace(q.Get("metric")))
+	if metric == "" {
+		metric = "status"
+	}
+	if metric != "status" && metric != "uptime" {
+		http.Error(w, "unknown metric: use status (default) or uptime", http.StatusBadRequest)
+		return
+	}
+	label := badgeLabel(q.Get("label"))
+	now := time.Now().Unix()
+	var msg, color string
+	switch metric {
+	case "status":
+		msg, color = badgeStatusMessage(s.publicBadgeSnapshot(cfg, now, false))
+	case "uptime":
+		snap := s.publicBadgeSnapshot(cfg, now, true)
+		msg, color = badgeUptimeMessage(snap.UptimeAvg, snap.UptimeHas)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"schemaVersion": 1,
+		"label":         label,
+		"message":       msg,
+		"color":         shieldsColorName(color),
+	})
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Cache-Control", "public, max-age=60")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
 }
 
 // handleStatusBadgePage 用指定页面的配置输出状态徽章：隐藏集合、启停与令牌

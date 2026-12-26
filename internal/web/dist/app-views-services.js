@@ -210,8 +210,9 @@ export function openServiceDialog(svc, nodes, after) {
   const dnsFields = `<div data-svc-types="dns">${selectField(tr("DNS 记录类型"), 'dnsRecord', svc?.dnsRecord || 'auto', [{ v: 'auto', t: tr("自动（A + AAAA）") }, { v: 'a', t: 'A' }, { v: 'aaaa', t: 'AAAA' }, { v: 'cname', t: 'CNAME' }, { v: 'mx', t: 'MX' }, { v: 'txt', t: 'TXT' }, { v: 'ns', t: 'NS' }])}${field(tr("DNS 期望值（可选）"), 'dnsExpect', svc?.dnsExpect || '', { maxlength: 256, placeholder: tr("例如 93.184.216 或 mail.example.com"), hint: tr("解析结果需包含该值（IP / 域名 / TXT 片段）；留空只判断能否解析") })}</div>`;
   const tcpFields = `<div data-svc-types="tcp">${field(tr("TCP 发送文本（可选）"), 'tcpSend', svc?.tcpSend || '', { maxlength: 256, placeholder: tr("例如 PING\\r\\n"), hint: tr("连接后发送的内容，支持 \\r \\n 转义（≤256 字节）") })}${field(tr("TCP 期望响应（可选）"), 'tcpExpect', svc?.tcpExpect || '', { maxlength: 256, placeholder: tr("例如 SSH-2.0 或 220 "), hint: tr("连接后读取的 banner/响应需包含该文本（≤256 字节，最多等 3 秒）") })}</div>`;
   const ntpFields = `<div data-svc-types="ntp">${field(tr("NTP 最大偏移（ms，可选）"), 'ntpMaxOffsetMs', String(svc?.ntpMaxOffsetMs || ''), { type: 'number', min: 0, max: 60000, placeholder: tr("例如 1000"), hint: tr("时钟偏移超过该值判为失败；留空或 0 表示不限") })}</div>`;
-  const dlg = openDialog(editing ? tr("编辑探测目标") : tr("新增探测目标"), `${tr("\n    <p class=\"modal-sub\">HTTP/HTTPS 会同时校验证书，支持自定义方法、请求头、请求体、状态码/耗时/响应断言与失败重试；DNS 支持记录类型与期望值；TCP 支持发送文本与 banner 校验；ICMP 测在线与往返延迟（仅 IPv4）；NTP 测时钟偏移。间隔最小 10 秒。</p>\n    <form id=\"svcDialogForm\" class=\"form-grid\">\n      ")}${field(tr("名称"), 'name', svc?.name || '', { required: true, placeholder: tr("例如 example.com") })}
-      ${selectField(tr("类型"), 'type', svc?.type || 'https', [{ v: 'https', t: 'HTTPS' }, { v: 'http', t: 'HTTP' }, { v: 'tcp', t: 'TCP' }, { v: 'dns', t: 'DNS' }, { v: 'icmp', t: tr("ICMP（ping 探测）") }, { v: 'ntp', t: tr("NTP（时间同步）") }])}
+  const tlsFields = `<div data-svc-types="tls">${field(tr("TLS SNI / 校验主机名（可选）"), 'tlsServerName', svc?.tlsServerName || '', { maxlength: 253, placeholder: tr("例如 api.example.com"), hint: tr("留空使用目标主机名；证书校验与 SNI 都使用该值") })}${field(tr("证书剩余天数下限（可选）"), 'tlsMinDays', String(svc?.tlsMinDays || ''), { type: 'number', min: 0, max: 3650, placeholder: tr("例如 30"), hint: tr("证书剩余天数低于该值判为失败；留空或 0 表示只要求握手成功") })}</div>`;
+  const dlg = openDialog(editing ? tr("编辑探测目标") : tr("新增探测目标"), `${tr("\n    <p class=\"modal-sub\">HTTP/HTTPS 会同时校验证书，支持自定义方法、请求头、请求体、响应头/状态码/耗时断言与失败重试；DNS 支持记录类型与期望值；TCP 支持发送文本与 banner 校验；ICMP 测在线与往返延迟（仅 IPv4）；NTP 测时钟偏移；TLS 探测校验证书链与到期时间。间隔最小 10 秒。</p>\n    <form id=\"svcDialogForm\" class=\"form-grid\">\n      ")}${field(tr("名称"), 'name', svc?.name || '', { required: true, placeholder: tr("例如 example.com") })}
+      ${selectField(tr("类型"), 'type', svc?.type || 'https', [{ v: 'https', t: 'HTTPS' }, { v: 'http', t: 'HTTP' }, { v: 'tcp', t: 'TCP' }, { v: 'dns', t: 'DNS' }, { v: 'icmp', t: tr("ICMP（ping 探测）") }, { v: 'ntp', t: tr("NTP（时间同步）") }, { v: 'tls', t: tr("TLS（证书）") }])}
       ${field(tr("目标"), 'target', svc?.target || '', { required: true, placeholder: tr("https://example.com / 1.2.3.4:3306 / 1.1.1.1（ICMP 只填主机）") })}
       ${field(tr("间隔（秒）"), 'interval', String(svc?.interval || 60), { type: 'number', min: 10, max: 86400, title: tr("请输入 10–86400 之间的秒数"), hint: tr("10–86400 秒") })}
       ${selectField(tr("请求方法"), 'method', svc?.method || 'GET', [{ v: 'GET', t: 'GET' }, { v: 'HEAD', t: 'HEAD' }, { v: 'POST', t: 'POST' }, { v: 'PUT', t: 'PUT' }, { v: 'PATCH', t: 'PATCH' }, { v: 'DELETE', t: 'DELETE' }, { v: 'OPTIONS', t: 'OPTIONS' }])}${tr("\n      <div class=\"field\">\n        <span class=\"field-label\">请求头（仅 HTTP/HTTPS，可选）</span>\n        <textarea name=\"headers\" rows=\"2\" placeholder=\"每行一个 Name: value，例如 Authorization: Bearer ...\">")}${esc(headersText)}${tr("</textarea>\n        <span class=\"field-hint\">最多 20 个、总长 ≤8KB；以明文保存在服务端快照，勿填长期高权限凭据</span>\n      </div>\n      <div class=\"field\">\n        <span class=\"field-label\">请求体（仅 POST，可选，≤4KB）</span>\n        <textarea name=\"reqBody\" rows=\"2\" placeholder='例如 {\"ping\":true}'>")}${esc(svc?.body || '')}</textarea>
@@ -222,7 +223,10 @@ export function openServiceDialog(svc, nodes, after) {
       ${field(tr("断言：HTTP 状态码（可选）"), 'assertStatus', svc?.assertStatus || '', { maxlength: 128, placeholder: tr("200 或 200-299,301"), hint: tr("留空按默认语义（2xx / 401 / 403）；仅 HTTP/HTTPS") })}
       ${field(tr("断言：最大响应时间（ms，可选）"), 'assertMaxMs', String(svc?.assertMaxMs || ''), { type: 'number', min: 1, max: 60000, placeholder: tr("例如 2000"), hint: tr("超过该耗时判为失败；留空不校验（仅 HTTP/HTTPS）") })}
       ${selectField(tr("失败重试次数"), 'retries', String(svc?.retries || 0), [{ v: '0', t: tr("不重试") }, { v: '1', t: '1' }, { v: '2', t: '2' }, { v: '3', t: '3' }])}
-      ${dnsFields}${tcpFields}${ntpFields}
+      ${field(tr("响应头断言（可选）"), 'assertHeader', svc?.assertHeader || '', { maxlength: 384, placeholder: tr("Content-Type: application/json"), hint: tr("格式为 Name: value；值留空只要求该响应头存在（不区分大小写）") })}
+      ${field(tr("自定义 Host 头（可选）"), 'hostHeader', svc?.hostHeader || '', { maxlength: 253, placeholder: tr("例如 vhost.example.com"), hint: tr("仅改变请求的 Host 头，不改变实际拨测目标（仅 HTTP/HTTPS）") })}
+      ${checkbox(tr("不跟随重定向（便于断言 301/302）"), 'noRedirects', editing ? svc.noRedirects === true : false)}
+      ${dnsFields}${tcpFields}${ntpFields}${tlsFields}
       ${selectField(tr("归属节点"), 'nodeId', svc?.nodeId || '', [{ v: '', t: tr("不关联") }].concat(nodes.map((n) => ({ v: n.id, t: n.name }))))}
       ${checkbox(tr("启用探测"), 'enabled', editing ? svc.enabled !== false : true)}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">")}${editing ? tr("保存修改") : tr("添加")}</button>
       </div>
@@ -264,6 +268,8 @@ export function openServiceDialog(svc, nodes, after) {
       dnsRecord: d.dnsRecord || '', dnsExpect: d.dnsExpect || '',
       tcpSend: d.tcpSend || '', tcpExpect: d.tcpExpect || '',
       ntpMaxOffsetMs: Number(d.ntpMaxOffsetMs) || 0,
+      assertHeader: d.assertHeader || '', hostHeader: d.hostHeader || '', noRedirects: !!d.noRedirects,
+      tlsMinDays: Number(d.tlsMinDays) || 0, tlsServerName: d.tlsServerName || '',
     });
     const btn = form.querySelector('button[type=submit]');
     try {

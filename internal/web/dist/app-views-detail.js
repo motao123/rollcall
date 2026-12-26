@@ -170,6 +170,9 @@ export async function viewNodeDetail(id) {
   const topProcs = Array.isArray(last.topProcs) ? last.topProcs : [];
   const conntrackMax = last.conntrackMax || 0;
   const conntrackUsed = last.conntrackUsed || 0;
+  const raids = Array.isArray(last.raids) ? last.raids : [];
+  const inodeTotal = last.inodeTotal || 0;
+  const inodeUsed = last.inodeUsed || 0;
   const hasSmartCap = capsKnown && caps.split(',').indexOf('smart') >= 0;
   const diskEmptyNote = hasSmartCap
     ? tr("本机磁盘未返回 SMART 数据（可能不支持或驱动拒绝）")
@@ -227,6 +230,7 @@ export async function viewNodeDetail(id) {
           ${winStat(loadVals, (v) => v.toFixed(2))}${tr("\n        </div>\n      </div>\n\n      <div class=\"panel-stack\">\n        <div class=\"panel panel-pad\">\n          <div class=\"panel-head\"><span class=\"panel-title\">系统信息</span></div>\n          <div class=\"info-list\">\n            <div class=\"info-row\"><span class=\"info-k\">主机名</span><span class=\"info-v mono\">")}${esc(host.hostname || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">操作系统</span><span class=\"info-v\">")}${esc(host.os || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">内核</span><span class=\"info-v mono\">")}${esc(host.kernel || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">架构</span><span class=\"info-v mono\">")}${esc(host.arch || '—')}</span></div>
             <div class="info-row"><span class="info-k">CPU</span><span class="info-v" title="${esc(host.cpuModel || '')}">${esc((host.cpuModel || '—').slice(0, 22))}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">虚拟化</span><span class=\"info-v mono\">")}${esc(host.virt || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">负载 1/5/15</span><span class=\"info-v mono\">")}${hasData ? `${(last.load1 || 0).toFixed(2)} / ${(last.load5 || 0).toFixed(2)} / ${(last.load15 || 0).toFixed(2)}` : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">运行时长</span><span class=\"info-v\">")}${hasData ? dur(last.uptime) : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">TCP 连接</span><span class=\"info-v mono\">")}${hasData ? last.tcpConn || 0 : '—'}</span></div>
             ${conntrackMax > 0 ? `<div class="info-row"><span class="info-k">${tr("连接跟踪")}</span><span class="info-v mono" title="${tr("nf_conntrack 表用量；高占用可能导致新连接被丢弃")}">${conntrackUsed} / ${conntrackMax}（${pct(conntrackUsed, conntrackMax).toFixed(0)}%）</span></div>` : ''}
+            ${inodeTotal > 0 ? `<div class="info-row"><span class="info-k">inode</span><span class="info-v mono" title="${tr("根分区 inode 使用率；inode 耗尽时同样无法写入")}">${inodeUsed} / ${inodeTotal}（${pct(inodeUsed, inodeTotal).toFixed(0)}%）</span></div>` : ''}
             ${hasData && (last.stealPct > 0 || last.iowaitPct > 0) ? `${tr("<div class=\"info-row\"><span class=\"info-k\">CPU steal / iowait</span><span class=\"info-v mono\" title=\"steal 高通常意味着宿主机超售把 CPU 时间片偷走了\">")}${(last.stealPct || 0).toFixed(1)}% / ${(last.iowaitPct || 0).toFixed(1)}%</span></div>` : ''}${tr("\n            <div class=\"info-row\"><span class=\"info-k\">进程数</span><span class=\"info-v mono\">")}${hasData ? last.procs || 0 : '—'}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">Agent 版本</span><span class=\"info-v mono\">")}${esc(n.agentVersion || '—')}${detail.agentOutdated ? tr(" <span class=\"badge warn\">可升级</span>") : ''}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">上报来源</span><span class=\"info-v mono\">")}${esc(n.lastIP || '—')}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">上报签名</span><span class=\"info-v\">")}${n.signed
               ? `${tr("已签名")}${n.clockSkew ? ` <span class="badge ${Math.abs(n.clockSkew) > 30 ? 'warn' : 'mute'}${tr("\">时钟偏差 ")}${n.clockSkew > 0 ? '+' : ''}${n.clockSkew}s</span>` : ''}`
               : tr("<span class=\"badge mute\">未签名</span>")}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">最后上报</span><span class=\"info-v\">")}${ago(detail.lastSeen)}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">登录采集</span><span class=\"info-v\">")}${loginStateHtml(n)}${tr("</span></div>\n            <div class=\"info-row\"><span class=\"info-k\">最近登录</span><span class=\"info-v\">")}${n.lastLogin
@@ -273,6 +277,17 @@ export async function viewNodeDetail(id) {
               <span class="mono" data-s="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.name || '')} · PID ${p.pid}">${esc(p.name || '—')} <span data-s="color:var(--fg-3)">PID ${p.pid}</span></span>
               <span class="mono" data-s="font-size:12px;flex:none">${(p.cpuPct || 0).toFixed(1)}% <span data-s="color:var(--fg-3)">${bytes(p.memBytes || 0)}</span></span>
             </div>`).join('') : tr("<div class=\"field-hint\">Agent 尚未上报进程明细（需新版 Agent；启动后首轮采集建立基线，下一轮显示）</div>")}
+          ${raids.length ? `${tr("\n          <div class=\"sub-title\" data-s=\"margin:12px 0 6px\">RAID 阵列</div>")}
+          ${raids.map((r) => `
+            <div data-s="padding:7px 0;border-bottom:1px solid var(--line)">
+              <div data-s="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+                <span class="mono" data-s="font-size:12px;font-weight:600">${esc(r.name || 'md')}${r.level ? ' · ' + esc(r.level) : ''}</span>
+                <span class="badge ${r.degraded || r.state !== 'active' ? 'crit' : 'ok'}" data-s="flex:none">${r.degraded || r.state !== 'active' ? tr("降级 / 异常") : tr("正常")}</span>
+              </div>
+              <div data-s="display:flex;justify-content:space-between;gap:8px;margin-top:2px">
+                <span class="mono" data-s="font-size:11px;color:var(--fg-3)">${tr("在线 / 应有设备：")}${r.active || 0} / ${r.total || 0}${r.state && r.state !== 'active' ? ' · ' + esc(r.state) : ''}</span>
+              </div>
+            </div>`).join('')}` : ''}
         </div>
       </div>
     </div>`;

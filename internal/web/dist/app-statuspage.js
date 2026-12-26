@@ -431,18 +431,37 @@ export async function viewStatusPage() {
   const incs = incRes.items || [];
   const sevText = { info: tr("信息"), warn: tr("警告"), critical: tr("严重") };
 
+  const repeatText = (r) => ({ daily: tr("每天"), weekly: tr("每周"), monthly: tr("每月") }[String(r || '').toLowerCase()] || '');
+  const mtActive = (m, ts) => {
+    const rep = String(m.repeat || '').toLowerCase();
+    if (!rep || rep === 'none') return ts >= m.startAt && ts < m.endAt;
+    if (ts < m.startAt) return false;
+    const dur = m.endAt - m.startAt;
+    if (dur <= 0) return false;
+    const base = new Date(m.startAt * 1000);
+    const t = new Date(ts * 1000);
+    const hit = (d) => { const st = Math.floor(d.getTime() / 1000); return ts >= st && ts < st + dur; };
+    const cand = (k, kind) => { const d = new Date(base.getTime()); if (kind === 'd') d.setDate(d.getDate() + k); else d.setMonth(d.getMonth() + k); return d; };
+    if (rep === 'daily') { const k = Math.floor((ts - m.startAt) / 86400); return [k - 1, k, k + 1].some((x) => x >= 0 && hit(cand(x, 'd'))); }
+    if (rep === 'weekly') { const k = Math.floor((ts - m.startAt) / (7 * 86400)); return [k - 1, k, k + 1].some((x) => x >= 0 && hit(cand(x * 7, 'd'))); }
+    if (rep === 'monthly') { const k = (t.getFullYear() - base.getFullYear()) * 12 + (t.getMonth() - base.getMonth()); return [k - 2, k - 1, k, k + 1].some((x) => x >= 0 && hit(cand(x, 'm'))); }
+    return ts >= m.startAt && ts < m.endAt;
+  };
   const mtRows = mts.map((m) => {
     const scope = (m.nodeIds && m.nodeIds.length)
       ? m.nodeIds.map((id) => { const n = nodes.find((x) => x.id === id); return n ? n.name : id; }).join('、')
       : tr("全部节点");
-    const active = nowSec >= m.startAt && nowSec < m.endAt;
+    const active = mtActive(m, nowSec);
+    const repeating = !!(m.repeat && m.repeat !== 'none');
     const status = active
       ? tr("<span class=\"badge ok\">进行中</span>")
-      : nowSec < m.startAt ? tr("<span class=\"badge mute\">未开始</span>") : tr("<span class=\"badge mute\">已结束</span>");
+      : nowSec < m.startAt ? tr("<span class=\"badge mute\">未开始</span>")
+        : repeating ? tr("<span class=\"badge mute\">周期重复</span>") : tr("<span class=\"badge mute\">已结束</span>");
+    const repTxt = repeatText(m.repeat);
     return `<tr>
       <td class="strong">${esc(m.title)}${m.reason ? `<div class="cell-sub">${esc(m.reason)}</div>` : ''}</td>
       <td>${esc(scope)}</td>
-      <td class="mono cell-compact">${esc(fullTs(m.startAt))}<br>${esc(fullTs(m.endAt))}</td>
+      <td class="mono cell-compact">${esc(fullTs(m.startAt))}<br>${esc(fullTs(m.endAt))}${repTxt ? `<br>${tr("重复：")}${esc(repTxt)}` : ''}</td>
       <td>${status}</td>
       <td class="num"><div class="row-actions">
         ${active ? `<button class="btn tiny" data-end-mt="${esc(m.id)}${tr("\">结束</button>")}` : ''}
@@ -576,7 +595,7 @@ export async function viewStatusPage() {
           method: 'POST',
           body: JSON.stringify({
             id: m.id, title: m.title, reason: m.reason, nodeIds: m.nodeIds || [],
-            startAt: m.startAt, endAt: Math.max(m.startAt + 1, Math.floor(Date.now() / 1000)),
+            startAt: m.startAt, endAt: Math.max(m.startAt + 1, Math.floor(Date.now() / 1000)), repeat: 'none',
           }),
         });
         toast(tr("维护窗口已结束"));
@@ -676,7 +695,9 @@ function openMaintenanceDialog(nodes, mt) {
       ${field(tr("说明（可选）"), 'reason', mt?.reason || '', { placeholder: tr("访客会在公开页看到这段说明") })}${tr("\n      <div class=\"field\"><span class=\"field-label\">影响范围（不选 = 全部节点）</span>")}${nodePicker(nodes, 'mtNode', mt?.nodeIds || [])}</div>
       <div class="grid-2">
         ${field(tr("开始（留空 = 立即）"), 'startAt', editing ? dtLocal(mt.startAt) : '', { type: 'datetime-local' })}
-        ${field(tr("持续（分钟，默认 60）"), 'minutes', editing ? String(Math.max(1, Math.round((mt.endAt - mt.startAt) / 60))) : '', { type: 'number', placeholder: '60' })}${tr("\n      </div>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">")}${editing ? tr("保存修改") : tr("创建")}</button>
+        ${field(tr("持续（分钟，默认 60）"), 'minutes', editing ? String(Math.max(1, Math.round((mt.endAt - mt.startAt) / 60))) : '', { type: 'number', placeholder: '60' })}
+      </div>
+      ${selectField(tr("重复"), 'repeat', (mt && mt.repeat) || 'none', [{ v: 'none', t: tr("不重复") }, { v: 'daily', t: tr("每天") }, { v: 'weekly', t: tr("每周") }, { v: 'monthly', t: tr("每月") }])}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">")}${editing ? tr("保存修改") : tr("创建")}</button>
       </div>
     </form>`);
   const f = dlg.querySelector('#mtForm');
@@ -694,6 +715,7 @@ function openMaintenanceDialog(nodes, mt) {
           nodeIds: pickedIDs(f, 'mtNode'),
           startAt: start,
           minutes,
+          repeat: f.repeat ? f.repeat.value : 'none',
         }),
       });
       dlg.close();

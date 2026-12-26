@@ -60,8 +60,9 @@ type Config struct {
 
 // Runner 负责按间隔执行探测。
 type Runner struct {
-	client *http.Client
-	policy netguard.Policy
+	client      *http.Client
+	policy      netguard.Policy
+	insecureTLS bool
 }
 
 func NewRunner(cfg Config) *Runner {
@@ -72,7 +73,7 @@ func NewRunner(cfg Config) *Runner {
 		DisableKeepAlives:     true,
 		ResponseHeaderTimeout: 8 * time.Second,
 	}
-	r := &Runner{policy: policy}
+	r := &Runner{policy: policy, insecureTLS: cfg.InsecureTLS}
 	r.client = &http.Client{
 		Timeout:   10 * time.Second,
 		Transport: transport,
@@ -96,7 +97,8 @@ func ValidateHTTPOptions(sv model.Service) error {
 	typ := strings.ToLower(strings.TrimSpace(sv.Type))
 	hasOpts := strings.TrimSpace(sv.Method) != "" || len(sv.Headers) > 0 || sv.Body != "" ||
 		sv.AssertKeyword != "" || sv.AssertJSONPath != "" || sv.AssertJSONEquals != "" ||
-		sv.AssertStatus != "" || sv.AssertMaxMs != 0
+		sv.AssertStatus != "" || sv.AssertMaxMs != 0 ||
+		sv.NoRedirects || sv.HostHeader != "" || sv.AssertHeader != ""
 	if typ != "http" && typ != "https" {
 		if hasOpts {
 			return errors.New("请求方法/请求头/请求体/响应断言仅支持 http/https 探测")
@@ -165,6 +167,12 @@ func ValidateHTTPOptions(sv model.Service) error {
 	}
 	if sv.AssertMaxMs < 0 || sv.AssertMaxMs > 60000 {
 		return errors.New("最大响应时间应在 1–60000 ms 之间")
+	}
+	if err := validateHostHeader(sv.HostHeader); err != nil {
+		return err
+	}
+	if _, _, err := parseAssertHeaderSpec(sv.AssertHeader); err != nil {
+		return err
 	}
 	return nil
 }
@@ -287,8 +295,14 @@ func (r *Runner) ValidateService(sv model.Service) error {
 		}
 		host, _, _ := net.SplitHostPort(addr)
 		return r.policy.CheckHost(host)
+	case "tls":
+		_, host, err := parseTLSTarget(sv.Target)
+		if err != nil {
+			return err
+		}
+		return r.policy.CheckHost(host)
 	default:
-		return fmt.Errorf("不支持的类型 %q，可选 http/https/tcp/dns/icmp/ntp", sv.Type)
+		return fmt.Errorf("不支持的类型 %q，可选 http/https/tcp/dns/icmp/ntp/tls", sv.Type)
 	}
 }
 
@@ -320,6 +334,8 @@ func (r *Runner) Do(sv model.Service) model.ServiceResult {
 		r.doICMP(sv, &res)
 	case "ntp":
 		r.doNTP(sv, &res)
+	case "tls":
+		r.doTLS(sv, &res)
 	default:
 		res.OK = false
 		res.Detail = "unsupported type: " + sv.Type
@@ -513,6 +529,10 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 		return
 	}
 	req.Header.Set("User-Agent", "motao-rollcall/1.1 (+availability check)")
+	if hh := strings.TrimSpace(sv.HostHeader); hh != "" {
+		// 自定义 Host 头只影响虚拟主机路由，不改变实际拨号目标（仍受 netguard 约束）。
+		req.Host = hh
+	}
 	for k, v := range sv.Headers {
 		req.Header.Set(k, v)
 	}
@@ -527,6 +547,10 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 	cli := *r.client
 	baseRedirect := r.client.CheckRedirect
 	cli.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if sv.NoRedirects {
+			// 返回 3xx 响应本身，便于用 assertStatus 断言 301/302；不再跟随跳转。
+			return http.ErrUseLastResponse
+		}
 		if len(via) == 1 {
 			redirected = true
 			if next.Response != nil {
@@ -582,6 +606,13 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 		}
 	} else if redirNote != "" {
 		res.Detail = redirNote
+	}
+	// 响应头断言：在状态码健康时检查（响应头不受读取响应体影响）。
+	if res.OK && strings.TrimSpace(sv.AssertHeader) != "" {
+		if msg := evalHeaderAssertion(sv.AssertHeader, resp.Header); msg != "" {
+			res.OK = false
+			res.Detail = msg
+		}
 	}
 
 	// TLS 证书剩余天数。默认握手已校验证书链，能走到这里说明链有效；

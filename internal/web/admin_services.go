@@ -42,6 +42,11 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			TCPSend          string            `json:"tcpSend"`
 			TCPExpect        string            `json:"tcpExpect"`
 			NTPMaxOffsetMs   int               `json:"ntpMaxOffsetMs"`
+			NoRedirects      bool              `json:"noRedirects"`
+			HostHeader       string            `json:"hostHeader"`
+			AssertHeader     string            `json:"assertHeader"`
+			TLSMinDays       int               `json:"tlsMinDays"`
+			TLSServerName    string            `json:"tlsServerName"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -58,6 +63,8 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			AssertStatus: req.AssertStatus, AssertMaxMs: req.AssertMaxMs, Retries: req.Retries,
 			DNSRecord: req.DNSRecord, DNSExpect: req.DNSExpect,
 			TCPSend: req.TCPSend, TCPExpect: req.TCPExpect, NTPMaxOffsetMs: req.NTPMaxOffsetMs,
+			NoRedirects: req.NoRedirects, HostHeader: req.HostHeader, AssertHeader: req.AssertHeader,
+			TLSMinDays: req.TLSMinDays, TLSServerName: req.TLSServerName,
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled
@@ -92,8 +99,8 @@ func (s *Server) normalizeService(in *model.Service) string {
 		return "name is required"
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
-	if typ != "http" && typ != "https" && typ != "tcp" && typ != "dns" && typ != "icmp" && typ != "ntp" {
-		return "type 必须是 http / https / tcp / dns / icmp / ntp"
+	if typ != "http" && typ != "https" && typ != "tcp" && typ != "dns" && typ != "icmp" && typ != "ntp" && typ != "tls" {
+		return "type 必须是 http / https / tcp / dns / icmp / ntp / tls"
 	}
 	in.Type = typ
 	in.Target = strings.TrimSpace(in.Target)
@@ -115,6 +122,7 @@ func (s *Server) normalizeService(in *model.Service) string {
 		in.Method, in.Headers, in.Body = "", nil, ""
 		in.AssertKeyword, in.AssertJSONPath, in.AssertJSONEquals = "", "", ""
 		in.AssertStatus, in.AssertMaxMs = "", 0
+		in.NoRedirects, in.HostHeader, in.AssertHeader = false, "", ""
 	} else {
 		in.Method = strings.ToUpper(strings.TrimSpace(in.Method))
 		if in.Method == "" {
@@ -134,6 +142,8 @@ func (s *Server) normalizeService(in *model.Service) string {
 		in.AssertJSONPath = strings.TrimSpace(in.AssertJSONPath)
 		in.AssertJSONEquals = strings.TrimSpace(in.AssertJSONEquals)
 		in.AssertStatus = strings.TrimSpace(in.AssertStatus)
+		in.HostHeader = strings.TrimSpace(in.HostHeader)
+		in.AssertHeader = strings.TrimSpace(in.AssertHeader)
 	}
 	if in.Type != "dns" {
 		in.DNSRecord, in.DNSExpect = "", ""
@@ -149,6 +159,11 @@ func (s *Server) normalizeService(in *model.Service) string {
 	}
 	if in.Type != "ntp" {
 		in.NTPMaxOffsetMs = 0
+	}
+	if in.Type != "tls" {
+		in.TLSMinDays, in.TLSServerName = 0, ""
+	} else {
+		in.TLSServerName = strings.TrimSpace(in.TLSServerName)
 	}
 	if err := probe.ValidateOptions(*in); err != nil {
 		return err.Error()
@@ -223,6 +238,11 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			TCPSend          *string            `json:"tcpSend"`
 			TCPExpect        *string            `json:"tcpExpect"`
 			NTPMaxOffsetMs   *int               `json:"ntpMaxOffsetMs"`
+			NoRedirects      *bool              `json:"noRedirects"`
+			HostHeader       *string            `json:"hostHeader"`
+			AssertHeader     *string            `json:"assertHeader"`
+			TLSMinDays       *int               `json:"tlsMinDays"`
+			TLSServerName    *string            `json:"tlsServerName"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -241,6 +261,8 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			AssertStatus: old.AssertStatus, AssertMaxMs: old.AssertMaxMs, Retries: old.Retries,
 			DNSRecord: old.DNSRecord, DNSExpect: old.DNSExpect,
 			TCPSend: old.TCPSend, TCPExpect: old.TCPExpect, NTPMaxOffsetMs: old.NTPMaxOffsetMs,
+			NoRedirects: old.NoRedirects, HostHeader: old.HostHeader, AssertHeader: old.AssertHeader,
+			TLSMinDays: old.TLSMinDays, TLSServerName: old.TLSServerName,
 		}
 		if req.Method != nil {
 			in.Method = *req.Method
@@ -283,6 +305,21 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 		}
 		if req.NTPMaxOffsetMs != nil {
 			in.NTPMaxOffsetMs = *req.NTPMaxOffsetMs
+		}
+		if req.NoRedirects != nil {
+			in.NoRedirects = *req.NoRedirects
+		}
+		if req.HostHeader != nil {
+			in.HostHeader = *req.HostHeader
+		}
+		if req.AssertHeader != nil {
+			in.AssertHeader = *req.AssertHeader
+		}
+		if req.TLSMinDays != nil {
+			in.TLSMinDays = *req.TLSMinDays
+		}
+		if req.TLSServerName != nil {
+			in.TLSServerName = *req.TLSServerName
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled

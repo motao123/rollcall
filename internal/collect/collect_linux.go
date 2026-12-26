@@ -297,6 +297,10 @@ func (c *Collector) Collect() model.Metrics {
 	if err := syscall.Statfs("/", &st); err == nil {
 		m.DiskTotal = st.Blocks * uint64(st.Bsize)
 		m.DiskUsed = (st.Blocks - st.Bfree) * uint64(st.Bsize)
+		if st.Files > 0 && st.Ffree <= st.Files {
+			m.InodeTotal = st.Files
+			m.InodeUsed = st.Files - st.Ffree
+		}
 	}
 
 	// 网络（排除 lo）：总量用于流量配额，明细用于面板展示
@@ -320,6 +324,9 @@ func (c *Collector) Collect() model.Metrics {
 
 	// 磁盘健康（SMART / NVMe，只读 ioctl，不调用外部命令；虚拟盘或权限不足时为空）。
 	m.Disks = readSMARTDisks()
+
+	// mdadm 软 RAID 阵列状态（/proc/mdstat 只读解析，未使用 mdadm 时为空）。
+	m.RAIDs = readRAIDs()
 
 	// TCP 已建立连接数
 	m.TCPConn = readTCPConns()
@@ -474,6 +481,10 @@ func DetectCaps() []string {
 	if smartCapable() {
 		caps = append(caps, "smart")
 	}
+	// raid：存在 mdadm 软 RAID 阵列（/proc/mdstat 有 md 条目）。
+	if len(readRAIDs()) > 0 {
+		caps = append(caps, "raid")
+	}
 	return caps
 }
 
@@ -602,7 +613,12 @@ func readMounts() []model.MountInfo {
 		seen[dev] = true
 		total := st.Blocks * uint64(st.Bsize)
 		used := (st.Blocks - st.Bfree) * uint64(st.Bsize)
-		out = append(out, model.MountInfo{Path: path, Used: used, Total: total})
+		var inoUsed, inoTotal uint64
+		if st.Files > 0 && st.Ffree <= st.Files {
+			inoTotal = st.Files
+			inoUsed = st.Files - st.Ffree
+		}
+		out = append(out, model.MountInfo{Path: path, Used: used, Total: total, InodeUsed: inoUsed, InodeTotal: inoTotal})
 		if len(out) >= 12 {
 			break
 		}
@@ -708,4 +724,16 @@ func readConntrack() (uint64, uint64) {
 	c, _ := os.ReadFile(conntrackCountPath)
 	mx, _ := os.ReadFile(conntrackMaxPath)
 	return parseConntrackPair(c, mx)
+}
+
+// mdstatPath 是 mdadm 阵列状态文件（测试可替换）。
+var mdstatPath = "/proc/mdstat"
+
+// readRAIDs 读取并解析 /proc/mdstat；无软 RAID 或非 Linux 时返回 nil。
+func readRAIDs() []model.RAIDInfo {
+	b, err := os.ReadFile(mdstatPath)
+	if err != nil {
+		return nil
+	}
+	return parseMDStat(string(b))
 }

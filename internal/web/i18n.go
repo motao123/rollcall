@@ -321,6 +321,19 @@ var errorCatalog = map[string]string{
 	"NTP 最大偏移仅支持 ntp 探测":                                         "NTP max offset is only supported for ntp probes",
 	"NTP 最大偏移应在 0–60000 ms 之间":                                   "NTP max offset must be between 0 and 60000 ms",
 	"状态码断言不能超过 128 个字符":                                          "Status code assertion must be at most 128 characters",
+	"tls 最小剩余天数/SNI 仅支持 tls 探测":                                  "TLS minimum days / SNI are only supported for tls probes",
+	"tls 最小剩余天数应在 0–3650 之间":                                     "TLS minimum days must be between 0 and 3650",
+	"tls SNI 主机名格式无效":                                            "Invalid TLS SNI hostname",
+	"tls 目标需为 host:port，例如 example.com:443":                      "TLS target must be host:port, e.g. example.com:443",
+	"tls 目标缺少主机名":                                                "TLS target is missing a hostname",
+	"响应头断言不能超过 384 个字符":                                          "Header assertion must be at most 384 characters",
+	"响应头断言格式应为 Name: value（例如 Content-Type: application/json）":   "Header assertion must be formatted as Name: value (e.g. Content-Type: application/json)",
+	"响应头断言名称无效":                                                  "Invalid header assertion name",
+	"响应头断言名称只能包含字母、数字与连字符":                                       "Header assertion name may only contain letters, digits and hyphens",
+	"响应头断言的值不能超过 256 个字符":                                        "Header assertion value must be at most 256 characters",
+	"host 头不能超过 253 个字符":                                         "Host header must be at most 253 characters",
+	"host 头不能包含空白、路径、@ 或以冒号开头":                                   "Host header cannot contain whitespace, paths, @ or start with a colon",
+	"重复规则只能是 none / daily / weekly / monthly":                    "Repeat rule must be none / daily / weekly / monthly",
 }
 
 var errorPrefixes = []struct{ zh, en string }{

@@ -68,3 +68,38 @@ func TestDiskHealthUnknownIsNoData(t *testing.T) {
 		t.Fatalf("严重应折算为 2: %d %v", v, ok)
 	}
 }
+
+// TestNewMetricRulesV3 覆盖 v1.75.0 的 inode 与 raid_degraded 指标及无数据保护。
+func TestNewMetricRulesV3(t *testing.T) {
+	st := store.New(t.TempDir())
+	e := New(st)
+	st.UpsertNode(&model.Node{ID: "n1", Name: "n1"})
+	st.UpsertRule(&model.AlertRule{ID: "r_ino", Name: "inode", Metric: "inode", Op: "gt", Threshold: 90, Severity: "warn", Enabled: true})
+	st.UpsertRule(&model.AlertRule{ID: "r_raid", Name: "raid", Metric: "raid_degraded", Op: "gt", Threshold: 0, Severity: "critical", Enabled: true})
+	now := time.Now().Unix()
+
+	// 无 inode 数据、无 RAID 数据 → 不触发
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{TS: now, CPUPct: 5})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("无数据不应触发告警，实际 %d", got)
+	}
+	// inode 95% + RAID 降级 → 2 条告警
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{
+		TS: now + 30, InodeUsed: 95, InodeTotal: 100,
+		RAIDs: []model.RAIDInfo{{Name: "md0", Level: "raid1", State: "active", Total: 2, Active: 1, Degraded: true}},
+	})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 2 {
+		t.Fatalf("应触发 2 条告警，实际 %d", got)
+	}
+	// 恢复：健康阵列 + inode 正常 → 全部恢复
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{
+		TS: now + 60, InodeUsed: 40, InodeTotal: 100,
+		RAIDs: []model.RAIDInfo{{Name: "md0", Level: "raid1", State: "active", Total: 2, Active: 2}},
+	})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("恢复后应无活跃告警，实际 %d", got)
+	}
+}

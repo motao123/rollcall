@@ -17,7 +17,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.74.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.75.0**（`./rollcall-server -version` 可查）。
 
 **在线 Demo**（只读种子数据，15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：
 [控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
@@ -146,7 +146,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   长范围自动使用 1m / 5m / 1h 聚合，不会一次返回数十万原始点
 
 ### 2. 服务探测（Nezha 强项）
-- 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）**（可配合 `loss`、`latency` 规则）
+- 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）** / **TLS（证书探测）**（可配合 `loss`、`latency` 规则）
   · ICMP 回答的是另一个问题：「机器在不在线、往返多久」。服务全挂但机器还在时，
     只有它能区分「网络断了」和「进程挂了」。目前限 IPv4；走**非特权** datagram socket，
     只要控制端内核允许（`net.ipv4.ping_group_range` 覆盖服务用户的组）就不需要 root
@@ -186,9 +186,10 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 
 ### 3. 告警与通知（融合三者）
 - 规则维度：`offline` / `cpu` / `mem` / `disk` / `swap` / `load` / `load5` / `load15` /
-  `tcp_conn` / `procs` / `temp` / `steal` / `iowait` / `conntrack` / `disk_health` / `traffic_quota` /
+  `tcp_conn` / `procs` / `temp` / `steal` / `iowait` / `conntrack` / `disk_health` / `inode` / `raid_degraded` / `traffic_quota` /
   `service_down` / `latency` / `loss` / `jitter` / `cert_days`（v1.74.0 新增 `steal` CPU 被宿主机偷走占比、
-  `iowait`、`conntrack` 连接跟踪表使用率、`disk_health` 磁盘健康 0=正常/1=警告/2=严重，阈值 0 即警告及以上触发）
+  `iowait`、`conntrack` 连接跟踪表使用率、`disk_health` 磁盘健康 0=正常/1=警告/2=严重，阈值 0 即警告及以上触发；
+  v1.75.0 新增 `inode` 根分区 inode 使用率、`raid_degraded` mdadm 降级/异常阵列数，阈值 0 即出现异常阵列触发）
 - 支持 `gt` / `lt` 比较与 **持续时长抑制**（避免抖动误报）
 - 三级严重度：`info` / `warn` / `critical`，可按阈值过滤
 - 告警自动恢复（指标回落即置为已恢复）
@@ -296,6 +297,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
 - **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、官方主题市场（`rollcall-theme search/install`）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
+- **v1.75.0 拨测、采集与运维再扩展**：① 新增 **TLS 探测类型** `tls`——对任意 TLS 端口完成握手，采集证书剩余天数/颁发者/到期时间（进入现有 `cert_days` 告警与证书展示），支持 `tlsServerName`（SNI/校验主机名）与 `tlsMinDays`（剩余天数下限）；② HTTP 探测补充 `noRedirects`（不跟随 3xx，便于断言 301/302）、`hostHeader`（自定义 Host 头，不改变拨测目标）、`assertHeader`（响应头断言 `Name: value`，值留空仅要求存在）；③ Linux 采集新增 **inode 使用率**（根分区与挂载点）与 **mdadm 软 RAID 状态**（`/proc/mdstat`：`raids` 含阵列名/级别/状态/在线与应有盘数/降级标记），节点详情页展示；④ 告警新增 `inode` 与 `raid_degraded` 指标；⑤ 维护窗口支持**周期重复**（不重复/每天/每周/每月，按开始时间本地时区日历重复）；⑥ 新增 **shields.io endpoint 徽章** `/badge.json`（附加页 `/status/<slug>/badge.json`、自定义域名根 `/badge.json`）。
 - **v1.74.0 探测与采集深度增强**：① 探测引擎 v2——HTTP 方法扩展（PUT/PATCH/DELETE/OPTIONS）、状态码断言 `assertStatus`、慢响应断言 `assertMaxMs`、失败重试 `retries`（0–3，防抖）、DNS 记录类型 `dnsRecord` 与期望值 `dnsExpect`、TCP 发送/期望响应 `tcpSend`/`tcpExpect`、新增 **NTP 探测**（时钟偏移 + stratum + 最大偏移上限）；② Linux 采集新增 **TOP 5 进程**（PID/名称/CPU%/RSS，/proc 只读差分）与 **连接跟踪表用量**（`nf_conntrack_count/max`），节点详情页展示；③ 告警新增 `steal` / `iowait` / `conntrack` / `disk_health` 四类指标；④ 公开状态页新增 **Atom 订阅源** `/status/feed.xml`、`/status/<slug>/feed.xml`（自定义域名根 `/feed.xml`），遵循页面门禁、事件开关与历史天数，HTML 声明 alternate 自动发现，条目 ID 为内容哈希不暴露内部 ID。
 - **v1.73.1 修复与收尾**：① 管理台英文界面修复——`tr()` 改为 HTML 感知（`app-i18n-html.js` 切分片段，只翻译文本节点与 placeholder / title / aria-label 属性值，id / class / data-* 逐字节保留），修复 v1.73.0 中英文词典由整段模板合成导致 `id="restoreFile"` 被拆成 `id="restore File"`、英文模式下初始化早于词典声明触发 `ReferenceError` 的缺陷；词典重建为 2000 条纯文本 key（全部 tr() 文本 100% 覆盖，无中文残留），并加前端护栏锁定往返一致与覆盖率；② Windows Agent 新增 SMART/NVMe 磁盘健康（`IOCTL_STORAGE_QUERY_PROPERTY` / `SMART_RCV_DRIVE_DATA` 只读 ioctl，NVMe 普通权限可读，型号与温度/寿命/通电时长/媒体错误/健康摘要进入 `disks` 与 `smart` 能力头）；③ SQLite 后端发布预编译变体 `rollcall-server-sqlite-linux-<arch>`（`make sqlite` 可本机构建，另含 4 个签名），CI 新增 `-tags sqlite` 测试与 40 节点 × 2880 点（满 24h 原始环）规模回归；④ CI 新增真实 macOS（`macos-latest`）与 FreeBSD 虚拟机任务，执行 `TestCollectLiveBSD` 与 Agent 二进制 `-version`，release 任务以这两项为依赖；⑤ 新增 Windows 实机采集测试 `TestCollectLiveWindows`。
 - **成员两步验证与角色化主视图（v1.72.0）**：团队成员（admin / operator / viewer）可在用户菜单「我的账号」（`#/account`）自助启用 / 停用
@@ -421,7 +423,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 > 一律 **404**，不是 403——403 等于告诉扫描器这里确实有页面），
 > 或配访问令牌把链接变成"知道链接才进得来"的私享页。
 >
-> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台支持中 / 英切换（2028 条英文词典覆盖全部界面文案，登录页与顶栏均有语言按钮，API 错误与通知语言随 Cookie `rollcall_lang` 生效）。
+> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台支持中 / 英切换（2052 条英文词典覆盖全部界面文案，登录页与顶栏均有语言按钮，API 错误与通知语言随 Cookie `rollcall_lang` 生效）。
 >
 > **Atom 订阅源（v1.74.0）**：`GET /status/feed.xml`（附加页 `/status/<slug>/feed.xml`，自定义域名根 `/feed.xml`）输出公开时间线的 Atom 1.0 feed，遵循该页的访问令牌、事件区块开关与历史天数；页面 `<head>` 已声明 `rel="alternate"`，阅读器可直接发现订阅地址。条目 ID 为标题/时间/正文的哈希，不暴露内部事件 ID；仅输出已公开的标题、级别、节点名、正文与最新进展。
 
@@ -697,9 +699,14 @@ curl -sS -X PUT http://127.0.0.1:19080/api/admin/oidc \
 curl -sS -X POST http://127.0.0.1:19080/api/admin/oidc/test -H "X-Admin-Token: $TOKEN"
 ```
 
-#### 5.2 状态徽章 `/badge.svg`（可嵌入 README / 外站）
+#### 5.2 状态徽章 `/badge.svg` 与 `/badge.json`（可嵌入 README / 外站）
 
-公开状态页自带一个 shields 风格的 SVG 徽章，不需要第三方徽章服务：
+公开状态页自带一个 shields 风格的 SVG 徽章，不需要第三方徽章服务；另有 shields.io endpoint JSON（**v1.75.0**）可直接在 shields.io 动态徽章里引用：
+
+```markdown
+![status](https://monitor.example.com/badge.svg)
+![status](https://img.shields.io/endpoint?url=https%3A%2F%2Fmonitor.example.com%2Fbadge.json)
+```
 
 ```markdown
 ![status](https://monitor.example.com/badge.svg)
@@ -770,7 +777,7 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 | CPU 使用率 | `/proc/stat` 两次差值 |
 | 内存 / Swap | `/proc/meminfo`（用 `MemAvailable` 算真实可用） |
 | 负载 / 进程数 | `/proc/loadavg` |
-| 磁盘 | `statfs`：根分区 + `/proc/mounts` 中每个真实挂载点 |
+| 磁盘 / inode | `statfs`：根分区 + `/proc/mounts` 中每个真实挂载点（块用量与 inode 用量 `f_files`/`f_ffree`） |
 | 磁盘 I/O | `/proc/diskstats`（累计读写字节，排除分区重复计数） |
 | 网络收发 | `/proc/net/dev`（汇总 + 每块物理网卡；排除 lo / veth / docker） |
 | TCP 连接数 | `/proc/net/tcp{,6}` 中状态为 `01`（ESTABLISHED） |
@@ -780,6 +787,7 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 | Docker 容器 | cgroup v2 的 `cpu.stat` / `memory.current` / `memory.stat` / `memory.max` / `pids.current` / `memory.events`，加上 Docker `config.v2.json`（名称与镜像） |
 | TOP 进程 | `/proc/<pid>/stat`（utime+stime 两次差分与 RSS 页数，`USER_HZ=100`），每次按 CPU% 取前 5 个 |
 | 连接跟踪表 | `/proc/sys/net/netfilter/nf_conntrack_count` 与 `nf_conntrack_max`（未加载模块时缺席） |
+| 软 RAID | `/proc/mdstat`（阵列状态、级别、在线/应有盘数，未使用 mdadm 时缺席） |
 
 Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`GlobalMemoryStatusEx`、`GetDiskFreeSpaceExW`、
 `GetPerformanceInfo`（进程数与提交内存 = 物理内存 + 页面文件）、`GetTcpTable`、`GetIfTable2`（64 位网卡计数，旧系统回退 `GetIfTable`）、
@@ -1370,7 +1378,7 @@ server {
 | GET/POST | `/api/admin/status-pages` | 列出附加公开状态页（`{pages:[{slug,config}],max}`）/ 新建（`{slug,…配置}`，201；slug 规则见 §5，最多 10 个） |
 | GET/PUT/DELETE | `/api/admin/status-pages/{slug}` | 读取 / 更新（与主页面相同的合并语义，未提交字段保持原值，slug 不可修改）/ 删除单个附加状态页 |
 | POST | `/api/admin/status-pages/{slug}/token` | 轮换该附加页的访问令牌（`?t=` 旧链接立即失效） |
-| GET/POST | `/api/admin/maintenance` | 列出 / 新建维护窗口（`{title,reason,nodeIds,startAt,endAt}`，省略时间为「现在起 60 分钟」） |
+| GET/POST | `/api/admin/maintenance` | 列出 / 新建维护窗口（`{title,reason,nodeIds,startAt,endAt,repeat}`，省略时间为「现在起 60 分钟」；`repeat` 为 `none`/`daily`/`weekly`/`monthly`） |
 | DELETE | `/api/admin/maintenance/{id}` | 删除维护窗口；窗口内该节点的告警自动抑制并在窗口结束后恢复评估 |
 | GET/POST | `/api/admin/incidents` | 列出 / 新建人工事件（`{title,body,level,nodeIds,startAt,endAt}`） |
 | DELETE | `/api/admin/incidents/{id}` | 删除人工事件 |
@@ -1964,6 +1972,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P15~~ | ~~控制面自监控、告警确认/升级/归档、异地备份、容量趋势预测、心跳、多视角探测、Windows Agent、v1 OpenAPI、更新提示~~ ✅ |
 | ~~P16~~ | ~~前端交互收尾（三端共享令牌 tokens.css、命令面板、Toast 队列与消息记录、运行诊断、表头吸顶与边缘渐隐、忙碌态统一、公开页窄屏折叠）、ICMPv6、Windows 64 位网卡 / 提交内存 / 磁盘 IO~~ ✅ |
 | ~~P17~~ | ~~探测与采集深度（v1.74.0）：HTTP 状态码/耗时断言、失败重试、DNS 记录类型与期望值、TCP banner、NTP 探测、Linux TOP 进程与 conntrack、四类新告警指标、状态页 Atom 订阅源~~ ✅ |
+| ~~P18~~ | ~~拨测与运维再扩展（v1.75.0）：TLS 探测、HTTP 重定向/Host/响应头断言、inode 与 mdadm RAID 采集、周期维护窗口、shields.io `/badge.json`~~ ✅ |
 
 **P5 明细**：
 
@@ -2124,4 +2133,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.74.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.75.0）。

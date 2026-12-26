@@ -169,7 +169,7 @@ func (s *Server) handleStatusPageSlug(w http.ResponseWriter, r *http.Request) {
 		publicNotFound(w, r)
 		return
 	}
-	if hasSub && sub != "badge.svg" && sub != "feed.xml" {
+	if hasSub && sub != "badge.svg" && sub != "badge.json" && sub != "feed.xml" {
 		publicNotFound(w, r)
 		return
 	}
@@ -187,6 +187,13 @@ func (s *Server) handleStatusPageSlug(w http.ResponseWriter, r *http.Request) {
 		switch sub {
 		case "feed.xml":
 			s.serveStatusFeed(w, r, slug, cfg)
+		case "badge.json":
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				fail(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			s.handleStatusBadgeJSONPage(w, r, cfg)
 		default:
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				w.Header().Set("Allow", "GET, HEAD")

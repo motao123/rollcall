@@ -3,6 +3,18 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.75.0（2026-12-26，拨测与运维再扩展：TLS 探测、HTTP 重定向/Host/响应头断言、inode 与 RAID 采集、周期维护、shields.io 徽章）
+
+- **TLS 探测类型（`tls`，对标 Uptime Kuma / Blackbox Exporter）**：`probe_v3.go` 的 `parseTLSTarget` / `doTLS` 对任意 TLS 端口（如 `example.com:443`、Redis TLS、SMTPS、DoT）完成握手，采集叶证书剩余天数、颁发者与到期时间（自动进入 `cert_days` 告警与 `cert.expiring` 订阅事件）；支持 `tlsServerName`（SNI/证书校验主机名，留空取目标主机）与 `tlsMinDays`（剩余天数下限，低于则探测失败）；握手严格校验证书链，`-insecure-probe-tls` 仅跳过校验、证书天数仍作展示；经 netguard 地址策略。
+- **HTTP 探测补充**：`noRedirects` 不跟随 3xx（配合 `assertStatus` 断言 301/302）；`hostHeader` 自定义 Host 头（仅改变虚拟主机路由，不改变拨测目标，禁止空白/路径/@/冒号开头）；`assertHeader` 响应头断言（`Name: value` 值不区分大小写包含，值留空仅要求存在，失败写入 detail）；三项均为 HTTP/HTTPS 专属选项，类型切换时在 `normalizeService` 中清空，非法值 400。
+- **Linux 采集深度**：
+  - **inode 使用率**：`readMounts` 与根分区 `statfs` 采集 `f_files`/`f_ffree`（`Metrics.InodeUsed/InodeTotal` 与 `MountInfo.InodeUsed/InodeTotal`）；`sanitizeMetrics` 收紧；详情页系统信息新增 inode 行；新增告警指标 `inode`（根分区 inode 使用率%，无 inode 计数的文件系统视为无数据）。
+  - **mdadm 软 RAID 状态**：`collect/raid.go` 的 `parseMDStat` 解析 `/proc/mdstat`（阵列名/级别/状态、`[N/M]` 在线/应有盘数、`(F)` 失效盘标记、`[U_]` 状态串），`readRAIDs` 读取并上报 `Metrics.RAIDs`（最多 8 个），`DetectCaps` 增加 `raid`；`sanitizeMetrics` 清洗并重算 `degraded`；详情页「采集明细」新增 RAID 阵列区块；新增告警指标 `raid_degraded`（降级或非 active 阵列数量，阈值 0 即出现异常触发，未使用 mdadm 的节点不参与评估）。
+- **周期性维护窗口**：`model.Maintenance` 新增 `Repeat`（空/none、daily、weekly、monthly），`ActiveAt` 按开始时间的本地日历日/周/月重复并支持跨 DST 的近似候选判断；`PruneMaintenance` 保留周期窗口；`/api/admin/maintenance` 校验重复规则并把 `none` 归一为空；管理台维护窗口对话框新增「重复」下拉，列表显示重复方式与「周期重复」状态，「结束」按钮显式清除重复。
+- **shields.io endpoint 徽章**：新增 `GET /badge.json`（主页面，`publicGate`）、`/status/<slug>/badge.json`（按页门禁）、自定义域名根 `/badge.json`；与 SVG 徽章共用可见性口径与 `status`/`uptime` 指标，输出 `{"schemaVersion":1,"label","message","color"}`（颜色映射为 brightgreen/yellow/red/lightgrey），短缓存与 `nosniff`。
+- **管理台与 i18n**：服务表单新增 TLS 类型及 TLS/HTTP 新字段（按类型条件显示）；新增文案英文（词典 2052 条，`tr()` 文本 100% 覆盖）；后端校验错误英文映射同步。
+- **测试**：`probe_v3_test.go`（响应头断言、TLS 探测含短有效期自签证书与最小天数断言、Host/重定向/响应头行为、选项校验）、`raid_test.go`（mdstat 正常/降级/inactive/缺 `[N/M]` 回退）、`model/maintenance_test.go`（daily/weekly/monthly 边界）、`store/maintenance_repeat_test.go`（清理保留周期窗口）、`web/service_v3_test.go`（TLS/HTTP 新字段 API、维护窗口 repeat API）、`web/statusbadgejson_test.go`（主页面/附加页/自定义域名/门禁/颜色映射）。
+
 ### v1.74.0（2026-12-26，探测与采集深度增强：拨测断言/重试/NTP、TOP 进程与 conntrack、四类告警指标、状态页 Atom 订阅）
 
 - **探测引擎 v2（对标 Gatus / Uptime Kuma）**：

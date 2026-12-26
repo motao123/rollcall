@@ -177,6 +177,9 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 		if m.Mounts[i].Used > m.Mounts[i].Total {
 			m.Mounts[i].Used = m.Mounts[i].Total
 		}
+		if m.Mounts[i].InodeUsed > m.Mounts[i].InodeTotal {
+			m.Mounts[i].InodeUsed = m.Mounts[i].InodeTotal
+		}
 	}
 	if len(m.NICs) > 8 {
 		m.NICs = m.NICs[:8]
@@ -241,6 +244,37 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 		if dk.WearPct > 100 {
 			dk.WearPct = 100
 		}
+	}
+	// 根分区 inode：used 不得大于 total；异常大值截断。
+	if m.InodeUsed > m.InodeTotal {
+		m.InodeUsed = m.InodeTotal
+	}
+	// mdadm RAID 阵列：条数、文本与数值在入口收紧，并重新推导降级标记。
+	if len(m.RAIDs) > 8 {
+		m.RAIDs = m.RAIDs[:8]
+	}
+	for i := range m.RAIDs {
+		r := &m.RAIDs[i]
+		r.Name = sanitizetext.Text(r.Name, 32)
+		r.Level = sanitizetext.Text(r.Level, 16)
+		switch r.State {
+		case "active", "inactive", "unknown":
+		default:
+			r.State = "unknown"
+		}
+		if r.Total < 0 {
+			r.Total = 0
+		}
+		if r.Total > 64 {
+			r.Total = 64
+		}
+		if r.Active < 0 {
+			r.Active = 0
+		}
+		if r.Active > r.Total {
+			r.Active = r.Total
+		}
+		r.Degraded = r.State != "active" || (r.Total > 0 && r.Active < r.Total)
 	}
 	if m.DiskReadBytes > maxNetCounter {
 		m.DiskReadBytes = maxNetCounter

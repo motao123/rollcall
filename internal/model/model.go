@@ -5,6 +5,7 @@ package model
 import (
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // Node 是一个被监控节点的台账条目。
@@ -79,6 +80,10 @@ type MountInfo struct {
 	Path  string `json:"path"`
 	Used  uint64 `json:"used"`
 	Total uint64 `json:"total"`
+	// v1.75.0：inode 用量（statfs f_files / f_ffree）。某些文件系统（tmpfs 之外的
+	// 特殊 fs）不提供 inode 计数时缺席（0）。
+	InodeUsed  uint64 `json:"inodeUsed,omitempty"`
+	InodeTotal uint64 `json:"inodeTotal,omitempty"`
 }
 
 // HostInfo 是节点硬件与系统静态信息，由 Agent 首次上报后缓存。
@@ -105,11 +110,15 @@ type Metrics struct {
 	SwapTotal uint64  `json:"swapTotal"`
 	DiskUsed  uint64  `json:"diskUsed"`
 	DiskTotal uint64  `json:"diskTotal"`
-	NetRx     uint64  `json:"netRx"` // 累计接收字节
-	NetTx     uint64  `json:"netTx"` // 累计发送字节
-	TCPConn   int     `json:"tcpConn"`
-	Uptime    uint64  `json:"uptime"` // 秒
-	Procs     int     `json:"procs"`
+	// InodeUsed / InodeTotal 是根分区 inode 用量（statfs f_files / f_ffree）。
+	// 磁盘块还有空间但 inode 耗尽时同样无法写入；部分文件系统不提供时两者为 0。
+	InodeUsed  uint64 `json:"inodeUsed,omitempty"`
+	InodeTotal uint64 `json:"inodeTotal,omitempty"`
+	NetRx      uint64 `json:"netRx"` // 累计接收字节
+	NetTx      uint64 `json:"netTx"` // 累计发送字节
+	TCPConn    int    `json:"tcpConn"`
+	Uptime     uint64 `json:"uptime"` // 秒
+	Procs      int    `json:"procs"`
 	// TempC 是 hwmon 传感器的最高温度（℃）。0/缺席表示无数据：
 	// 多数 VPS 没有温度传感器，字段整个不出现，不参与聚合与告警。
 	TempC float64 `json:"tempC,omitempty"`
@@ -144,6 +153,19 @@ type Metrics struct {
 	// 能力头（X-Agent-Caps）里也不含 "smart"，面板据此区分"无权限/虚拟盘"与"旧 Agent"。
 	// ★ 与 containers 一样走 DisallowUnknownFields 的上报体：先升服务端再升 Agent。
 	Disks []DiskInfo `json:"disks,omitempty"`
+	// RAIDs 是 mdadm 软 RAID 阵列状态（Linux /proc/mdstat 只读解析，最多 8 个）。
+	// 未使用 mdadm 或非 Linux 节点字段缺席。
+	RAIDs []RAIDInfo `json:"raids,omitempty"`
+}
+
+// RAIDInfo 是一个 mdadm 软 RAID 阵列的状态摘要。
+type RAIDInfo struct {
+	Name     string `json:"name"`               // md0 / md127
+	Level    string `json:"level,omitempty"`    // raid0 / raid1 / raid5 / …
+	State    string `json:"state"`              // active | inactive
+	Total    int    `json:"total"`              // 阵列应有设备数
+	Active   int    `json:"active"`             // 当前在线设备数
+	Degraded bool   `json:"degraded,omitempty"` // Active < Total 或状态非 active
 }
 
 // ProcInfo 是单个进程的资源快照（Linux /proc 只读采集）。
@@ -332,6 +354,14 @@ type Service struct {
 	TCPSend        string `json:"tcpSend,omitempty"`        // 连接后发送的文本（支持 \r \n 转义，≤256 字节）
 	TCPExpect      string `json:"tcpExpect,omitempty"`      // 读取的 banner/响应需包含该文本（≤256 字节）
 	NTPMaxOffsetMs int    `json:"ntpMaxOffsetMs,omitempty"` // NTP 时钟偏移上限（ms），0=不限
+
+	// v1.75.0：HTTP 探测补充（仅 http/https）
+	NoRedirects  bool   `json:"noRedirects,omitempty"`  // 不跟随 3xx 重定向（便于断言 301/302）
+	HostHeader   string `json:"hostHeader,omitempty"`   // 自定义 Host 头（不改变实际拨测目标）
+	AssertHeader string `json:"assertHeader,omitempty"` // 响应头断言 "Name: value"（value 为空只要求存在）
+	// v1.75.0：TLS 探测（仅 tls 类型）
+	TLSMinDays    int    `json:"tlsMinDays,omitempty"`    // 证书剩余天数下限，低于则探测失败；0=不校验
+	TLSServerName string `json:"tlsServerName,omitempty"` // SNI / 证书校验主机名；留空取目标主机
 }
 
 // ServiceResult 是一次探测结果。
@@ -850,22 +880,79 @@ func (c *StatusPage) Normalize() {
 // 窗口内的节点：状态页标记为"维护中"，告警引擎不再对其产生新告警，
 // 已存在的活跃告警以"计划维护"为由关闭 —— 否则计划内重启会刷一屏离线告警。
 type Maintenance struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	Reason    string   `json:"reason,omitempty"`
-	NodeIDs   []string `json:"nodeIds,omitempty"` // 空表示全部节点
-	StartAt   int64    `json:"startAt"`
-	EndAt     int64    `json:"endAt"`
-	CreatedAt int64    `json:"createdAt"`
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Reason  string   `json:"reason,omitempty"`
+	NodeIDs []string `json:"nodeIds,omitempty"` // 空表示全部节点
+	StartAt int64    `json:"startAt"`
+	EndAt   int64    `json:"endAt"`
+	// Repeat 是重复规则（v1.75.0）：空/none=不重复；daily=每天；weekly=每周；
+	// monthly=每月（按开始时间的本地时区日历日重复，每次持续 EndAt-StartAt）。
+	Repeat    string `json:"repeat,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
-// ActiveAt 判断窗口在 ts 时刻是否生效。
+// ActiveAt 判断窗口在 ts 时刻是否生效（支持周期性重复）。
 // EndAt <= StartAt 视为配置错误，按不生效处理（否则窗口永不结束）。
 func (m *Maintenance) ActiveAt(ts int64) bool {
-	if m == nil || m.EndAt <= m.StartAt {
+	if m == nil || m.EndAt <= m.StartAt || ts <= 0 {
 		return false
 	}
-	return ts >= m.StartAt && ts < m.EndAt
+	rep := strings.ToLower(strings.TrimSpace(m.Repeat))
+	if rep == "" || rep == "none" {
+		return ts >= m.StartAt && ts < m.EndAt
+	}
+	if ts < m.StartAt {
+		return false
+	}
+	dur := m.EndAt - m.StartAt
+	base := time.Unix(m.StartAt, 0)
+	t := time.Unix(ts, 0)
+	hit := func(off int) bool {
+		if off < 0 {
+			return false
+		}
+		var st int64
+		switch rep {
+		case "daily":
+			st = base.AddDate(0, 0, off).Unix()
+		case "weekly":
+			st = base.AddDate(0, 0, 7*off).Unix()
+		case "monthly":
+			st = base.AddDate(0, off, 0).Unix()
+		default:
+			return false
+		}
+		return ts >= st && ts < st+dur
+	}
+	switch rep {
+	case "daily":
+		k := int((ts - m.StartAt) / 86400)
+		for _, off := range []int{k - 1, k, k + 1} {
+			if hit(off) {
+				return true
+			}
+		}
+		return false
+	case "weekly":
+		k := int((ts - m.StartAt) / (7 * 86400))
+		for _, off := range []int{k - 1, k, k + 1} {
+			if hit(off) {
+				return true
+			}
+		}
+		return false
+	case "monthly":
+		k := (t.Year()-base.Year())*12 + int(t.Month()-base.Month())
+		for _, off := range []int{k - 2, k - 1, k, k + 1} {
+			if hit(off) {
+				return true
+			}
+		}
+		return false
+	default:
+		return ts >= m.StartAt && ts < m.EndAt
+	}
 }
 
 // Covers 判断窗口是否覆盖指定节点。NodeIDs 为空表示全局。

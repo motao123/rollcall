@@ -373,6 +373,8 @@ func (s *Server) routes(static http.Handler) []route {
 		{"/status/", authPublic, http.HandlerFunc(s.handleStatusPageSlug)},
 		// 可嵌入 README / 外站的 SVG 状态徽章：与公开页同门槛，只暴露聚合状态。
 		{"/badge.svg", authPublic, s.publicGate(rejectNonGET(http.HandlerFunc(s.handleStatusBadge)))},
+		// shields.io endpoint 徽章（v1.75.0）：与 /badge.svg 同门槛同口径，只输出聚合状态。
+		{"/badge.json", authPublic, s.publicGate(rejectNonGET(http.HandlerFunc(s.handleStatusBadgeJSON)))},
 		// 监控面板：卡片/环形/列表三视图 + 内页详情。
 		// 与公开页同门槛（数据也来自同一个 /api/status），公开页关闭时一并 404。
 		{"/monitor", authPublic, s.publicGate(http.HandlerFunc(s.handleMonitorPage))},

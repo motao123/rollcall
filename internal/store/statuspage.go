@@ -290,6 +290,11 @@ func (s *Store) PruneMaintenance(now, grace int64) int {
 	}
 	kept := make([]*model.Maintenance, 0, len(list))
 	for _, m := range list {
+		// 周期性窗口（v1.75.0）不过期清理：它们靠 Repeat 持续生效。
+		if rep := strings.ToLower(strings.TrimSpace(m.Repeat)); rep != "" && rep != "none" {
+			kept = append(kept, m)
+			continue
+		}
 		if m.EndAt+grace < now {
 			continue
 		}

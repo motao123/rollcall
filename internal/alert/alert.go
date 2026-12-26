@@ -1163,6 +1163,24 @@ func (e *Engine) check(rule *model.AlertRule, n *model.Node, now int64) (float64
 			return 0, false
 		}
 		v = float64(worst)
+	case "inode":
+		// 部分文件系统不提供 inode 计数（InodeTotal=0），按无数据处理。
+		if m.InodeTotal == 0 {
+			return 0, false
+		}
+		v = pct(m.InodeUsed, m.InodeTotal)
+	case "raid_degraded":
+		// 未使用 mdadm 软 RAID 的节点没有数据，不参与评估。
+		if len(m.RAIDs) == 0 {
+			return 0, false
+		}
+		n := 0
+		for _, r := range m.RAIDs {
+			if r.Degraded || r.State != "active" || (r.Total > 0 && r.Active < r.Total) {
+				n++
+			}
+		}
+		v = float64(n)
 	default:
 		return 0, false
 	}
@@ -1296,6 +1314,11 @@ func describe(rule *model.AlertRule, node string, v float64) string {
 		}
 		return fmt.Sprintf("%s 磁盘健康状态：%s，%s阈值 %d（0=正常，1=警告，2=严重）",
 			node, state, rel, int(rule.Threshold))
+	case "inode":
+		return fmt.Sprintf("%s inode 使用率 %.1f%%，%s阈值 %.0f%%", node, v, rel, rule.Threshold)
+	case "raid_degraded":
+		return fmt.Sprintf("%s 有 %d 个软 RAID 阵列处于降级/异常状态，%s阈值 %d",
+			node, int(v), rel, int(rule.Threshold))
 	case "traffic_quota":
 		if rule.Op == "lt" {
 			return fmt.Sprintf("%s 本月流量使用率 %.1f%%，低于阈值 %.0f%%", node, v, rule.Threshold)

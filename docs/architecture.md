@@ -357,3 +357,11 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   `statusPageHTMLFor` 注入 `rel="alternate" type="application/atom+xml"` 链接。
 - **测试**：`probe_v2_test.go`、`procs_test.go`、`metrics_v2_test.go`、`service_v2_test.go`、`statusfeed_test.go`；
   `apiv1_ext_test.go` 到期日改为相对当前时间生成，消除跨日期失效的脆弱断言。
+
+## 25. v1.75.0 TLS 探测、HTTP 断言补充、inode/RAID 采集、周期维护与 endpoint 徽章
+
+- **TLS 探测**（`internal/probe/probe_v3.go`）：`parseTLSTarget`（复用 `parseTCPTarget`，支持 `tls://` 前缀）→ `doTLS` 用 netguard 拨号后 `tls.Client` 握手；`Runner` 新增 `insecureTLS` 字段（来自 `Config.InsecureTLS`），默认严格校验证书链与主机名；记录 `CertDays`/`CertIssuer`/`CertExpiresAt`，`tlsMinDays` 低于下限判失败；`ValidateOptions` 校验 TLS 专属选项并拒绝非 `tls` 类型携带。
+- **HTTP 补充**：`ValidateHTTPOptions` 扩展 `NoRedirects`/`HostHeader`/`AssertHeader`；`doHTTP` 设置 `req.Host`、`CheckRedirect` 首行判断 `NoRedirects` 返回 `http.ErrUseLastResponse`；状态码与跳转详情之后执行 `evalHeaderAssertion`（`parseAssertHeaderSpec` 校验 `Name: value`，响应头名只允许字母数字连字符，值大小写不敏感包含，空值仅检查存在）。
+- **inode 与 RAID**：`collect_linux.go` 在根分区 statfs 与 `readMounts` 中写入 inode 用量；`collect/raid.go` 的 `parseMDStat` 解析 `/proc/mdstat`（非缩进行为阵列头，缩进行取 `[N/M]`，缺失时回退设备列表计数与 `(F)` 标记），`readRAIDs` 注入路径变量便于测试；`report.go` 的 `sanitizeMetrics` 对 `Inode*`/`RAIDs` 收紧并重算 `degraded`；`alert.go` 与 `admin_rules.go` 新增 `inode`、`raid_degraded`。
+- **周期维护**：`model.Maintenance.Repeat` + `ActiveAt` 按 `time.Local` 的 `AddDate` 候选（daily/weekly k±1，monthly k−2..k+1）判断窗口；`store.PruneMaintenance` 跳过周期窗口；`statusadmin.go` 校验 `repeat` 白名单；`app-statuspage.js` 增加 `mtActive` 客户端同口径状态计算与重复展示。
+- **shields.io 徽章**：`statusbadge.go` 新增 `handleStatusBadgeJSON` / `handleStatusBadgeJSONPage` 与 `shieldsColorName`；路由 `/badge.json`（`publicGate`）、`/status/<slug>/badge.json`、自定义域名 `/badge.json`。

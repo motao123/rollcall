@@ -190,6 +190,18 @@ func ValidateOptions(sv model.Service) error {
 	} else if sv.NTPMaxOffsetMs < 0 || sv.NTPMaxOffsetMs > maxNTPOffsetMs {
 		return fmt.Errorf("NTP 最大偏移应在 0–%d ms 之间", maxNTPOffsetMs)
 	}
+	if typ != "tls" {
+		if sv.TLSMinDays != 0 || sv.TLSServerName != "" {
+			return errors.New("tls 最小剩余天数/SNI 仅支持 tls 探测")
+		}
+	} else {
+		if sv.TLSMinDays < 0 || sv.TLSMinDays > maxTLSMinDays {
+			return fmt.Errorf("tls 最小剩余天数应在 0–%d 之间", maxTLSMinDays)
+		}
+		if err := validateTLSServerName(sv.TLSServerName); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

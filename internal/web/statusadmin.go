@@ -231,6 +231,7 @@ func (s *Server) handleAdminMaintenance(w http.ResponseWriter, r *http.Request) 
 			StartAt int64    `json:"startAt"`
 			EndAt   int64    `json:"endAt"`
 			Minutes int      `json:"minutes"` // 便捷入参：从开始时间起 N 分钟
+			Repeat  string   `json:"repeat"`  // none（默认）| daily | weekly | monthly
 		}
 		if err := dec.Decode(&req); err != nil {
 			fail(w, 400, "bad json: "+err.Error())
@@ -264,6 +265,15 @@ func (s *Server) handleAdminMaintenance(w http.ResponseWriter, r *http.Request) 
 			fail(w, 400, "维护窗口不能超过 30 天")
 			return
 		}
+		repeat := strings.ToLower(strings.TrimSpace(req.Repeat))
+		switch repeat {
+		case "", "none":
+			repeat = ""
+		case "daily", "weekly", "monthly":
+		default:
+			fail(w, 400, "重复规则只能是 none / daily / weekly / monthly")
+			return
+		}
 		if req.ID != "" && !validRecordID(req.ID) {
 			fail(w, 400, "维护窗口 ID 只能包含字母、数字、下划线与短横线")
 			return
@@ -282,6 +292,7 @@ func (s *Server) handleAdminMaintenance(w http.ResponseWriter, r *http.Request) 
 			NodeIDs:   req.NodeIDs,
 			StartAt:   req.StartAt,
 			EndAt:     req.EndAt,
+			Repeat:    repeat,
 			CreatedAt: now,
 		}
 		if m.ID == "" {
