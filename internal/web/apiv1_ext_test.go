@@ -20,8 +20,11 @@ func v1ExtSetup(t *testing.T) (*Server, http.Handler) {
 	t.Helper()
 	st := store.New(t.TempDir())
 	now := time.Now().Unix()
-	st.UpsertNode(&model.Node{ID: "n1", Name: "香港一区", Group: "prod", Provider: "A", ExpireAt: "2026-12-25", Price: 100, Currency: "USD", Favorite: true})
-	st.UpsertNode(&model.Node{ID: "n2", Name: "东京二区", Group: "test", Provider: "B", ExpireAt: "2027-06-01", Price: 200, Currency: "USD"})
+	// 到期日期相对当前时间生成：硬编码日期会在跨过该日期后让「30 天内到期」断言失效（已踩过一次）。
+	n1Expire := time.Now().AddDate(0, 0, 10).Format("2006-01-02")
+	n2Expire := time.Now().AddDate(0, 6, 0).Format("2006-01-02")
+	st.UpsertNode(&model.Node{ID: "n1", Name: "香港一区", Group: "prod", Provider: "A", ExpireAt: n1Expire, Price: 100, Currency: "USD", Favorite: true})
+	st.UpsertNode(&model.Node{ID: "n2", Name: "东京二区", Group: "test", Provider: "B", ExpireAt: n2Expire, Price: 200, Currency: "USD"})
 	st.AddMetrics("n1", model.HostInfo{Hostname: "hk1", OS: "Debian"}, model.Metrics{
 		TS: now, CPUPct: 12.5, MemUsed: 1 << 30, MemTotal: 4 << 30,
 		DiskUsed: 10 << 30, DiskTotal: 40 << 30, Load1: 0.5, NetRx: 1000, NetTx: 2000, Uptime: 3600,
@@ -145,7 +148,7 @@ func TestV1ExtReadEndpointsParity(t *testing.T) {
 	if p := mustObj(t, apg, "assets page"); len(p["items"].([]any)) != 1 || p["hasMore"] != false || p["total"].(float64) != 2 || p["monthlyTotal"] != la["monthlyTotal"] {
 		t.Fatalf("assets 分页异常: %v", p)
 	}
-	// 排序：有到期日的按剩余天数升序（n1 2026-12-25 在 n2 2027-06-01 之前）
+	// 排序：有到期日的按剩余天数升序（n1 约 10 天后到期，早于 n2 约 6 个月后到期）
 	if ap["items"].([]any)[0].(map[string]any)["id"] != "n1" {
 		t.Fatalf("assets 排序异常: %v", ap["items"])
 	}

@@ -56,6 +56,8 @@ type Collector struct {
 	host       model.HostInfo
 	// containers 持有容器 CPU 差分基线与 Docker 元数据缓存（cgroup v2 只读采集）。
 	containers containerTracker
+	// procs 持有进程 CPU 累计值基线（/proc 只读采集 TOP 进程）。
+	procs procTracker
 }
 
 func New() *Collector { return &Collector{} }
@@ -321,6 +323,10 @@ func (c *Collector) Collect() model.Metrics {
 
 	// TCP 已建立连接数
 	m.TCPConn = readTCPConns()
+
+	// 连接跟踪表用量与 TOP 进程（Linux 只读 /proc，不调用外部命令）。
+	m.ConntrackUsed, m.ConntrackMax = readConntrack()
+	m.TopProcs = c.procs.sample("/proc", nowNS())
 
 	// 运行时长
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
@@ -689,4 +695,17 @@ func readTCPConns() int {
 		f.Close()
 	}
 	return n
+}
+
+// nf_conntrack 计数路径（测试可替换为临时文件，避免依赖宿主机模块）。
+var (
+	conntrackCountPath = "/proc/sys/net/netfilter/nf_conntrack_count"
+	conntrackMaxPath   = "/proc/sys/net/netfilter/nf_conntrack_max"
+)
+
+// readConntrack 读取连接跟踪表用量；未加载 nf_conntrack 时两个文件不存在，返回 0,0。
+func readConntrack() (uint64, uint64) {
+	c, _ := os.ReadFile(conntrackCountPath)
+	mx, _ := os.ReadFile(conntrackMaxPath)
+	return parseConntrackPair(c, mx)
 }

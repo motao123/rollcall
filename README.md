@@ -17,7 +17,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.73.1**（`./rollcall-server -version` 可查）。
+当前版本 **v1.74.0**（`./rollcall-server -version` 可查）。
 
 **在线 Demo**（只读种子数据，15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：
 [控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
@@ -138,6 +138,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - **采集粒度**：除根分区与总网卡外，Agent 还会上报每个挂载点（`mounts`）、每块网卡（`nics`）
   与累计磁盘 I/O（`diskReadBytes` / `diskWriteBytes`），节点详情页可展开查看；
   Linux cgroup v2 主机还会上报运行中的 Docker 容器摘要（`containers`：名称/镜像、CPU%、工作集内存与上限、进程数、累计 OOM kill，最多 12 个）；
+  Linux 节点还上报按 CPU 排序的 **TOP 5 进程**（`topProcs`：PID/名称/CPU%/RSS 内存）与**连接跟踪表用量**（`conntrackUsed`/`conntrackMax`，代理/NAT 场景下高占用会导致新连接被丢弃）；
   温度在最高温 `tempC` 之外附带带名称的传感器明细（`temps`：chip + label，最多 12 个，详情页温度卡片内列出）
 - **Komari 式轻量实现**：无数据库、单二进制、启动即用
 - 每个节点一张卡片：三色资源条 + 迷你 CPU 曲线 + 区域/流量/运行时长
@@ -145,7 +146,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   长范围自动使用 1m / 5m / 1h 聚合，不会一次返回数十万原始点
 
 ### 2. 服务探测（Nezha 强项）
-- 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）**（可配合 `loss`、`latency` 规则）
+- 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）**（可配合 `loss`、`latency` 规则）
   · ICMP 回答的是另一个问题：「机器在不在线、往返多久」。服务全挂但机器还在时，
     只有它能区分「网络断了」和「进程挂了」。目前限 IPv4；走**非特权** datagram socket，
     只要控制端内核允许（`net.ipv4.ping_group_range` 覆盖服务用户的组）就不需要 root
@@ -153,12 +154,23 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
     探测详情会写明「请确认 sysctl … 覆盖服务用户的组」
 - 指标：可用性、延迟、HTTP 状态码、**TLS 证书剩余天数**（不足一天按 1 计，`0`=已过期，`-1`=非 TLS）、
   **抖动（jitter）与丢包率（loss）**（基于该服务最近探测样本计算）
-- **HTTP(S) 请求选项与响应断言**：可选请求方法（`GET` 默认 / `HEAD` / `POST`）、自定义请求头
+- **HTTP(S) 请求选项与响应断言**：可选请求方法（`GET` 默认 / `HEAD` / `POST` / `PUT` / `PATCH` / `DELETE` / `OPTIONS`）、自定义请求头
   （最多 20 个、总长 ≤8KB，禁止覆盖 `Host`/`Content-Length` 等由 HTTP 客户端管理的头，值不得含 CR/LF）、
-  请求体（仅 `POST`，≤4KB）；响应断言支持「包含关键字」与「JSON 点路径存在 / 等于期望值」
+  请求体（`POST` / `PUT` / `PATCH` / `DELETE`，≤4KB）；响应断言支持「包含关键字」与「JSON 点路径存在 / 等于期望值」
   （点分字段 + 数组下标，如 `data.ok` = `true`、`items.0.status` 存在），读取响应体上限 64KB。
   状态码健康但断言不满足时该次探测判为失败，`detail` 写明具体原因（关键字缺失 / 路径不存在 /
   值不匹配 / 非合法 JSON 等），告警与「检测」提示可直接看到。`HEAD` 无响应体，不能配合断言
+- **断言与防抖增强（v1.74.0，对标 Gatus / Uptime Kuma）**：
+  - **HTTP 状态码断言** `assertStatus`：自定义期望状态码，如 `200`、`200-299,301`（留空沿用 2xx / 401 / 403 默认语义）；
+  - **慢响应断言** `assertMaxMs`：响应耗时超过阈值（1–60000ms）判为失败，详情写明实际耗时与上限；
+  - **失败重试** `retries`（0–3，所有探测类型通用）：单次失败后间隔 1 秒重试，任一成功即算成功，只记录最终结果，抑制瞬时抖动误报；
+  - **DNS 记录类型与期望值**：`dnsRecord` 支持 `auto`（A + AAAA）/ `a` / `aaaa` / `cname` / `mx` / `txt` / `ns`；
+    `dnsExpect` 要求解析结果包含该值（IP / 域名 / TXT 片段，大小写不敏感、忽略域名末尾点）；
+  - **TCP 发送与 banner 校验**：`tcpSend`（连接后发送文本，支持 `\r` `\n` `\t` 转义，≤256 字节）与
+    `tcpExpect`（3 秒内读取的 banner/响应需包含该文本，≤256 字节），可监控 SSH / SMTP / Redis 等协议；仍受默认拒绝内网目标约束；
+  - **NTP 探测（`ntp` 类型）**：目标 `host` 或 `host:port`（默认 UDP 123），发 SNTP 请求计算时钟偏移与 stratum，
+    校验响应模式、stratum 1–15 与 originate 时间戳（防伪造响应）；`ntpMaxOffsetMs` 超过上限判失败，
+    详情显示 `offset ±x.x ms · stratum n`（`TestNTPResponseParse` 纯逻辑单测，探测本身同样经 netguard 地址策略）
 - **证书详情**：立即「检测」返回的 `ServiceResult` 附带叶证书颁发者 `certIssuer` 与到期时间
   `certExpiresAt`（Unix 秒），提示条在剩余天数后展示颁发者
 - 24 小时可用率统计 + 最近 2 小时延迟迷你曲线
@@ -174,7 +186,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 
 ### 3. 告警与通知（融合三者）
 - 规则维度：`offline` / `cpu` / `mem` / `disk` / `swap` / `load` / `load5` / `load15` /
-  `tcp_conn` / `procs` / `traffic_quota` / `service_down` / `latency` / `loss` / `jitter` / `cert_days`
+  `tcp_conn` / `procs` / `temp` / `steal` / `iowait` / `conntrack` / `disk_health` / `traffic_quota` /
+  `service_down` / `latency` / `loss` / `jitter` / `cert_days`（v1.74.0 新增 `steal` CPU 被宿主机偷走占比、
+  `iowait`、`conntrack` 连接跟踪表使用率、`disk_health` 磁盘健康 0=正常/1=警告/2=严重，阈值 0 即警告及以上触发）
 - 支持 `gt` / `lt` 比较与 **持续时长抑制**（避免抖动误报）
 - 三级严重度：`info` / `warn` / `critical`，可按阈值过滤
 - 告警自动恢复（指标回落即置为已恢复）
@@ -282,6 +296,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
 - **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、官方主题市场（`rollcall-theme search/install`）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
+- **v1.74.0 探测与采集深度增强**：① 探测引擎 v2——HTTP 方法扩展（PUT/PATCH/DELETE/OPTIONS）、状态码断言 `assertStatus`、慢响应断言 `assertMaxMs`、失败重试 `retries`（0–3，防抖）、DNS 记录类型 `dnsRecord` 与期望值 `dnsExpect`、TCP 发送/期望响应 `tcpSend`/`tcpExpect`、新增 **NTP 探测**（时钟偏移 + stratum + 最大偏移上限）；② Linux 采集新增 **TOP 5 进程**（PID/名称/CPU%/RSS，/proc 只读差分）与 **连接跟踪表用量**（`nf_conntrack_count/max`），节点详情页展示；③ 告警新增 `steal` / `iowait` / `conntrack` / `disk_health` 四类指标；④ 公开状态页新增 **Atom 订阅源** `/status/feed.xml`、`/status/<slug>/feed.xml`（自定义域名根 `/feed.xml`），遵循页面门禁、事件开关与历史天数，HTML 声明 alternate 自动发现，条目 ID 为内容哈希不暴露内部 ID。
 - **v1.73.1 修复与收尾**：① 管理台英文界面修复——`tr()` 改为 HTML 感知（`app-i18n-html.js` 切分片段，只翻译文本节点与 placeholder / title / aria-label 属性值，id / class / data-* 逐字节保留），修复 v1.73.0 中英文词典由整段模板合成导致 `id="restoreFile"` 被拆成 `id="restore File"`、英文模式下初始化早于词典声明触发 `ReferenceError` 的缺陷；词典重建为 2000 条纯文本 key（全部 tr() 文本 100% 覆盖，无中文残留），并加前端护栏锁定往返一致与覆盖率；② Windows Agent 新增 SMART/NVMe 磁盘健康（`IOCTL_STORAGE_QUERY_PROPERTY` / `SMART_RCV_DRIVE_DATA` 只读 ioctl，NVMe 普通权限可读，型号与温度/寿命/通电时长/媒体错误/健康摘要进入 `disks` 与 `smart` 能力头）；③ SQLite 后端发布预编译变体 `rollcall-server-sqlite-linux-<arch>`（`make sqlite` 可本机构建，另含 4 个签名），CI 新增 `-tags sqlite` 测试与 40 节点 × 2880 点（满 24h 原始环）规模回归；④ CI 新增真实 macOS（`macos-latest`）与 FreeBSD 虚拟机任务，执行 `TestCollectLiveBSD` 与 Agent 二进制 `-version`，release 任务以这两项为依赖；⑤ 新增 Windows 实机采集测试 `TestCollectLiveWindows`。
 - **成员两步验证与角色化主视图（v1.72.0）**：团队成员（admin / operator / viewer）可在用户菜单「我的账号」（`#/account`）自助启用 / 停用
   TOTP 两步验证（当前密码 + 6 位动态码确认，停用需消费动态码；`POST /api/admin/me/totp` 为新增 `authSelf` 级别：只接受面板会话 + 同源头，
@@ -406,7 +421,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 > 一律 **404**，不是 403——403 等于告诉扫描器这里确实有页面），
 > 或配访问令牌把链接变成"知道链接才进得来"的私享页。
 >
-> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台同样支持中 / 英切换（2000 条英文词典覆盖全部界面文案，登录页与顶栏均有语言按钮，API 错误与通知语言随 Cookie `rollcall_lang` 生效）。
+> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台支持中 / 英切换（2028 条英文词典覆盖全部界面文案，登录页与顶栏均有语言按钮，API 错误与通知语言随 Cookie `rollcall_lang` 生效）。
+>
+> **Atom 订阅源（v1.74.0）**：`GET /status/feed.xml`（附加页 `/status/<slug>/feed.xml`，自定义域名根 `/feed.xml`）输出公开时间线的 Atom 1.0 feed，遵循该页的访问令牌、事件区块开关与历史天数；页面 `<head>` 已声明 `rel="alternate"`，阅读器可直接发现订阅地址。条目 ID 为标题/时间/正文的哈希，不暴露内部事件 ID；仅输出已公开的标题、级别、节点名、正文与最新进展。
 
 #### 5.1 控制台式视图 `/monitor`（v1.41.0）
 
@@ -761,6 +778,8 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 | 主机信息 | `/etc/os-release`、`/proc/cpuinfo`、`/proc/sys/kernel/osrelease` |
 | 温度 | `/sys/class/hwmon` 各芯片的 `temp*_input`：`tempC` 为最高温；`temps` 为带名称（chip + `tempN_label`）的明细，按温度降序最多 12 个 |
 | Docker 容器 | cgroup v2 的 `cpu.stat` / `memory.current` / `memory.stat` / `memory.max` / `pids.current` / `memory.events`，加上 Docker `config.v2.json`（名称与镜像） |
+| TOP 进程 | `/proc/<pid>/stat`（utime+stime 两次差分与 RSS 页数，`USER_HZ=100`），每次按 CPU% 取前 5 个 |
+| 连接跟踪表 | `/proc/sys/net/netfilter/nf_conntrack_count` 与 `nf_conntrack_max`（未加载模块时缺席） |
 
 Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`GlobalMemoryStatusEx`、`GetDiskFreeSpaceExW`、
 `GetPerformanceInfo`（进程数与提交内存 = 物理内存 + 页面文件）、`GetTcpTable`、`GetIfTable2`（64 位网卡计数，旧系统回退 `GetIfTable`）、
@@ -1944,6 +1963,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P14~~ | ~~数据安全加固（数据目录单实例锁 + fsync）、无障碍与严格 CSP、管理台按功能拆分、公开页自研 13KB 运行时~~ ✅ |
 | ~~P15~~ | ~~控制面自监控、告警确认/升级/归档、异地备份、容量趋势预测、心跳、多视角探测、Windows Agent、v1 OpenAPI、更新提示~~ ✅ |
 | ~~P16~~ | ~~前端交互收尾（三端共享令牌 tokens.css、命令面板、Toast 队列与消息记录、运行诊断、表头吸顶与边缘渐隐、忙碌态统一、公开页窄屏折叠）、ICMPv6、Windows 64 位网卡 / 提交内存 / 磁盘 IO~~ ✅ |
+| ~~P17~~ | ~~探测与采集深度（v1.74.0）：HTTP 状态码/耗时断言、失败重试、DNS 记录类型与期望值、TCP banner、NTP 探测、Linux TOP 进程与 conntrack、四类新告警指标、状态页 Atom 订阅源~~ ✅ |
 
 **P5 明细**：
 
@@ -2104,4 +2124,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.73.1）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.74.0）。

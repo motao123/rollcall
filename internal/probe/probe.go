@@ -95,7 +95,8 @@ func NewRunner(cfg Config) *Runner {
 func ValidateHTTPOptions(sv model.Service) error {
 	typ := strings.ToLower(strings.TrimSpace(sv.Type))
 	hasOpts := strings.TrimSpace(sv.Method) != "" || len(sv.Headers) > 0 || sv.Body != "" ||
-		sv.AssertKeyword != "" || sv.AssertJSONPath != "" || sv.AssertJSONEquals != ""
+		sv.AssertKeyword != "" || sv.AssertJSONPath != "" || sv.AssertJSONEquals != "" ||
+		sv.AssertStatus != "" || sv.AssertMaxMs != 0
 	if typ != "http" && typ != "https" {
 		if hasOpts {
 			return errors.New("请求方法/请求头/请求体/响应断言仅支持 http/https 探测")
@@ -107,9 +108,9 @@ func ValidateHTTPOptions(sv model.Service) error {
 		method = http.MethodGet
 	}
 	switch method {
-	case http.MethodGet, http.MethodHead, http.MethodPost:
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
 	default:
-		return errors.New("请求方法只支持 GET / HEAD / POST")
+		return errors.New("请求方法只支持 GET / HEAD / POST / PUT / PATCH / DELETE / OPTIONS")
 	}
 	if len(sv.Headers) > maxHTTPHeaders {
 		return fmt.Errorf("请求头不能超过 %d 个", maxHTTPHeaders)
@@ -136,8 +137,8 @@ func ValidateHTTPOptions(sv model.Service) error {
 	if len(sv.Body) > maxHTTPBodyBytes {
 		return errors.New("请求体不能超过 4KB")
 	}
-	if sv.Body != "" && method != http.MethodPost {
-		return errors.New("请求体仅支持 POST 方法")
+	if sv.Body != "" && method != http.MethodPost && method != http.MethodPut && method != http.MethodPatch && method != http.MethodDelete {
+		return errors.New("请求体仅支持 POST / PUT / PATCH / DELETE 方法")
 	}
 	hasAssert := sv.AssertKeyword != "" || sv.AssertJSONPath != "" || sv.AssertJSONEquals != ""
 	if hasAssert && method == http.MethodHead {
@@ -156,6 +157,14 @@ func ValidateHTTPOptions(sv model.Service) error {
 		if err := validateJSONPath(p); err != nil {
 			return err
 		}
+	}
+	if sv.AssertStatus != "" {
+		if _, err := parseStatusSpec(sv.AssertStatus); err != nil {
+			return err
+		}
+	}
+	if sv.AssertMaxMs < 0 || sv.AssertMaxMs > 60000 {
+		return errors.New("最大响应时间应在 1–60000 ms 之间")
 	}
 	return nil
 }
@@ -214,7 +223,7 @@ func clipText(s string, max int) string {
 
 // ValidateService 在入库前校验探测目标，返回用户可读的错误。
 func (r *Runner) ValidateService(sv model.Service) error {
-	if err := ValidateHTTPOptions(sv); err != nil {
+	if err := ValidateOptions(sv); err != nil {
 		return err
 	}
 	typ := strings.ToLower(sv.Type)
@@ -271,8 +280,15 @@ func (r *Runner) ValidateService(sv model.Service) error {
 		}
 		// 只做字面量校验；域名在探测时解析，并对每个结果过 CheckIP。
 		return r.policy.CheckHost(host)
+	case "ntp":
+		addr, err := parseNTPTarget(sv.Target)
+		if err != nil {
+			return err
+		}
+		host, _, _ := net.SplitHostPort(addr)
+		return r.policy.CheckHost(host)
 	default:
-		return fmt.Errorf("不支持的类型 %q，可选 http/https/tcp/dns/icmp", sv.Type)
+		return fmt.Errorf("不支持的类型 %q，可选 http/https/tcp/dns/icmp/ntp", sv.Type)
 	}
 }
 
@@ -302,6 +318,8 @@ func (r *Runner) Do(sv model.Service) model.ServiceResult {
 		r.doDNS(sv, &res)
 	case "icmp":
 		r.doICMP(sv, &res)
+	case "ntp":
+		r.doNTP(sv, &res)
 	default:
 		res.OK = false
 		res.Detail = "unsupported type: " + sv.Type
@@ -377,17 +395,93 @@ func (r *Runner) doDNS(sv model.Service, res *model.ServiceResult) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	start := time.Now()
-	addrs, err := resolver.LookupHost(ctx, host)
-	res.LatencyMs = int(time.Since(start).Milliseconds())
-	if err != nil {
-		res.Detail = trimErr(err)
+	rec := strings.ToLower(strings.TrimSpace(sv.DNSRecord))
+	var vals []string
+	switch rec {
+	case "", "auto":
+		addrs, lerr := resolver.LookupHost(ctx, host)
+		res.LatencyMs = int(time.Since(start).Milliseconds())
+		if lerr != nil {
+			res.Detail = trimErr(lerr)
+			return
+		}
+		vals = addrs
+	case "a":
+		ips, lerr := resolver.LookupIP(ctx, "ip4", host)
+		res.LatencyMs = int(time.Since(start).Milliseconds())
+		if lerr != nil {
+			res.Detail = trimErr(lerr)
+			return
+		}
+		for _, ip := range ips {
+			vals = append(vals, ip.String())
+		}
+	case "aaaa":
+		ips, lerr := resolver.LookupIP(ctx, "ip6", host)
+		res.LatencyMs = int(time.Since(start).Milliseconds())
+		if lerr != nil {
+			res.Detail = trimErr(lerr)
+			return
+		}
+		for _, ip := range ips {
+			vals = append(vals, ip.String())
+		}
+	case "cname":
+		cname, lerr := resolver.LookupCNAME(ctx, host)
+		res.LatencyMs = int(time.Since(start).Milliseconds())
+		if lerr != nil {
+			res.Detail = trimErr(lerr)
+			return
+		}
+		if cname != "" {
+			vals = append(vals, strings.TrimSuffix(cname, "."))
+		}
+	case "mx":
+		mxs, lerr := resolver.LookupMX(ctx, host)
+		res.LatencyMs = int(time.Since(start).Milliseconds())
+		if lerr != nil {
+			res.Detail = trimErr(lerr)
+			return
+		}
+		for _, mx := range mxs {
+			vals = append(vals, strings.TrimSuffix(mx.Host, "."))
+		}
+	case "txt":
+		txts, lerr := resolver.LookupTXT(ctx, host)
+		res.LatencyMs = int(time.Since(start).Milliseconds())
+		if lerr != nil {
+			res.Detail = trimErr(lerr)
+			return
+		}
+		vals = append(vals, txts...)
+	case "ns":
+		nss, lerr := resolver.LookupNS(ctx, host)
+		res.LatencyMs = int(time.Since(start).Milliseconds())
+		if lerr != nil {
+			res.Detail = trimErr(lerr)
+			return
+		}
+		for _, ns := range nss {
+			vals = append(vals, strings.TrimSuffix(ns.Host, "."))
+		}
+	default:
+		res.Detail = "不支持的 DNS 记录类型: " + clipText(rec, 20)
 		return
 	}
-	res.OK = len(addrs) > 0
-	detail := strings.Join(addrs, ", ")
-	if r := []rune(detail); len(r) > 200 {
-		detail = string(r[:200]) + "…"
+	if len(vals) == 0 {
+		res.Detail = "没有解析结果"
+		return
 	}
+	detail := strings.Join(vals, ", ")
+	if rr := []rune(detail); len(rr) > 200 {
+		detail = string(rr[:200]) + "…"
+	}
+	if msg := checkDNSExpect(sv.DNSExpect, vals); msg != "" {
+		res.OK = false
+		res.Detail = msg + "；解析结果：" + detail
+		return
+	}
+	res.OK = true
 	res.Detail = detail
 }
 
@@ -458,10 +552,15 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 	defer resp.Body.Close()
 
 	res.Status = resp.StatusCode
-	// 仅 2xx 视为健康；401/403 说明服务在线但需授权，也计入在线。
-	// 3xx 不再默认健康：跳转已在客户端逐跳校验，最终仍返回 3xx 视为异常。
-	res.OK = (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
-		resp.StatusCode == 401 || resp.StatusCode == 403
+	if spec := strings.TrimSpace(sv.AssertStatus); spec != "" {
+		// 自定义状态码断言：按规格判定（如 200、200-299,301），重定向后的最终响应为准。
+		res.OK = statusMatches(spec, resp.StatusCode)
+	} else {
+		// 仅 2xx 视为健康；401/403 说明服务在线但需授权，也计入在线。
+		// 3xx 不再默认健康：跳转已在客户端逐跳校验，最终仍返回 3xx 视为异常。
+		res.OK = (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
+			resp.StatusCode == 401 || resp.StatusCode == 403
+	}
 
 	// 跨主机/跨协议跳转：最终响应不代表配置目标的健康状态，
 	// 无论最终状态是否健康都要在详情里可见，避免「配了 A、一直在看 B」。
@@ -475,6 +574,9 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 	}
 	if !res.OK {
 		res.Detail = "status " + strconv.Itoa(resp.StatusCode)
+		if spec := strings.TrimSpace(sv.AssertStatus); spec != "" {
+			res.Detail += "（期望 " + clipText(spec, 40) + "）"
+		}
 		if redirNote != "" {
 			res.Detail += "; " + redirNote
 		}
@@ -510,6 +612,11 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 			res.OK = false
 			res.Detail = msg
 		}
+	}
+	// 慢响应断言：仅在其余断言均通过时给出更明确的原因（超时上限 1–60000ms）。
+	if res.OK && sv.AssertMaxMs > 0 && res.LatencyMs > sv.AssertMaxMs {
+		res.OK = false
+		res.Detail = fmt.Sprintf("响应过慢：%d ms 超过上限 %d ms", res.LatencyMs, sv.AssertMaxMs)
 	}
 }
 
@@ -635,7 +742,42 @@ func (r *Runner) doTCP(sv model.Service, res *model.ServiceResult) {
 		res.Detail = trimErr(err)
 		return
 	}
-	_ = conn.Close()
+	defer conn.Close()
+	// 可选的发送/期望响应（banner 校验）：用于 SMTP/SSH/Redis/数据库等协议。
+	if sv.TCPSend != "" || sv.TCPExpect != "" {
+		_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+		if sv.TCPSend != "" {
+			if _, werr := conn.Write([]byte(unescapeTCP(sv.TCPSend))); werr != nil {
+				res.Detail = "发送失败：" + trimErr(werr)
+				return
+			}
+		}
+		if sv.TCPExpect != "" {
+			buf := make([]byte, 0, 1024)
+			tmp := make([]byte, 512)
+			for len(buf) < maxTCPReadBytes {
+				n, rerr := conn.Read(tmp)
+				if n > 0 {
+					buf = append(buf, tmp[:n]...)
+					if bytes.Contains(buf, []byte(sv.TCPExpect)) {
+						break
+					}
+				}
+				if rerr != nil || n == 0 {
+					break
+				}
+			}
+			if !bytes.Contains(buf, []byte(sv.TCPExpect)) {
+				res.OK = false
+				got := clipText(strings.TrimSpace(string(buf)), 80)
+				if got == "" {
+					got = "（无响应）"
+				}
+				res.Detail = fmt.Sprintf("响应未包含 %q：%s", clipText(sv.TCPExpect, 40), got)
+				return
+			}
+		}
+	}
 	res.OK = true
 }
 

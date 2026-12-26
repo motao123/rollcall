@@ -381,7 +381,7 @@ func main() {
 						defer wg.Done()
 						sem <- struct{}{}
 						defer func() { <-sem }()
-						res := runner.Do(*sv)
+						res := runner.DoWithRetry(*sv)
 						st.AddServiceResult(res)
 						wh.ObserveServiceResult(*sv, res)
 					}(sv)

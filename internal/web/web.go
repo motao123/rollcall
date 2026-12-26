@@ -366,6 +366,8 @@ func (s *Server) routes(static http.Handler) []route {
 		// 升级脚本以它决定是否回滚。
 		{"/readyz", authPublic, http.HandlerFunc(s.handleReadyz)},
 		{"/status", authPublic, s.publicGate(http.HandlerFunc(s.handleStatusPage))},
+		// 公开页 Atom 订阅源（v1.74.0）：与公开页同门槛，只输出时间线事件。
+		{"/status/feed.xml", authPublic, s.publicGate(rejectNonGET(http.HandlerFunc(s.handleStatusFeed)))},
 		// 附加公开状态页（v1.68.0）：/status/<slug> 与 /api/status/<slug>*。
 		// 门禁在处理器内按该页自己的配置校验（启用 + 独立令牌 + 按页命名的 Cookie）。
 		{"/status/", authPublic, http.HandlerFunc(s.handleStatusPageSlug)},

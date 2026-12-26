@@ -84,7 +84,7 @@ func TestServiceHTTPOptionsAPI(t *testing.T) {
 	// 非法选项一律 400
 	bigBody := strings.Repeat("a", 4097)
 	for _, body := range []string{
-		`{"name":"x","type":"https","target":"https://example.com/","interval":60,"method":"DELETE"}`,
+		`{"name":"x","type":"https","target":"https://example.com/","interval":60,"method":"TRACE"}`,
 		`{"name":"x","type":"https","target":"https://example.com/","interval":60,"headers":{"Host":"evil.example"}}`,
 		`{"name":"x","type":"https","target":"https://example.com/","interval":60,"headers":{"X-A":"a\nb"}}`,
 		`{"name":"x","type":"https","target":"https://example.com/","interval":60,"body":"x"}`,

@@ -58,6 +58,12 @@ var localizeRules = []struct {
 
 	// 阈值类
 	{regexp.MustCompile(`^(.+) 使用率 ([\d.]+)%，(超过|低于)阈值 ([\d.]+)%$`), `${1} usage ${2}%, ${3} threshold ${4}%`},
+	{regexp.MustCompile(`^(.+) CPU steal ([\d.]+)%，(超过|低于)阈值 ([\d.]+)%（宿主机偷走的时间片）$`), `${1} CPU steal ${2}%, ${3} threshold ${4}% (time stolen by host)`},
+	{regexp.MustCompile(`^(.+) CPU iowait ([\d.]+)%，(超过|低于)阈值 ([\d.]+)%$`), `${1} CPU iowait ${2}%, ${3} threshold ${4}%`},
+	{regexp.MustCompile(`^(.+) 连接跟踪表使用率 ([\d.]+)%，(超过|低于)阈值 ([\d.]+)%$`), `${1} conntrack table usage ${2}%, ${3} threshold ${4}%`},
+	{regexp.MustCompile(`^(.+) 磁盘健康状态：正常，(.+)$`), `${1} disk health: OK, ${2}`},
+	{regexp.MustCompile(`^(.+) 磁盘健康状态：警告，(.+)$`), `${1} disk health: WARNING, ${2}`},
+	{regexp.MustCompile(`^(.+) 磁盘健康状态：严重，(.+)$`), `${1} disk health: CRITICAL, ${2}`},
 	{regexp.MustCompile(`^(.+) 本月流量使用率 ([\d.]+)%，(.+)$`), `${1} monthly traffic usage ${2}%, ${3}`},
 	{regexp.MustCompile(`^(.+) 按最近趋势预计 ([\d.]+) 天后磁盘写满，(.+)$`), `${1} disk projected full in ${2} days at recent trend, ${3}`},
 	{regexp.MustCompile(`^(.+) 按当前周期速率预计 ([\d.]+) 天后流量配额耗尽，(.+)$`), `${1} traffic quota projected exhausted in ${2} days at current cycle rate, ${3}`},
@@ -136,6 +142,7 @@ var localizeWords = strings.NewReplacer(
 	"探测失败", "probe failed",
 	"配额按节点设置", "quota configured per node",
 	"取 hwmon 传感器的最高值", "highest hwmon sensor reading",
+	"（0=正常，1=警告，2=严重）", " (0=ok, 1=warning, 2=critical)",
 	"密码 + 动态验证码", "password + TOTP",
 	"动态验证码", "TOTP",
 	"密码", "password",

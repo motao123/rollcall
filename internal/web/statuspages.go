@@ -134,12 +134,18 @@ func (s *Server) statusDomainConflict(domains []string, skipSlug string) string 
 // statusPageHTMLFor 返回指定页面的 HTML 外壳：主页面原样返回；
 // 附加页在 <html> 上写入 data-status-page="<slug>"（slug 已限定为 [a-z0-9-]，可安全拼入属性）。
 func statusPageHTMLFor(slug string) string {
-	if slug == "" {
-		return statusPageHTML
+	page := statusPageHTML
+	feed := "/status/feed.xml"
+	if slug != "" {
+		page = strings.Replace(page,
+			`<html lang="zh-CN">`,
+			`<html lang="zh-CN" data-status-page="`+slug+`">`, 1)
+		feed = "/status/" + slug + "/feed.xml"
 	}
-	return strings.Replace(statusPageHTML,
-		`<html lang="zh-CN">`,
-		`<html lang="zh-CN" data-status-page="`+slug+`">`, 1)
+	// Atom 订阅源自动发现链接（v1.74.0），浏览器/阅读器可据此发现 feed。
+	page = strings.Replace(page, "</head>",
+		`<link rel="alternate" type="application/atom+xml" title="Atom Feed" href="`+feed+`">`+"\n</head>", 1)
+	return page
 }
 
 // serveStatusPageHTML 输出公开状态页 HTML 外壳（slug 为空表示主页面）。
@@ -163,7 +169,7 @@ func (s *Server) handleStatusPageSlug(w http.ResponseWriter, r *http.Request) {
 		publicNotFound(w, r)
 		return
 	}
-	if hasSub && sub != "badge.svg" {
+	if hasSub && sub != "badge.svg" && sub != "feed.xml" {
 		publicNotFound(w, r)
 		return
 	}
@@ -178,12 +184,17 @@ func (s *Server) handleStatusPageSlug(w http.ResponseWriter, r *http.Request) {
 	// 附加页的按页徽章：/status/<slug>/badge.svg（口径与 /badge.svg 完全一致，
 	// 只暴露该页可见节点与服务的聚合状态；隐藏集合、启停与令牌均按该页配置）。
 	if hasSub {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			fail(w, http.StatusMethodNotAllowed, "method not allowed")
-			return
+		switch sub {
+		case "feed.xml":
+			s.serveStatusFeed(w, r, slug, cfg)
+		default:
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				fail(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			s.handleStatusBadgePage(w, r, cfg)
 		}
-		s.handleStatusBadgePage(w, r, cfg)
 		return
 	}
 	s.serveStatusPageHTML(w, r, slug)

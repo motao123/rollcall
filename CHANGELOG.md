@@ -3,6 +3,25 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.74.0（2026-12-26，探测与采集深度增强：拨测断言/重试/NTP、TOP 进程与 conntrack、四类告警指标、状态页 Atom 订阅）
+
+- **探测引擎 v2（对标 Gatus / Uptime Kuma）**：
+  - HTTP/HTTPS 请求方法扩展为 `GET / HEAD / POST / PUT / PATCH / DELETE / OPTIONS`（请求体支持 POST/PUT/PATCH/DELETE，仍限 4KB）；
+  - 新增状态码断言 `assertStatus`（如 `200`、`200-299,301`，留空沿用 2xx/401/403 默认语义）与慢响应断言 `assertMaxMs`（1–60000ms，超过判失败并在详情写明实际耗时与上限）；
+  - 新增失败重试 `retries`（0–3，全部探测类型通用）：单次失败后间隔 1 秒重试，任一成功即成功，只记录最终结果；探测循环改用 `Runner.DoWithRetry`，减少瞬时抖动误报；
+  - DNS 探测新增记录类型 `dnsRecord`（auto/a/aaaa/cname/mx/txt/ns）与期望值 `dnsExpect`（解析结果需包含该值，大小写不敏感、忽略域名末尾点）；
+  - TCP 探测新增 `tcpSend`（发送文本，支持 `\r`/`\n`/`\t` 转义，≤256B）与 `tcpExpect`（3 秒内读取的 banner/响应需包含该文本，≤256B），可监控 SSH/SMTP/Redis 等协议；
+  - 新增 **NTP 探测类型** `ntp`（目标 host 或 host:port，默认 UDP 123）：自行构造 SNTP 请求并解析响应，校验 mode=4、stratum 1–15、originate 时间戳匹配（防伪造响应），计算时钟偏移与 stratum；`ntpMaxOffsetMs` 超限判失败；经 netguard 地址策略（默认拒绝回环/私网）；
+  - 服务管理 API（POST/PUT）与 `normalizeService` 同步新字段：类型不匹配的专属选项按既有惯例在规整阶段清空，不匹配的非法值/越界值返回 400；新增 `probe.ValidateOptions` 作为跨平台纯校验入口（`ValidateService` 与 web 层共用）。
+- **Linux 采集深度**：
+  - 新增 `/proc` 只读采集的 **TOP 5 进程**（`Metrics.TopProcs`：PID、名称、CPU%（100=1 核，两次 utime+stime 差分，USER_HZ=100）、RSS 内存），首次采样只建立基线；`procs.go` 解析逻辑可注入 /proc 根目录与时间戳，跨平台单测；
+  - 新增**连接跟踪表用量**（`conntrackUsed` / `conntrackMax`，读 `nf_conntrack_count/max`，未加载 nf_conntrack 模块时缺席）；
+  - 上报入口 `sanitizeMetrics` 对 TOP 进程条数/文本/数值与 conntrack 上限做收紧；节点详情页展示「连接跟踪」行与「TOP 进程（按 CPU）」列表。
+- **告警指标扩展**：新增 `steal`（CPU steal%）、`iowait`（iowait%）、`conntrack`（连接跟踪使用率%，无数据节点不参与评估）、`disk_health`（0=正常/1=警告/2=严重，阈值 0 即警告及以上触发，仅 unknown 视为无数据）；同步规则元数据、阈值区间、告警文案、英文通知本地化规则与后端校验错误英文映射。
+- **公开状态页 Atom 订阅源**：新增 `GET /status/feed.xml` 与 `GET /status/<slug>/feed.xml`（自定义域名根 `/feed.xml`），复用 `buildTimeline` 输出 Atom 1.0（标题/级别/状态/节点/正文/最新进展），遵循页面门禁（含令牌）、事件区块开关与历史天数；条目标识为内容 SHA-256 前缀，不暴露内部事件 ID；HTML 外壳声明 `rel="alternate" type="application/atom+xml"` 自动发现。
+- **管理台**：服务表单新增方法、状态码/耗时断言、重试次数、DNS/TCP/NTP 专属字段（按所选类型条件显示）；节点详情页新增 TOP 进程与连接跟踪展示；新增文案补齐英文（词典 2028 条，全部 `tr()` 文本 100% 覆盖）。
+- **测试**：新增 `internal/probe/probe_v2_test.go`（状态码规格、TCP 转义、NTP 报文解析与校验、PUT/断言/慢响应/重试、banner、DNS 期望、选项校验）、`internal/collect/procs_test.go`、`internal/alert/metrics_v2_test.go`、`internal/web/service_v2_test.go`、`internal/web/statusfeed_test.go`；修复既有 `TestV1ExtReadEndpointsParity` 的日期敏感问题（到期日改为相对当前时间生成，跨过硬编码日期后不再失效）。
+
 ### v1.73.1（2026-12-22，英文管理台修复与收尾：HTML 安全翻译、全量词典、Windows SMART、SQLite 变体与 macOS/FreeBSD 实机 CI）
 
 - **英文管理台缺陷修复（v1.73.0 回归）**：① 根因——AST 自动包裹把含 HTML 的模板片段整段交给 `tr()`，词典由整段字符串合成，英文模式下 `id="restoreFile"` 被拆成 `id="restore File"`、`id="saveNotify"` 被拆成 `id="save Notify"`、`data-s` 等属性被改写；同时 `const EN` 位于模块初始化之后，英文模式加载即抛 `ReferenceError: Cannot access 'EN' before initialization`（中文模式因 `tr` 提前返回未暴露），面板停在「加载中」。② 修复——新增 `dist/app-i18n-html.js` 片段感知切分器（状态机区分标签 / 属性值 / 文本，支持片段从属性值中间开始或结束），`tr()` 只翻译标签之间文本节点与 `placeholder` / `title` / `aria-label` / `aria-roledescription` 属性值，标签与其余属性逐字节保留；运行时可初始化移到 `const EN` 之后。③ 词典重建——`.auth/extract_keys.mjs` 复用切分器只提取纯文本 key，二次包裹 `.auth/wrap_admin_i18n_tpl.mjs` 补齐模板表达式内与嵌套模板的中文；词典 2000 条纯文本 key，覆盖全部 `tr()` 文本与 650+ 含标签片段（100%），无中文 / 中文标点 / 属性片段残留，并人工校对 1000+ 条译文（`ov1..ov6.tsv` 合并进 `admin_i18n_dict.py`）。④ 护栏——`tools/frontend-unit.mjs` 新增管理台 i18n 测试（词典可解析且 ≥1900 条、无 HTML key、译文无中文/属性片段、全部 `tr()` 含标签片段拼接往返一致、文本 key 零缺失、Node 中 `?lang=en` 导入验证 `tr()` 行为）；浏览器端到端脚本验证英文模式 10 个路由无 JS 错误、设置页 7 个页签可切换、16 个关键控件 id 全部存在、登录层英文可渲染、中文模式无回归。

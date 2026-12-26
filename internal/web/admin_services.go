@@ -34,6 +34,14 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			AssertKeyword    string            `json:"assertKeyword"`
 			AssertJSONPath   string            `json:"assertJsonPath"`
 			AssertJSONEquals string            `json:"assertJsonEquals"`
+			AssertStatus     string            `json:"assertStatus"`
+			AssertMaxMs      int               `json:"assertMaxMs"`
+			Retries          int               `json:"retries"`
+			DNSRecord        string            `json:"dnsRecord"`
+			DNSExpect        string            `json:"dnsExpect"`
+			TCPSend          string            `json:"tcpSend"`
+			TCPExpect        string            `json:"tcpExpect"`
+			NTPMaxOffsetMs   int               `json:"ntpMaxOffsetMs"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -47,6 +55,9 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			Enabled: true, // 默认启用
 			Method:  req.Method, Headers: req.Headers, Body: req.Body,
 			AssertKeyword: req.AssertKeyword, AssertJSONPath: req.AssertJSONPath, AssertJSONEquals: req.AssertJSONEquals,
+			AssertStatus: req.AssertStatus, AssertMaxMs: req.AssertMaxMs, Retries: req.Retries,
+			DNSRecord: req.DNSRecord, DNSExpect: req.DNSExpect,
+			TCPSend: req.TCPSend, TCPExpect: req.TCPExpect, NTPMaxOffsetMs: req.NTPMaxOffsetMs,
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled
@@ -81,8 +92,8 @@ func (s *Server) normalizeService(in *model.Service) string {
 		return "name is required"
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
-	if typ != "http" && typ != "https" && typ != "tcp" && typ != "dns" && typ != "icmp" {
-		return "type 必须是 http / https / tcp / dns / icmp"
+	if typ != "http" && typ != "https" && typ != "tcp" && typ != "dns" && typ != "icmp" && typ != "ntp" {
+		return "type 必须是 http / https / tcp / dns / icmp / ntp"
 	}
 	in.Type = typ
 	in.Target = strings.TrimSpace(in.Target)
@@ -103,6 +114,7 @@ func (s *Server) normalizeService(in *model.Service) string {
 	if in.Type != "http" && in.Type != "https" {
 		in.Method, in.Headers, in.Body = "", nil, ""
 		in.AssertKeyword, in.AssertJSONPath, in.AssertJSONEquals = "", "", ""
+		in.AssertStatus, in.AssertMaxMs = "", 0
 	} else {
 		in.Method = strings.ToUpper(strings.TrimSpace(in.Method))
 		if in.Method == "" {
@@ -121,8 +133,24 @@ func (s *Server) normalizeService(in *model.Service) string {
 		in.AssertKeyword = strings.TrimSpace(in.AssertKeyword)
 		in.AssertJSONPath = strings.TrimSpace(in.AssertJSONPath)
 		in.AssertJSONEquals = strings.TrimSpace(in.AssertJSONEquals)
+		in.AssertStatus = strings.TrimSpace(in.AssertStatus)
 	}
-	if err := probe.ValidateHTTPOptions(*in); err != nil {
+	if in.Type != "dns" {
+		in.DNSRecord, in.DNSExpect = "", ""
+	} else {
+		in.DNSRecord = strings.ToLower(strings.TrimSpace(in.DNSRecord))
+		if in.DNSRecord == "auto" {
+			in.DNSRecord = ""
+		}
+		in.DNSExpect = strings.TrimSpace(in.DNSExpect)
+	}
+	if in.Type != "tcp" {
+		in.TCPSend, in.TCPExpect = "", ""
+	}
+	if in.Type != "ntp" {
+		in.NTPMaxOffsetMs = 0
+	}
+	if err := probe.ValidateOptions(*in); err != nil {
 		return err.Error()
 	}
 	if s.runner != nil {
@@ -187,6 +215,14 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			AssertKeyword    *string            `json:"assertKeyword"`
 			AssertJSONPath   *string            `json:"assertJsonPath"`
 			AssertJSONEquals *string            `json:"assertJsonEquals"`
+			AssertStatus     *string            `json:"assertStatus"`
+			AssertMaxMs      *int               `json:"assertMaxMs"`
+			Retries          *int               `json:"retries"`
+			DNSRecord        *string            `json:"dnsRecord"`
+			DNSExpect        *string            `json:"dnsExpect"`
+			TCPSend          *string            `json:"tcpSend"`
+			TCPExpect        *string            `json:"tcpExpect"`
+			NTPMaxOffsetMs   *int               `json:"ntpMaxOffsetMs"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -202,6 +238,9 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			// HTTP 选项同样默认沿用旧值（旧快照里的字段为零值时原样保留）。
 			Method: old.Method, Headers: old.Headers, Body: old.Body,
 			AssertKeyword: old.AssertKeyword, AssertJSONPath: old.AssertJSONPath, AssertJSONEquals: old.AssertJSONEquals,
+			AssertStatus: old.AssertStatus, AssertMaxMs: old.AssertMaxMs, Retries: old.Retries,
+			DNSRecord: old.DNSRecord, DNSExpect: old.DNSExpect,
+			TCPSend: old.TCPSend, TCPExpect: old.TCPExpect, NTPMaxOffsetMs: old.NTPMaxOffsetMs,
 		}
 		if req.Method != nil {
 			in.Method = *req.Method
@@ -220,6 +259,30 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 		}
 		if req.AssertJSONEquals != nil {
 			in.AssertJSONEquals = *req.AssertJSONEquals
+		}
+		if req.AssertStatus != nil {
+			in.AssertStatus = *req.AssertStatus
+		}
+		if req.AssertMaxMs != nil {
+			in.AssertMaxMs = *req.AssertMaxMs
+		}
+		if req.Retries != nil {
+			in.Retries = *req.Retries
+		}
+		if req.DNSRecord != nil {
+			in.DNSRecord = *req.DNSRecord
+		}
+		if req.DNSExpect != nil {
+			in.DNSExpect = *req.DNSExpect
+		}
+		if req.TCPSend != nil {
+			in.TCPSend = *req.TCPSend
+		}
+		if req.TCPExpect != nil {
+			in.TCPExpect = *req.TCPExpect
+		}
+		if req.NTPMaxOffsetMs != nil {
+			in.NTPMaxOffsetMs = *req.NTPMaxOffsetMs
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled

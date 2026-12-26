@@ -248,6 +248,33 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 	if m.DiskWriteBytes > maxNetCounter {
 		m.DiskWriteBytes = maxNetCounter
 	}
+	// 连接跟踪：Agent 自报值，上限 2^32 足够覆盖任何真实表项数；used 不应超过 max。
+	const maxConntrack = uint64(1) << 32
+	if m.ConntrackMax > maxConntrack {
+		m.ConntrackMax = maxConntrack
+	}
+	if m.ConntrackUsed > maxConntrack {
+		m.ConntrackUsed = maxConntrack
+	}
+	if m.ConntrackMax > 0 && m.ConntrackUsed > m.ConntrackMax {
+		m.ConntrackUsed = m.ConntrackMax
+	}
+	// TOP 进程摘要：条数、文本与数值区间在入口收紧。
+	if len(m.TopProcs) > 5 {
+		m.TopProcs = m.TopProcs[:5]
+	}
+	const maxProcMem = uint64(1) << 50
+	for i := range m.TopProcs {
+		pr := &m.TopProcs[i]
+		if pr.PID < 0 {
+			pr.PID = 0
+		}
+		pr.Name = sanitizetext.Text(pr.Name, 64)
+		pr.CPUPct = clampRange(pr.CPUPct, 0, 100*1024)
+		if pr.MemBytes > maxProcMem {
+			pr.MemBytes = maxProcMem
+		}
+	}
 	return m
 }
 

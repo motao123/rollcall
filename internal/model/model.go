@@ -131,12 +131,28 @@ type Metrics struct {
 	// 仅 Linux cgroup v2 节点上报；其余平台或旧 Agent 缺席。
 	// ★ 上报 JSON 走 DisallowUnknownFields：加字段要求**先升服务端、再升 Agent**。
 	Containers []ContainerInfo `json:"containers,omitempty"`
+	// ConntrackUsed / ConntrackMax 是 Linux 连接跟踪表用量（nf_conntrack_count / nf_conntrack_max）。
+	// 未加载 nf_conntrack 模块或非 Linux 节点两者缺席（0）。
+	ConntrackUsed uint64 `json:"conntrackUsed,omitempty"`
+	ConntrackMax  uint64 `json:"conntrackMax,omitempty"`
+	// TopProcs 是按 CPU 使用率排序的 TOP 进程摘要（Linux /proc 只读采集，最多 5 个）。
+	// 首次采样只有 CPU 累计值没有差分基线，因此刚启动后的第一轮可能为空。
+	TopProcs []ProcInfo `json:"topProcs,omitempty"`
 	// Disks 是磁盘健康摘要（SMART / NVMe，最多 8 块）。
 	// 仅 Linux Agent 通过只读 ioctl（HDIO_DRIVE_CMD / NVME_IOCTL_ADMIN_CMD）采集，
 	// 不调用 smartctl 等外部命令；虚拟机/容器/无权限读不到时字段整体缺席，
 	// 能力头（X-Agent-Caps）里也不含 "smart"，面板据此区分"无权限/虚拟盘"与"旧 Agent"。
 	// ★ 与 containers 一样走 DisallowUnknownFields 的上报体：先升服务端再升 Agent。
 	Disks []DiskInfo `json:"disks,omitempty"`
+}
+
+// ProcInfo 是单个进程的资源快照（Linux /proc 只读采集）。
+// CPUPct 与容器口径一致：100 = 占满 1 个核，多线程进程可超过 100。
+type ProcInfo struct {
+	PID      int     `json:"pid"`
+	Name     string  `json:"name"`
+	CPUPct   float64 `json:"cpuPct"`
+	MemBytes uint64  `json:"memBytes"` // 常驻内存（RSS）
 }
 
 // DiskInfo 是单块磁盘的健康摘要（SMART ATA 属性或 NVMe SMART/Health Log）。
@@ -303,6 +319,19 @@ type Service struct {
 	AssertKeyword    string            `json:"assertKeyword,omitempty"`    // 响应体前 64KB 必须包含该文本
 	AssertJSONPath   string            `json:"assertJsonPath,omitempty"`   // 响应 JSON 点路径（如 data.ok / items.0.status），必须存在
 	AssertJSONEquals string            `json:"assertJsonEquals,omitempty"` // 路径值必须等于该文本（留空只判断存在）
+	AssertStatus     string            `json:"assertStatus,omitempty"`     // 期望状态码规格（如 "200"、"200-299,301"）；留空用默认语义
+	AssertMaxMs      int               `json:"assertMaxMs,omitempty"`      // 响应耗时上限（ms），超过判失败；0=不校验（仅 HTTP/HTTPS）
+
+	// Retries 是单次探测失败后的重试次数（0–3，所有类型通用）：
+	// 任一重试成功即视为成功，用于抑制瞬时抖动造成的误报。
+	Retries int `json:"retries,omitempty"`
+
+	// 以下为类型专属选项（normalizeService 会清空非本类型的字段）：
+	DNSRecord      string `json:"dnsRecord,omitempty"`      // auto(默认) | a | aaaa | cname | mx | txt | ns
+	DNSExpect      string `json:"dnsExpect,omitempty"`      // 解析结果需包含该值（可选，≤256 字符）
+	TCPSend        string `json:"tcpSend,omitempty"`        // 连接后发送的文本（支持 \r \n 转义，≤256 字节）
+	TCPExpect      string `json:"tcpExpect,omitempty"`      // 读取的 banner/响应需包含该文本（≤256 字节）
+	NTPMaxOffsetMs int    `json:"ntpMaxOffsetMs,omitempty"` // NTP 时钟偏移上限（ms），0=不限
 }
 
 // ServiceResult 是一次探测结果。

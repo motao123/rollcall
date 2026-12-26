@@ -1,0 +1,70 @@
+package alert
+
+import (
+	"testing"
+	"time"
+
+	"github.com/motao123/rollcall/internal/model"
+	"github.com/motao123/rollcall/internal/store"
+)
+
+// TestNewMetricRulesV2 覆盖 v1.74.0 新增的四类节点指标：
+// steal / iowait / conntrack / disk_health，以及无数据时不得误报。
+func TestNewMetricRulesV2(t *testing.T) {
+	st := store.New(t.TempDir())
+	e := New(st)
+	st.UpsertNode(&model.Node{ID: "n1", Name: "n1"})
+	rules := []*model.AlertRule{
+		{ID: "r_steal", Name: "steal", Metric: "steal", Op: "gt", Threshold: 10, Severity: "warn", Enabled: true},
+		{ID: "r_iowait", Name: "iowait", Metric: "iowait", Op: "gt", Threshold: 20, Severity: "warn", Enabled: true},
+		{ID: "r_ct", Name: "conntrack", Metric: "conntrack", Op: "gt", Threshold: 80, Severity: "warn", Enabled: true},
+		{ID: "r_dh", Name: "disk_health", Metric: "disk_health", Op: "gt", Threshold: 0, Severity: "critical", Enabled: true},
+	}
+	for _, r := range rules {
+		st.UpsertRule(r)
+	}
+	now := time.Now().Unix()
+
+	// 无 conntrack、无磁盘数据、steal/iowait 正常 → 不应触发任何告警
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{TS: now, CPUPct: 5, StealPct: 1, IowaitPct: 2})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("正常数据不应触发告警，实际 %d", got)
+	}
+
+	// 四项全部越界（磁盘健康只有 warning 也应触发阈值 0 的规则）
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{
+		TS: now + 30, CPUPct: 50, StealPct: 12, IowaitPct: 25,
+		ConntrackUsed: 900, ConntrackMax: 1000,
+		Disks: []model.DiskInfo{{Name: "sda", Health: "warning"}},
+	})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 4 {
+		t.Fatalf("四项指标越界应触发 4 条告警，实际 %d", got)
+	}
+	// 磁盘 unknown-only 时不应维持告警（无数据）；回落到正常值全部恢复
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{
+		TS: now + 60, CPUPct: 5, StealPct: 0, IowaitPct: 0,
+		ConntrackUsed: 10, ConntrackMax: 1000,
+		Disks: []model.DiskInfo{{Name: "sda", Health: "ok"}},
+	})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("恢复后应无活跃告警，实际 %d", got)
+	}
+}
+
+func TestDiskHealthUnknownIsNoData(t *testing.T) {
+	if _, ok := diskHealthValue(nil); ok {
+		t.Fatal("空磁盘列表应视为无数据")
+	}
+	if _, ok := diskHealthValue([]model.DiskInfo{{Health: "unknown"}}); ok {
+		t.Fatal("仅 unknown 应视为无数据")
+	}
+	if v, ok := diskHealthValue([]model.DiskInfo{{Health: "ok"}, {Health: "warning"}}); !ok || v != 1 {
+		t.Fatalf("警告应折算为 1: %d %v", v, ok)
+	}
+	if v, ok := diskHealthValue([]model.DiskInfo{{Health: "warning"}, {Health: "critical"}}); !ok || v != 2 {
+		t.Fatalf("严重应折算为 2: %d %v", v, ok)
+	}
+}

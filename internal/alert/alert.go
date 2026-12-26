@@ -1147,6 +1147,22 @@ func (e *Engine) check(rule *model.AlertRule, n *model.Node, now int64) (float64
 			return 0, false
 		}
 		v = m.TempC
+	case "steal":
+		v = m.StealPct
+	case "iowait":
+		v = m.IowaitPct
+	case "conntrack":
+		// 未加载 nf_conntrack 模块的非 Linux/容器节点没有该数据，不参与评估。
+		if m.ConntrackMax == 0 {
+			return 0, false
+		}
+		v = pct(m.ConntrackUsed, m.ConntrackMax)
+	case "disk_health":
+		worst, ok := diskHealthValue(m.Disks)
+		if !ok {
+			return 0, false
+		}
+		v = float64(worst)
 	default:
 		return 0, false
 	}
@@ -1209,6 +1225,28 @@ func (e *Engine) checkService(rule *model.AlertRule, serviceID string, now int64
 	}
 }
 
+// diskHealthValue 把各磁盘健康状态折算成可比较的等级：0 正常、1 警告、2 严重。
+// 只上报 unknown（或没有磁盘）时返回 ok=false，不参与告警评估。
+func diskHealthValue(disks []model.DiskInfo) (int, bool) {
+	worst := 0
+	found := false
+	for _, d := range disks {
+		switch d.Health {
+		case "ok":
+			found = true
+		case "warning":
+			found = true
+			if worst < 1 {
+				worst = 1
+			}
+		case "critical":
+			found = true
+			worst = 2
+		}
+	}
+	return worst, found
+}
+
 func pct(used, total uint64) float64 {
 	if total == 0 {
 		return 0
@@ -1241,6 +1279,23 @@ func describe(rule *model.AlertRule, node string, v float64) string {
 	case "temp":
 		return fmt.Sprintf("%s 温度 %.1f℃，%s阈值 %.0f℃（取 hwmon 传感器的最高值）",
 			node, v, rel, rule.Threshold)
+	case "steal":
+		return fmt.Sprintf("%s CPU steal %.1f%%，%s阈值 %.0f%%（宿主机偷走的时间片）",
+			node, v, rel, rule.Threshold)
+	case "iowait":
+		return fmt.Sprintf("%s CPU iowait %.1f%%，%s阈值 %.0f%%", node, v, rel, rule.Threshold)
+	case "conntrack":
+		return fmt.Sprintf("%s 连接跟踪表使用率 %.1f%%，%s阈值 %.0f%%", node, v, rel, rule.Threshold)
+	case "disk_health":
+		state := "正常"
+		switch int(v) {
+		case 1:
+			state = "警告"
+		case 2:
+			state = "严重"
+		}
+		return fmt.Sprintf("%s 磁盘健康状态：%s，%s阈值 %d（0=正常，1=警告，2=严重）",
+			node, state, rel, int(rule.Threshold))
 	case "traffic_quota":
 		if rule.Op == "lt" {
 			return fmt.Sprintf("%s 本月流量使用率 %.1f%%，低于阈值 %.0f%%", node, v, rule.Threshold)

@@ -75,6 +75,14 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 				Hint: "进程暴涨可能是 fork 风暴"},
 			{Value: "temp", Label: "温度", Unit: "℃", Op: "gt", Min: 30, Max: 150, Step: 1,
 				Hint: "取 hwmon 传感器的最高温；常用阈值 70–90。没有温度传感器的节点不会触发"},
+			{Value: "steal", Label: "CPU steal", Unit: "%", Op: "gt", Min: 1, Max: 100, Step: 1,
+				Hint: "宿主机偷走 CPU 时间片的占比（VPS 超售信号）；常用阈值 5–20"},
+			{Value: "iowait", Label: "CPU iowait", Unit: "%", Op: "gt", Min: 1, Max: 100, Step: 1,
+				Hint: "CPU 等待磁盘 I/O 的占比；常用阈值 10–30"},
+			{Value: "conntrack", Label: "连接跟踪表使用率", Unit: "%", Op: "gt", Min: 1, Max: 100, Step: 1,
+				Hint: "nf_conntrack_count / nf_conntrack_max；未加载模块的节点不会触发，常用阈值 80–90"},
+			{Value: "disk_health", Label: "磁盘健康（SMART）", Unit: "", Op: "gt", Min: 0, Max: 2, Step: 1,
+				Hint: "0=正常，1=警告，2=严重；阈值填 0 表示警告及以上即触发，填 1 表示仅严重时触发；未上报 SMART 的节点不参与评估"},
 			{Value: "traffic_quota", Label: "流量配额使用率", Unit: "%", Op: "gt", Min: 1, Max: 1000, Step: 1,
 				Hint: "按节点设置的月度配额计算；常用阈值 90–100"},
 			{Value: "service_down", Label: "服务探测失败", Unit: "", Op: "gt", NoVal: true,
@@ -504,7 +512,7 @@ func isScopelessMetric(m string) bool { return m == "heartbeat_missed" }
 func validMetric(m string) bool {
 	switch m {
 	case "offline", "cpu", "mem", "disk", "swap", "load", "load5", "load15",
-		"tcp_conn", "procs", "traffic_quota", "temp",
+		"tcp_conn", "procs", "traffic_quota", "temp", "steal", "iowait", "conntrack", "disk_health",
 		"service_down", "latency", "loss", "jitter", "cert_days", "heartbeat_missed",
 		"pred_disk_days", "pred_traffic_days",
 		"self_disk_free", "self_save_age", "self_backup_failed", "self_notify_failed":
@@ -524,8 +532,10 @@ func validSeverity(sv string) bool {
 // thresholdRange 返回各指标的合法阈值区间。
 func thresholdRange(metric string) (float64, float64) {
 	switch metric {
-	case "cpu", "mem", "disk", "swap", "loss":
+	case "cpu", "mem", "disk", "swap", "loss", "steal", "iowait", "conntrack":
 		return 1, 100
+	case "disk_health":
+		return 0, 2
 	case "load", "load5", "load15":
 		return 0.1, 10000
 	case "tcp_conn":

@@ -27,7 +27,12 @@ func TestValidateHTTPOptions(t *testing.T) {
 		{"自定义请求头", model.Service{Type: "https", Target: "https://example.com/", Headers: map[string]string{"Authorization": "Bearer t", "X-A_B": "1"}}, ""},
 		{"HEAD 无断言", model.Service{Type: "https", Target: "https://example.com/", Method: "HEAD"}, ""},
 		{"数组下标路径", model.Service{Type: "https", Target: "https://example.com/", AssertJSONPath: "data.items.0.status", AssertJSONEquals: "ok"}, ""},
-		{"不支持的请求方法", model.Service{Type: "https", Target: "https://example.com/", Method: "DELETE"}, "GET / HEAD / POST"},
+		{"不支持的请求方法", model.Service{Type: "https", Target: "https://example.com/", Method: "TRACE"}, "请求方法只支持"},
+		{"PUT 带请求体", model.Service{Type: "https", Target: "https://example.com/", Method: "PUT", Body: `{"a":1}`}, ""},
+		{"DELETE 带请求体", model.Service{Type: "https", Target: "https://example.com/", Method: "DELETE", Body: `{"a":1}`}, ""},
+		{"状态码断言合法", model.Service{Type: "https", Target: "https://example.com/", AssertStatus: "200-299,301"}, ""},
+		{"状态码断言非法", model.Service{Type: "https", Target: "https://example.com/", AssertStatus: "99"}, "状态码断言"},
+		{"慢响应断言越界", model.Service{Type: "https", Target: "https://example.com/", AssertMaxMs: 60001}, "最大响应时间"},
 		{"GET 带请求体", model.Service{Type: "https", Target: "https://example.com/", Body: "x"}, "仅支持 POST"},
 		{"请求体超限", model.Service{Type: "https", Target: "https://example.com/", Method: "POST", Body: longBody}, "4KB"},
 		{"非法请求头名", model.Service{Type: "https", Target: "https://example.com/", Headers: map[string]string{"Bad Name": "v"}}, "请求头名称无效"},
@@ -56,8 +61,11 @@ func TestValidateHTTPOptions(t *testing.T) {
 	}
 	// Runner.ValidateService 也必须拒绝非法选项（防 state.json 绕过 API）。
 	r := NewRunner(Config{})
-	if err := r.ValidateService(model.Service{Type: "https", Target: "https://example.com/", Method: "PATCH"}); err == nil {
+	if err := r.ValidateService(model.Service{Type: "https", Target: "https://example.com/", Method: "TRACE"}); err == nil {
 		t.Fatal("ValidateService 应拒绝非法请求方法")
+	}
+	if err := r.ValidateService(model.Service{Type: "https", Target: "https://example.com/", Method: "PATCH"}); err != nil {
+		t.Fatalf("ValidateService 应接受 PATCH: %v", err)
 	}
 }
 

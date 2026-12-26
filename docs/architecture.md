@@ -329,3 +329,31 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 - **SQLite 变体**：Makefile 新增 `sqlite` 目标与 `cross_build_sqlite` 宏，`linux` 目标增加 4 架构 `rollcall-server-sqlite-linux-*`
   （校验和 27 → 31 行），`sign-release` 为 8 个服务端二进制生成签名；CI test job 增加 `go test -tags sqlite ./internal/store/`，
   包含 `TestSQLiteScaleManyNodesRestart`（40 节点 × 2880 点，约 11.5 万点，写入 + 落盘 + 关闭重开逐节点核对）。
+
+## 24. v1.74.0 探测引擎 v2、Linux 采集深度与状态页 Atom 订阅
+
+- **探测引擎 v2**（`internal/probe/probe_v2.go` + `probe.go` 扩展）：
+  - 新增 `parseStatusSpec` / `statusMatches`（逗号/空白分隔的 `NNN` 或 `NNN-NNN` 闭区间，限 100–599、总长 ≤128）、
+    `DoWithRetry`（`retries` 0–3，失败后间隔 `retryBackoff` 重试，只返回最终结果）、`unescapeTCP`、`parseNTPTarget`、
+    `checkDNSExpect`；NTP 报文构造/解析拆成 `ntpBuildRequest` / `ntpReadTime` / `parseNTPResponse` 纯函数，
+    `doNTP` 只负责 UDP 拨号与组装结果（校验 mode=4、stratum 1–15、originate 等于请求 transmit 时间戳）。
+  - `ValidateHTTPOptions` 扩展方法白名单与 `assertStatus` / `assertMaxMs` 校验；新增 `ValidateOptions` 统一校验
+    通用重试次数与类型专属选项（DNS/TCP/NTP），`Runner.ValidateService` 与 web `normalizeService` 共用；
+    类型不匹配的专属字段在 `normalizeService` 中清空，非法值返回 400。
+  - DO：HTTP 状态码断言优先于默认语义；`evalHTTPAssertions` 之后追加慢响应断言；DNS 按 `dnsRecord` 选择
+    `LookupHost/LookupIP/LookupCNAME/LookupMX/LookupTXT/LookupNS`；TCP 建连后可选发送与读取 banner（3s deadline、最多 4KB）；
+    探测主循环 `cmd/server/main.go` 改用 `Runner.DoWithRetry`。
+- **Linux 采集深度**（`internal/collect/procs.go` + `collect_linux.go`）：`procTracker.sample(root, nowNS)` 两次扫描
+  `/proc/<pid>/stat`（以最后一个 `)` 切分 comm，`fields[11]/[12]` 为 utime/stime、`fields[21]` 为 RSS 页数），
+  按差分 CPU% 排序取前 5；`parseConntrackPair` 解析 `nf_conntrack_count/max`（used 超 max 截断，缺文件返回 0,0）。
+  `web/report.go` 的 `sanitizeMetrics` 对 `TopProcs`/`Conntrack*` 做条数与区间收紧。
+- **告警指标**（`internal/alert/alert.go` + `web/admin_rules.go`）：`check` 新增 `steal`/`iowait`/`conntrack`/`disk_health`；
+  `diskHealthValue` 将磁盘健康折算为 0/1/2（仅 unknown 或无磁盘视为无数据）；`describe`、`metricName`、规则元数据、
+  `validMetric`/`thresholdRange` 同步；`notify/i18n.go` 增补对应英文句式与词条。
+- **状态页 Atom 订阅**（`internal/web/statusfeed.go`）：`buildStatusFeed` 用 `encoding/xml` 序列化 Atom 1.0
+  （`atomFeed` 的多个 `<link>` 合并为 `Links []atomLink`，避免 encoding/xml 同名字段冲突），条目取 `buildTimeline`，
+  `<id>` 为 `urn:rollcall:event:` + 内容 SHA-256 前 24 位；路由 `/status/feed.xml` 走 `publicGate`，
+  附加页与自定义域名分别在 `handleStatusPageSlug` 与 `withStatusDomainRoot` 中经 `gateStatusPage` 后分派；
+  `statusPageHTMLFor` 注入 `rel="alternate" type="application/atom+xml"` 链接。
+- **测试**：`probe_v2_test.go`、`procs_test.go`、`metrics_v2_test.go`、`service_v2_test.go`、`statusfeed_test.go`；
+  `apiv1_ext_test.go` 到期日改为相对当前时间生成，消除跨日期失效的脆弱断言。

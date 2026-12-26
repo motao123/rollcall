@@ -39,6 +39,11 @@ func (s *Server) withStatusDomainRoot(next http.Handler) http.Handler {
 						s.handleStatusBadgePage(w, r, cfg)
 					}
 					return
+				case "/feed.xml":
+					if s.gateStatusPage(w, r, slug, cfg) {
+						s.serveStatusFeed(w, r, slug, cfg)
+					}
+					return
 				}
 			}
 		}
