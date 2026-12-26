@@ -78,7 +78,8 @@ func TestHasHwmonTempIn(t *testing.T) {
 // 断言具体内容会让测试在开发机（通常有传感器）与 VPS（通常没有）上结果不同。
 func TestDetectCapsShape(t *testing.T) {
 	caps := DetectCaps()
-	allowed := map[string]bool{"temp": true, "containers": true}
+	// 所有 DetectCaps 可能返回的能力项：temp / containers / smart / raid / psi。
+	allowed := map[string]bool{"temp": true, "containers": true, "smart": true, "raid": true, "psi": true}
 	seen := map[string]bool{}
 	for _, c := range caps {
 		if !allowed[c] {
