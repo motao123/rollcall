@@ -19,9 +19,24 @@
   - 路由表按域拆为 `routes_public.go`（公开端点、静态资源与 `/agent/*`）、`routes_auth.go`（登录 / Passkey / OIDC / SAML）、
     `routes_report.go`（Agent 上报）、`routes_readonly.go`（只读数据与 v1 分页接口）、`routes_admin.go`（管理写操作、运维、团队、SSO 与备份）；
     152 条路由（pattern + 鉴权级别）逐条比对与拆分前一致，无重复无遗漏；`/metrics` 与 `/` 兜底仍在装配末尾。
-- **节点 Agent 升级（P0）**：11 台在线节点经 `/agent/install.sh --upgrade` 由 v1.41.1 升级到 v1.78.0（升级后具备 PSI / 磁盘繁忙度 /
-  单核峰值 / TOP 进程 / conntrack / inode / RAID 采集）；棉花云-香港节点离线且 SSH 22 端口拒绝连接，未升级（原因记录于验证段）。
+- **节点 Agent 升级（P0）**：12 台在线节点由 v1.41.1 升级到 v1.78.0（10 台经 `curl -fsSL https://<panel>/agent/install.sh | sh -s -- --upgrade`；
+  腾讯云-上海因到控制端下载带宽约 5 KB/s 使 install.sh 拉取 7.2 MB 二进制超时，改为本机直传、SHA-256 比对后按 install.sh 相同逻辑手动替换并保留
+  `/usr/local/bin/rollcall-agent.prev` 备份，同时升级 7 台经 install.sh 的其它节点）；升级后 12 台全部上报 `psi` / `diskio` / `cpuMaxCore`、caps 含 `psi`；
+  棉花云-香港离线约 8 天（最新上报距今 690,378 秒）且 SSH 22 端口拒绝连接，未升级。
 - **文档**：README / README_EN / docs/manual.md / docs/architecture.md §28 / CHANGELOG。
+- **生产验证（v1.78.0，2026-12-26）**：① 部署到 `163.227.192.54`（备份 `rollcall-server.v1.77.0.bak`），`/readyz` 返回 `v1.78.0`，
+  10/10 上传文件 SHA-256 一致，新增 `/agent/install.sh` 含 `--upgrade` 检查通过；控制端本机 Agent 由 v1.77.0 升到 v1.78.0
+  （备份 `rollcall-agent.v1.77.0.bak`），`caps=containers,psi`、`psi` / `diskio` / `cpuMaxCore` 持续上报；
+  ② 节点 Agent 升级：10 台经 `/agent/install.sh --upgrade` 成功（各自保留 `rollcall-agent.prev`）、腾讯云-上海本机直传替换成功（SHA 一致）、
+  棉花云-香港离线且 SSH 22 拒绝连接未升级；升级后 12/12 上报 `psi`、`diskio`、`cpuMaxCore`；
+  ③ `.auth/verify_v1780.py` 16 步全部通过、`VERIFY_ERRORS=[]`：1–15 步为 v1.74–v1.77 全量回归（含 domain_days 规则、SNMP、tlsMinVersion、心跳 Cron 等），
+  STEP 16 覆盖 13 节点版本（12 台 `v1.78.0`，棉花云为离线例外 age=690378s）、实时采集字段 12/12、`/agent/install.sh` 升级入口、路由拆分后的 8 条路由
+  鉴权回归（`/api/rules`、`/api/admin/nodes`、`/api/admin/services`、`/api/overview` 401；`/api/v1/openapi.json`、`/badge.json`、`/healthz`、
+  `/agent/download.sha256?arch=amd64` 200）；清理后团队文件 `600` / 成员 0、`journalctl -p err` 无输出、`final_readyz` 为 `v1.78.0`；
+  ④ 过程处理：首次执行 verify 时长时间运行下 SSH channel 未显式关闭耗尽 sshd `MaxSessions`，STEP 15 读超时中断并残留 verify 成员与
+  admin-theme（已通过 API 复位为 default、清空成员与自定义角色后重跑通过），verify 脚本 `sh()` 已增加显式 channel 关闭与断连重连重试（脚本侧修正）；
+  首次部署本机→服务器上传 13 分钟仅传完 5.2 MB gz 即断连，改用 GitHub 临时分支把 68 MB 产物（33 MB tar.gz）由生产服务器 `codeload` 下载解包并
+  `sha256sum -c` 校验（9/9 OK）后重跑部署脚本跳过上传，临时分支随即删除（GitHub 与 CNB 分支均已清理）。
 
 ### v1.77.0（2026-12-26，监控对象再扩展：域名到期 RDAP、SNMP v2c、TLS 最低版本、Cron 心跳）
 

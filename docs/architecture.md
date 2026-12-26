@@ -416,5 +416,5 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
     `routes_report.go`（Agent 上报）、`routes_readonly.go`（只读数据与 v1 分页）、`routes_admin.go`（管理写操作、运维、团队、SSO 与备份），
     152 条路由逐条比对与拆分前一致（pattern 与鉴权级别完全一致，无重复无遗漏）；`/metrics` 与 `/` 兜底仍在装配函数末尾；
   - `middleware.go`（gzip 与安全响应头）、`respond.go`（`writeJSON` / `fail`）独立文件。新增路由时在对应 `routes_*.go` 登记。
-- **节点 Agent 升级**：生产在线节点经 `curl -fsSL https://<panel>/agent/install.sh | sh -s -- --upgrade`
-  由 v1.41.1 升级到 v1.78.0（离线节点见 CHANGELOG 验证记录）。
+- **节点 Agent 升级**：生产 12 台在线节点由 v1.41.1 升级到 v1.78.0（10 台经 `curl -fsSL https://<panel>/agent/install.sh | sh -s -- --upgrade`，
+  腾讯云-上海到控制端的下载带宽约 5 KB/s 超时后改为本机直传 + SHA-256 校验 + 同样逻辑手动替换；离线约 8 天的棉花云-香港未升级，见 CHANGELOG 验证记录）。
