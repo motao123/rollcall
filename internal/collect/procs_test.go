@@ -13,17 +13,17 @@ func fakeProcStat(pid int, name string, utime, stime, rss uint64) string {
 		f[i] = "0"
 	}
 	f[0] = "S"
-	f[11] = itoa(utime)
-	f[12] = itoa(stime)
-	f[21] = itoa(rss)
-	out := itoa(uint64(pid)) + " (" + name + ") "
+	f[11] = procU2S(utime)
+	f[12] = procU2S(stime)
+	f[21] = procU2S(rss)
+	out := procU2S(uint64(pid)) + " (" + name + ") "
 	for _, v := range f {
 		out += v + " "
 	}
 	return out + "\n"
 }
 
-func itoa(v uint64) string {
+func procU2S(v uint64) string {
 	if v == 0 {
 		return "0"
 	}
@@ -39,7 +39,7 @@ func itoa(v uint64) string {
 
 func writeProc(t *testing.T, root string, pid int, stat string) {
 	t.Helper()
-	dir := filepath.Join(root, itoa(uint64(pid)))
+	dir := filepath.Join(root, procU2S(uint64(pid)))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
