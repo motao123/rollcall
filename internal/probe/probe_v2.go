@@ -156,10 +156,33 @@ func ValidateOptions(sv model.Service) error {
 	default:
 		return errors.New("ipVersion 只能是 4 或 6（留空自动）")
 	}
+	// v1.77.0：domain 探测的目标只能靠纯语法校验（runner 未启用时也要拦截）。
+	if strings.ToLower(strings.TrimSpace(sv.Type)) == "domain" {
+		if _, err := parseDomainTarget(sv.Target); err != nil {
+			return err
+		}
+	}
 	if err := ValidateHTTPOptions(sv); err != nil {
 		return err
 	}
 	typ := strings.ToLower(strings.TrimSpace(sv.Type))
+	// v1.77.0：SNMP v2c 选项（仅 snmp 类型）。
+	if typ == "snmp" {
+		if _, err := parseSNMPTarget(sv.Target); err != nil {
+			return err
+		}
+		if _, err := validateSNMPOID(sv.SNMPOID); err != nil {
+			return err
+		}
+		if err := validateSNMPCommunity(sv.SNMPCommunity); err != nil {
+			return err
+		}
+		if utf8.RuneCountInString(strings.TrimSpace(sv.SNMPExpect)) > 128 {
+			return errors.New("SNMP 期望值不能超过 128 个字符")
+		}
+	} else if sv.SNMPOID != "" || sv.SNMPCommunity != "" || sv.SNMPExpect != "" {
+		return errors.New("snmp 选项仅支持 snmp 探测")
+	}
 	if typ != "dns" {
 		if sv.DNSRecord != "" || sv.DNSExpect != "" {
 			return errors.New("DNS 记录类型/期望值仅支持 dns 探测")
@@ -207,7 +230,15 @@ func ValidateOptions(sv model.Service) error {
 		if startTLS != "" {
 			return errors.New("tls STARTTLS 仅支持 tls 探测")
 		}
+		if sv.TLSMinVersion != "" {
+			return errors.New("tls 最低版本仅支持 tls 探测")
+		}
 	} else {
+		switch strings.TrimSpace(sv.TLSMinVersion) {
+		case "", "1.2", "1.3":
+		default:
+			return errors.New("tls 最低版本只能是 1.2 或 1.3")
+		}
 		if sv.TLSMinDays < 0 || sv.TLSMinDays > maxTLSMinDays {
 			return fmt.Errorf("tls 最小剩余天数应在 0–%d 之间", maxTLSMinDays)
 		}

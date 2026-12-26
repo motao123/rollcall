@@ -55,6 +55,12 @@ var localizeRules = []struct {
 	{regexp.MustCompile(`^(.+) 丢包率 ([\d.]+)%，(.+)$`), `${1} packet loss ${2}%, ${3}`},
 	{regexp.MustCompile(`^(.+) 抖动 ([\d.]+)ms，(.+)$`), `${1} jitter ${2}ms, ${3}`},
 	{regexp.MustCompile(`^(.+) TLS 证书剩余 ([\d.]+) 天，(.+)$`), `${1} TLS certificate expires in ${2} days, ${3}`},
+	{regexp.MustCompile(`^(.+) 域名到期剩余 ([\d.]+) 天，(.+)$`), `${1} domain expires in ${2} days, ${3}`},
+
+	// 心跳（v1.77.0 起两种判定口径都提供英文）
+	{regexp.MustCompile(`^(.+) 心跳已恢复（最近上报 (.+)）$`), `${1} heartbeat recovered (last report ${2})`},
+	{regexp.MustCompile(`^(.+) 心跳超时：已 (.+) 未收到上报（间隔 (\d+)s \+ 宽限 (\d+)s）$`), `${1} heartbeat overdue: no report for ${2} (interval ${3}s + grace ${4}s)`},
+	{regexp.MustCompile(`^(.+) 心跳超时：已 (.+) 未收到上报（计划 (.+)，宽限 (\d+)s）$`), `${1} heartbeat overdue: no report for ${2} (schedule ${3}, grace ${4}s)`},
 
 	// 阈值类
 	{regexp.MustCompile(`^(.+) 使用率 ([\d.]+)%，(超过|低于)阈值 ([\d.]+)%$`), `${1} usage ${2}%, ${3} threshold ${4}%`},

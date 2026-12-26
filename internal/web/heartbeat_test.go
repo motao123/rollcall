@@ -125,3 +125,54 @@ func TestHeartbeatRuleCreateValidation(t *testing.T) {
 		t.Fatal("rule-meta 应包含 heartbeat_missed")
 	}
 }
+
+// TestHeartbeatCronScheduleAPI 覆盖 v1.77.0 心跳 Cron 计划：创建归一、列表下发 deadline、
+// 更新清空、非法表达 400（含英文错误映射）。
+func TestHeartbeatCronScheduleAPI(t *testing.T) {
+	st := store.New(t.TempDir())
+	hb := heartbeat.New(filepath.Join(t.TempDir(), "heartbeats.json"))
+	srv := New(st, nil, alert.New(st), Config{AdminToken: extAdminToken, Heartbeats: hb})
+	h := srv.Handler()
+
+	w := extDoReq(t, h, http.MethodPost, "/api/admin/heartbeats", map[string]any{
+		"name": "Cron 备份", "schedule": "@daily", "graceSec": 120,
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("创建 Cron 心跳应 201，实际 %d: %s", w.Code, w.Body.String())
+	}
+	var it heartbeat.Item
+	_ = json.Unmarshal(w.Body.Bytes(), &it)
+	if it.ID == "" || it.Schedule != "0 0 * * *" || it.GraceSec != 120 {
+		t.Fatalf("Cron 创建响应异常: %+v", it)
+	}
+	// 列表带 deadline（>0）
+	w = extDoReq(t, h, http.MethodGet, "/api/admin/heartbeats", nil)
+	var list struct {
+		Items []heartbeat.Item `json:"items"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &list)
+	if len(list.Items) != 1 || list.Items[0].DeadlineAt <= 0 {
+		t.Fatalf("列表应下发 deadline: %s", w.Body.String())
+	}
+	// 更新：清空 schedule
+	w = extDoReq(t, h, http.MethodPut, "/api/admin/heartbeats/"+it.ID, map[string]any{"schedule": ""})
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"schedule"`) {
+		t.Fatalf("清空 schedule 应 200 且不返回 schedule 字段: %d %s", w.Code, w.Body.String())
+	}
+	// 更新为非法 Cron → 400
+	w = extDoReq(t, h, http.MethodPut, "/api/admin/heartbeats/"+it.ID, map[string]any{"schedule": "99 * * * *"})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("非法 Cron 应 400，实际 %d: %s", w.Code, w.Body.String())
+	}
+	// 英文错误映射（Accept-Language: en）
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/heartbeats", strings.NewReader(`{"name":"x","schedule":"99 * * * *"}`))
+	req.Header.Set("X-Admin-Token", extAdminToken)
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Cron minute field") {
+		t.Fatalf("Cron 错误英文映射异常: %d %s", rec.Code, rec.Body.String())
+	}
+}

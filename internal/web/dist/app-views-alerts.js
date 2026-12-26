@@ -387,7 +387,7 @@ function openRuleDialog(rule, meta, nodes) {
   const svcWrap = $('#svcScope', dlg);
   const nodeWrap = $('#nodeScope', dlg);
   const groupWrap = $('#groupScope', dlg);
-  const serviceMetrics = new Set(['service_down', 'latency', 'loss', 'jitter', 'cert_days']);
+  const serviceMetrics = new Set(['service_down', 'latency', 'loss', 'jitter', 'cert_days', 'domain_days']);
 
   // offline / service_down 规则没有阈值与比较符，需隐藏；
   // 服务类指标只显示服务定向，节点/分组定向只对节点指标有意义。

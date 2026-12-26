@@ -26,20 +26,21 @@ export function bindHeartbeatUI() {
       return;
     }
     panel.innerHTML = `${tr("<div class=\"table-wrap\"><table class=\"heartbeat-table\">\n      <thead><tr><th>状态</th><th>名称</th><th class=\"num\" title=\"两次心跳的最大允许间隔\">间隔</th><th class=\"num\" title=\"超过间隔后额外等待的宽限时间\">宽限</th><th>最近上报</th><th>上报地址</th><th class=\"num\">操作</th></tr></thead>\n      <tbody>")}${items.map((it) => {
+        const sched = String(it.schedule || '').trim();
         const ref = Math.max(it.lastAt || 0, it.createdAt || 0);
-        const overdue = now - ref > (it.intervalSec || 0) + (it.graceSec || 0);
+        const overdue = it.deadline > 0 ? now > it.deadline : now - ref > (it.intervalSec || 0) + (it.graceSec || 0);
         const state = !it.enabled ? tr("<span class=\"badge mute\">已停用</span>")
           : !it.lastAt ? tr("<span class=\"badge mute\">等待首次上报</span>")
             : overdue ? tr("<span class=\"badge crit\">超时</span>") : tr("<span class=\"badge ok\">正常</span>");
         return `<tr>
           <td>${state}</td>
           <td class="strong">${esc(it.name)}${it.note ? `<div class="field-hint">${esc(it.note)}</div>` : ''}</td>
-          <td class="num mono">${esc(String(it.intervalSec))}s</td>
+          <td class="num mono"${sched ? ` title="${tr("Cron 计划：按计划时刻 + 宽限判定")}"` : ''}>${sched ? `<code>${esc(sched)}</code>` : esc(String(it.intervalSec)) + 's'}</td>
           <td class="num mono">${esc(String(it.graceSec))}s</td>
           <td data-s="font-size:11.5px">${it.lastAt ? esc(clock(it.lastAt)) : '—'}${it.lastMsg ? `<div class="field-hint" title="${esc(it.lastMsg)}">${esc(it.lastMsg)}</div>` : ''}</td>
           <td><div class="row-actions"><input class="mono" data-s="width:200px" readonly value="${esc(pingUrl(it))}${tr("\" aria-label=\"心跳上报地址\"><button class=\"btn tiny\" type=\"button\" data-hb-copy=\"")}${esc(it.id)}${tr("\">复制</button></div></td>\n          <td class=\"num\"><div class=\"row-actions\">\n            <button class=\"btn tiny\" type=\"button\" data-hb-edit=\"")}${esc(it.id)}${tr("\">编辑</button>\n            <button class=\"btn tiny\" type=\"button\" data-hb-toggle=\"")}${esc(it.id)}">${it.enabled ? tr("停用") : tr("启用")}</button>
             <button class="btn tiny danger" type="button" data-hb-del="${esc(it.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
-      }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">把上报地址配到脚本末尾（如 <code>curl -fsS -m 5 URL</code>）；超过「间隔 + 宽限」未收到即触发「心跳超时未上报」告警（可在告警页调整开关、严重度与通知渠道）。</p>")}`;
+      }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">把上报地址配到脚本末尾（如 <code>curl -fsS -m 5 URL</code>）；固定间隔按「间隔 + 宽限」判定，填写 Cron 计划时按「下一次计划时刻 + 宽限」判定；超时触发「心跳超时未上报」告警（可在告警页调整开关、严重度与通知渠道）。</p>")}`;
   };
   const load = async () => {
     panel.innerHTML = tr("<div class=\"panel panel-pad\"><div class=\"empty\">正在读取心跳项…</div></div>");
@@ -48,11 +49,11 @@ export function bindHeartbeatUI() {
   };
   const openForm = (it) => {
     const isEdit = !!it;
-    const dlg = openDialog(isEdit ? tr("编辑心跳项") : tr("新增心跳项"), `${tr("\n      <form id=\"hbForm\" class=\"form-grid\">\n        <label class=\"field\"><span class=\"field-label\">名称</span><input name=\"name\" required maxlength=\"60\" value=\"")}${esc(isEdit ? it.name : '')}${tr("\" placeholder=\"例如：每晚备份脚本\"></label>\n        <label class=\"field\"><span class=\"field-label\">备注（可选，最多 200 字）</span><input name=\"note\" maxlength=\"200\" value=\"")}${esc(isEdit ? (it.note || '') : '')}${tr("\" placeholder=\"例如：每天 3 点整点备份\"></label>\n        <div class=\"grid-2\">\n          <label class=\"field\"><span class=\"field-label\">心跳间隔（秒）</span><input name=\"intervalSec\" type=\"number\" min=\"1\" max=\"604800\" required value=\"")}${esc(String(isEdit ? it.intervalSec : 3600))}${tr("\"><span class=\"field-hint\">脚本多久调用一次心跳 URL</span></label>\n          <label class=\"field\"><span class=\"field-label\">宽限（秒）</span><input name=\"graceSec\" type=\"number\" min=\"0\" max=\"86400\" required value=\"")}${esc(String(isEdit ? it.graceSec : 300))}${tr("\"><span class=\"field-hint\">间隔后再等多久仍未上报才告警；0 表示无宽限</span></label>\n        </div>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? tr("保存修改") : tr("创建心跳项")}${tr("</button>\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
+    const dlg = openDialog(isEdit ? tr("编辑心跳项") : tr("新增心跳项"), `${tr("\n      <form id=\"hbForm\" class=\"form-grid\">\n        <label class=\"field\"><span class=\"field-label\">名称</span><input name=\"name\" required maxlength=\"60\" value=\"")}${esc(isEdit ? it.name : '')}${tr("\" placeholder=\"例如：每晚备份脚本\"></label>\n        <label class=\"field\"><span class=\"field-label\">备注（可选，最多 200 字）</span><input name=\"note\" maxlength=\"200\" value=\"")}${esc(isEdit ? (it.note || '') : '')}${tr("\" placeholder=\"例如：每天 3 点整点备份\"></label>\n        <div class=\"grid-2\">\n          <label class=\"field\"><span class=\"field-label\">心跳间隔（秒）</span><input name=\"intervalSec\" type=\"number\" min=\"1\" max=\"604800\" required value=\"")}${esc(String(isEdit ? it.intervalSec : 3600))}${tr("\"><span class=\"field-hint\">脚本多久调用一次心跳 URL</span></label>\n          <label class=\"field\"><span class=\"field-label\">宽限（秒）</span><input name=\"graceSec\" type=\"number\" min=\"0\" max=\"86400\" required value=\"")}${esc(String(isEdit ? it.graceSec : 300))}${tr("\"><span class=\"field-hint\">间隔后再等多久仍未上报才告警；0 表示无宽限</span></label>\n        </div>\n        <label class=\"field\"><span class=\"field-label\">Cron 计划（可选）</span><input name=\"schedule\" maxlength=\"120\" value=\"")}${esc(isEdit ? (it.schedule || '') : '')}${tr("\" placeholder=\"0 3 * * *（每天 03:00）\"><span class=\"field-hint\">留空按上面的固定间隔判定；填写后按 Cron 计划的下一次应执行时刻 + 宽限判定（5 段：分 时 日 月 周，支持 @daily 等预设）</span></label>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">")}${isEdit ? tr("保存修改") : tr("创建心跳项")}${tr("</button>\n          <button class=\"btn\" type=\"button\" data-close>取消</button>\n        </div>\n      </form>")}`);
     dlg.querySelector('#hbForm').onsubmit = async (e) => {
       e.preventDefault();
       const f = formData(e.target);
-      const payload = { name: String(f.name || '').trim(), note: String(f.note || '').trim(), intervalSec: Number(f.intervalSec), graceSec: Number(f.graceSec) };
+      const payload = { name: String(f.name || '').trim(), note: String(f.note || '').trim(), schedule: String(f.schedule || '').trim(), intervalSec: Number(f.intervalSec), graceSec: Number(f.graceSec) };
       if (!payload.name) { toast(tr("名称不能为空"), 'err'); return; }
       if (!Number.isInteger(payload.intervalSec) || payload.intervalSec < 1) { toast(tr("间隔必须是正整数秒"), 'err'); return; }
       if (!Number.isInteger(payload.graceSec) || payload.graceSec < 0) { toast(tr("宽限必须是非负整数秒"), 'err'); return; }

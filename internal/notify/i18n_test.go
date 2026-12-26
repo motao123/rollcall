@@ -124,3 +124,24 @@ func TestLocalizeV176Metrics(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizeHeartbeatSentences(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"每日备份 心跳已恢复（最近上报 2026-12-26 03:00:10）", "每日备份 heartbeat recovered (last report 2026-12-26 03:00:10)"},
+		{"每日备份 心跳超时：已 2 小时 5 分钟 未收到上报（间隔 3600s + 宽限 300s）", "每日备份 heartbeat overdue: no report for 2 h 5 min (interval 3600s + grace 300s)"},
+		{"每日备份 心跳超时：已 3 分钟 未收到上报（计划 0 3 * * *，宽限 300s）", "每日备份 heartbeat overdue: no report for 3 min (schedule 0 3 * * *, grace 300s)"},
+	}
+	for _, c := range cases {
+		if got := localizeText(c.in); got != c.want {
+			t.Errorf("heartbeat 英文句式不符:\n got: %q\nwant: %q", got, c.want)
+		}
+	}
+}
+
+func TestLocalizeDomainExpiry(t *testing.T) {
+	in := "main / domain-probe 域名到期剩余 18 天，低于阈值 30 天"
+	got := localizeText(in)
+	if !strings.Contains(got, "domain expires in 18 days") || !strings.Contains(got, "below threshold 30") || strings.Contains(got, "域名到期剩余") || strings.Contains(got, "低于阈值") {
+		t.Fatalf("domain_days 英文句式异常: %q", got)
+	}
+}

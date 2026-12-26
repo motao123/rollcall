@@ -1,6 +1,7 @@
 package alert
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -176,5 +177,46 @@ func TestDescribeNewMetricsV4(t *testing.T) {
 		if got := describe(c.rule, "n1", vals[c.rule.Metric]); got != c.want {
 			t.Errorf("metric %s 文案不符：\n got: %s\nwant: %s", c.rule.Metric, got, c.want)
 		}
+	}
+}
+
+// TestDomainDaysRule 覆盖 v1.77.0 的 domain_days 服务指标：
+// 仅对 domain 探测生效；无样本/非 domain 服务不参与；触发、文案与恢复。
+func TestDomainDaysRule(t *testing.T) {
+	st := store.New(t.TempDir())
+	e := New(st)
+	st.UpsertNode(&model.Node{ID: "n1", Name: "n1"})
+	st.UpsertService(&model.Service{ID: "sv_domain", NodeID: "n1", Name: "主域名", Type: "domain", Target: "example.com", Enabled: true})
+	st.UpsertService(&model.Service{ID: "sv_https", NodeID: "n1", Name: "站点", Type: "https", Target: "https://example.com/", Enabled: true})
+	st.UpsertRule(&model.AlertRule{ID: "r_dom", Name: "域名临近过期", Metric: "domain_days", Op: "lt", Threshold: 30, Severity: "warn", Enabled: true, ServiceIDs: []string{"sv_domain", "sv_https"}})
+	now := time.Now().Unix()
+
+	// 非 domain 服务即使有 cert 数据也不参与 domain_days；domain 服务尚无样本 → 无告警
+	st.AddServiceResult(model.ServiceResult{ServiceID: "sv_https", TS: now, OK: true, CertDays: 5, DomainDays: -1})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("非 domain/无样本不应触发 domain_days，实际 %d", got)
+	}
+	// domain 20 天（低于 30）→ 告警
+	st.AddServiceResult(model.ServiceResult{ServiceID: "sv_domain", TS: now + 10, OK: true, CertDays: -1, DomainDays: 20})
+	e.Evaluate()
+	active := st.ActiveAlerts()
+	if len(active) != 1 {
+		t.Fatalf("domain 20 天应触发 1 条告警，实际 %d", len(active))
+	}
+	if !strings.Contains(active[0].Message, "域名到期剩余 20 天") || !strings.Contains(active[0].Message, "低于阈值 30 天") {
+		t.Fatalf("domain_days 告警文案异常: %q", active[0].Message)
+	}
+	// 0 天（已过期）仍是有效读数 → 继续告警，不当作无数据恢复
+	st.AddServiceResult(model.ServiceResult{ServiceID: "sv_domain", TS: now + 20, OK: true, CertDays: -1, DomainDays: 0})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 1 {
+		t.Fatalf("域名已过期（0 天）不应被视为无数据而恢复，实际 %d", got)
+	}
+	// 续费后 120 天 → 恢复
+	st.AddServiceResult(model.ServiceResult{ServiceID: "sv_domain", TS: now + 30, OK: true, CertDays: -1, DomainDays: 120})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("续费后应恢复，实际 %d", got)
 	}
 }

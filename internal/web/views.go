@@ -231,13 +231,14 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 	svcs := s.st.Services()
 	type item struct {
 		model.Service
-		OK        bool       `json:"ok"`
-		LatencyMs int        `json:"latencyMs"`
-		CertDays  int        `json:"certDays"`
-		LossPct   float64    `json:"lossPct"`
-		JitterMs  float64    `json:"jitterMs"`
-		Uptime    float64    `json:"uptime"` // 24h 可用率
-		Spark     [][3]int64 `json:"spark"`
+		OK         bool       `json:"ok"`
+		LatencyMs  int        `json:"latencyMs"`
+		CertDays   int        `json:"certDays"`
+		DomainDays int        `json:"domainDays"` // v1.77.0：domain 探测的域名剩余天数，-1=无数据/非 domain
+		LossPct    float64    `json:"lossPct"`
+		JitterMs   float64    `json:"jitterMs"`
+		Uptime     float64    `json:"uptime"` // 24h 可用率
+		Spark      [][3]int64 `json:"spark"`
 	}
 	out := make([]item, 0, len(svcs))
 	now := time.Now().Unix()
@@ -245,11 +246,16 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 		_, lat, ok, cert, has := s.st.ServiceLastFull(sv.ID)
 		st := s.st.ServiceStats(sv.ID, now-3600)
 		hist := s.st.ServiceSeries(sv.ID)
-		it := item{Service: *sv, LatencyMs: lat, Spark: hist, Uptime: serviceUptime24h(hist, now), CertDays: -1,
+		it := item{Service: *sv, LatencyMs: lat, Spark: hist, Uptime: serviceUptime24h(hist, now), CertDays: -1, DomainDays: -1,
 			LossPct: st.LossPct, JitterMs: st.JitterMs}
 		if has {
 			it.OK = ok
 			it.CertDays = cert
+		}
+		if sv.Type == "domain" {
+			if days, dhas := s.st.ServiceLastDomainDays(sv.ID); dhas {
+				it.DomainDays = days
+			}
 		}
 		out = append(out, it)
 	}

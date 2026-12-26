@@ -23,6 +23,8 @@ type storeAPI interface {
 	ResolveServiceAlert(ruleID, serviceID string) bool
 	Rule(id string) (*model.AlertRule, bool)
 	Rules() []*model.AlertRule
+	Service(id string) (*model.Service, bool)
+	ServiceLastDomainDays(id string) (days int, has bool)
 	ServiceLastFull(id string) (ts int64, latency int, ok bool, certDays int, has bool)
 	ServiceStats(id string, since int64) store.ServiceStats
 	Services() []*model.Service

@@ -3,6 +3,7 @@ package alert
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/motao123/rollcall/internal/heartbeat"
 	"github.com/motao123/rollcall/internal/model"
@@ -110,5 +111,69 @@ func TestHeartbeatRuleRespectsDuration(t *testing.T) {
 	eng.Evaluate()
 	if n := len(st.ActiveAlerts()); n != 1 {
 		t.Fatalf("满 Duration 后应告警，实际 %d", n)
+	}
+}
+
+// TestHeartbeatCronSchedule 覆盖 v1.77.0：Cron 心跳按「下一次计划时刻 + 宽限」判定漏报，
+// 首次不上报不立即告警、到点越过宽限才告警、上报后恢复；非法 Cron 跳过评估。
+func TestHeartbeatCronSchedule(t *testing.T) {
+	st := store.New(t.TempDir())
+	rule := &model.AlertRule{
+		ID: "r_hb_cron", Name: "Cron 心跳", Metric: "heartbeat_missed",
+		Op: "gt", Severity: "critical", Enabled: true,
+	}
+	st.UpsertRule(rule)
+	eng := New(st)
+	base := time.Date(2026, 12, 26, 10, 0, 0, 0, time.Local)
+	now := base.Unix()
+	eng.SetClock(func() int64 { return now })
+	var msgs []notify.Message
+	eng.SetNotifier(func(m notify.Message) { msgs = append(msgs, m) })
+
+	items := []heartbeat.Item{
+		// 每天 03:00 的备份任务，10:00 创建、从未上报：下一次应为次日 03:00
+		{ID: "hb_cron", Name: "每日备份", Enabled: true, Schedule: "0 3 * * *", GraceSec: 300, CreatedAt: base.Unix()},
+		// 非法 Cron：跳过评估，不产生告警
+		{ID: "hb_bad", Name: "坏计划", Enabled: true, Schedule: "not a cron", GraceSec: 0, CreatedAt: base.Unix() - 100000},
+	}
+	eng.SetHeartbeats(func() []heartbeat.Item { return items })
+
+	eng.Evaluate()
+	if n := len(st.ActiveAlerts()); n != 0 {
+		t.Fatalf("创建当天不应告警（下一次计划还未到），实际 %d", n)
+	}
+	// 次日 03:04（宽限内）：不告警
+	now = time.Date(2026, 12, 27, 3, 4, 0, 0, time.Local).Unix()
+	eng.Evaluate()
+	if n := len(st.ActiveAlerts()); n != 0 {
+		t.Fatalf("宽限内不应告警，实际 %d", n)
+	}
+	// 次日 03:06（越过 03:00 + 300s）：告警，StartedAt 为截止时刻
+	now = time.Date(2026, 12, 27, 3, 6, 0, 0, time.Local).Unix()
+	eng.Evaluate()
+	active := st.ActiveAlerts()
+	if len(active) != 1 {
+		t.Fatalf("越过计划时刻 + 宽限应告警，实际 %d", len(active))
+	}
+	a := active[0]
+	wantStart := time.Date(2026, 12, 27, 3, 5, 0, 0, time.Local).Unix()
+	if a.NodeID != "hb_cron" || a.StartedAt != wantStart {
+		t.Fatalf("告警字段异常: node=%s started=%d want=%d", a.NodeID, a.StartedAt, wantStart)
+	}
+	if !strings.Contains(a.Message, "计划 0 3 * * *") || !strings.Contains(a.Message, "宽限 300s") {
+		t.Fatalf("Cron 告警文案异常: %q", a.Message)
+	}
+	if len(msgs) != 1 || msgs[0].Resolved {
+		t.Fatalf("应发送 1 条告警: %+v", msgs)
+	}
+	// 03:10 补报一次 → 恢复
+	now = time.Date(2026, 12, 27, 3, 10, 0, 0, time.Local).Unix()
+	items[0].LastAt = now
+	eng.Evaluate()
+	if n := len(st.ActiveAlerts()); n != 0 {
+		t.Fatalf("上报后应恢复，实际 %d", n)
+	}
+	if len(msgs) != 2 || !msgs[1].Resolved {
+		t.Fatalf("应发送恢复通知: %+v", msgs)
 	}
 }

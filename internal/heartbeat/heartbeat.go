@@ -51,20 +51,50 @@ type Item struct {
 	Token       string `json:"token"` // 公开上报 URL 的凭据；管理接口可见，公开接口不可枚举
 	IntervalSec int    `json:"intervalSec"`
 	GraceSec    int    `json:"graceSec"`
-	Enabled     bool   `json:"enabled"`
-	Note        string `json:"note,omitempty"`
-	LastAt      int64  `json:"lastAt,omitempty"` // 最近一次收到心跳的 Unix 秒
-	LastIP      string `json:"lastIp,omitempty"`
-	LastMsg     string `json:"lastMsg,omitempty"`
-	CreatedAt   int64  `json:"createdAt"`
+	// Schedule 是 v1.77.0 新增的 5 段 Cron 计划（如 "0 3 * * *"）。
+	// 非空时按「下一次计划时刻 + 宽限」判定漏报，IntervalSec 仅作兼容保留；
+	// 空串表示沿用固定间隔模式。
+	Schedule  string `json:"schedule,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	Note      string `json:"note,omitempty"`
+	LastAt    int64  `json:"lastAt,omitempty"` // 最近一次收到心跳的 Unix 秒
+	LastIP    string `json:"lastIp,omitempty"`
+	LastMsg   string `json:"lastMsg,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
+	// DeadlineAt 是「超时截止时刻」（Unix 秒），仅管理接口读取列表时按当前时间
+	// 计算后填入响应，不落盘（持久化里恒为 0）；JSON 字段名为 deadline。
+	DeadlineAt int64 `json:"deadline,omitempty"`
 }
 
 // Clone 返回条目的副本（避免调用方直接改 manager 内部状态）。
 func (it Item) Clone() Item { return it }
 
-// Timeout 返回判定超时所需的总时长（秒）：间隔 + 宽限。
+// Timeout 返回固定间隔模式判定超时所需的总时长（秒）：间隔 + 宽限。
 func (it Item) Timeout() int64 {
 	return int64(it.IntervalSec) + int64(it.GraceSec)
+}
+
+// Deadline 返回条目下一次「应当已收到上报」的截止时刻（Unix 秒）。
+//
+// 基准 lastRef = max(LastAt, CreatedAt)：
+//   - 固定间隔：lastRef + 间隔 + 宽限；
+//   - Cron 计划：lastRef 之后的下一次计划时刻 + 宽限（见 cron.go）。
+//
+// Cron 非法或 8 年内没有匹配时刻时返回 ok=false —— 调用方应跳过评估，
+// 不能把坏配置当成「永远正常」或「立刻告警」。
+func (it Item) Deadline() (int64, bool) {
+	lastRef := it.LastAt
+	if it.CreatedAt > lastRef {
+		lastRef = it.CreatedAt
+	}
+	if strings.TrimSpace(it.Schedule) == "" {
+		return lastRef + it.Timeout(), true
+	}
+	next, err := NextRun(it.Schedule, time.Unix(lastRef, 0))
+	if err != nil || next.IsZero() {
+		return 0, false
+	}
+	return next.Unix() + int64(it.GraceSec), true
 }
 
 // Manager 持有心跳项并负责持久化到 <data>/heartbeats.json。
@@ -158,7 +188,7 @@ func (m *Manager) Get(id string) (Item, bool) {
 }
 
 // Create 新建心跳项。token 用 24 字节随机数（48 位十六进制），不可猜测。
-func (m *Manager) Create(name, note string, intervalSec, graceSec int) (Item, error) {
+func (m *Manager) Create(name, note, schedule string, intervalSec, graceSec int) (Item, error) {
 	name, err := cleanText(name, MaxNameLen)
 	if err != nil {
 		return Item{}, fmt.Errorf("名称%v", err)
@@ -169,6 +199,10 @@ func (m *Manager) Create(name, note string, intervalSec, graceSec int) (Item, er
 	note, err = cleanText(note, MaxNoteLen)
 	if err != nil {
 		return Item{}, fmt.Errorf("备注%v", err)
+	}
+	schedule, err = NormalizeSchedule(schedule)
+	if err != nil {
+		return Item{}, err
 	}
 	intervalSec, graceSec, err = normTiming(intervalSec, graceSec, true)
 	if err != nil {
@@ -186,7 +220,7 @@ func (m *Manager) Create(name, note string, intervalSec, graceSec int) (Item, er
 	}
 	it := &Item{
 		ID: id, Name: name, Token: tok, IntervalSec: intervalSec, GraceSec: graceSec,
-		Enabled: true, Note: note, CreatedAt: m.now(),
+		Schedule: schedule, Enabled: true, Note: note, CreatedAt: m.now(),
 	}
 	m.items[id] = it
 	if serr := m.saveLocked(); serr != nil {
@@ -197,7 +231,7 @@ func (m *Manager) Create(name, note string, intervalSec, graceSec int) (Item, er
 }
 
 // Update 修改心跳项。指针字段为 nil 表示不变。
-func (m *Manager) Update(id string, name, note *string, intervalSec, graceSec *int, enabled *bool) (Item, error) {
+func (m *Manager) Update(id string, name, note, schedule *string, intervalSec, graceSec *int, enabled *bool) (Item, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	it, ok := m.items[id]
@@ -220,6 +254,13 @@ func (m *Manager) Update(id string, name, note *string, intervalSec, graceSec *i
 			return Item{}, fmt.Errorf("备注%v", err)
 		}
 		it.Note = v
+	}
+	if schedule != nil {
+		ns, err := NormalizeSchedule(*schedule)
+		if err != nil {
+			return Item{}, err
+		}
+		it.Schedule = ns
 	}
 	if intervalSec != nil || graceSec != nil {
 		iv, gv := it.IntervalSec, it.GraceSec

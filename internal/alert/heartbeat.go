@@ -38,7 +38,11 @@ func (e *Engine) evaluateHeartbeats(rule *model.AlertRule, now int64, seen map[s
 		if it.CreatedAt > lastRef {
 			lastRef = it.CreatedAt
 		}
-		deadline := lastRef + it.Timeout()
+		deadline, ok := it.Deadline()
+		if !ok {
+			// Cron 配置损坏（手工改坏心跳文件）：跳过评估，避免误报或永不告警两类极端。
+			continue
+		}
 		missed := now > deadline+int64(rule.Duration)
 
 		if !missed {
@@ -77,6 +81,10 @@ func (e *Engine) evaluateHeartbeats(rule *model.AlertRule, now int64, seen map[s
 		}
 
 		silent := now - lastRef
+		msg := fmt.Sprintf("%s 心跳超时：已 %s 未收到上报（间隔 %ds + 宽限 %ds）", it.Name, humanDur(silent), it.IntervalSec, it.GraceSec)
+		if it.Schedule != "" {
+			msg = fmt.Sprintf("%s 心跳超时：已 %s 未收到上报（计划 %s，宽限 %ds）", it.Name, humanDur(silent), it.Schedule, it.GraceSec)
+		}
 		a := &model.Alert{
 			ID:        fmt.Sprintf("al_%d_%s_%s", now, rule.ID, it.ID),
 			RuleID:    rule.ID,
@@ -85,7 +93,7 @@ func (e *Engine) evaluateHeartbeats(rule *model.AlertRule, now int64, seen map[s
 			NodeName:  it.Name,
 			Severity:  rule.Severity,
 			Value:     float64(silent),
-			Message:   fmt.Sprintf("%s 心跳超时：已 %s 未收到上报（间隔 %ds + 宽限 %ds）", it.Name, humanDur(silent), it.IntervalSec, it.GraceSec),
+			Message:   msg,
 			StartedAt: deadline,
 			Metric:    rule.Metric,
 		}

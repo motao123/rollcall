@@ -113,6 +113,8 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 				Hint: "最近 1 小时相邻成功探测的延迟差均值"},
 			{Value: "cert_days", Label: "证书剩余天数", Unit: "天", Op: "lt", Min: 1, Max: 3650, Step: 1,
 				Hint: "仅作用于 HTTPS 服务；常用阈值 7–30"},
+			{Value: "domain_days", Label: "域名剩余天数", Unit: "天", Op: "lt", Min: 1, Max: 3650, Step: 1,
+				Hint: "仅作用于 domain 探测（RDAP 查询）；域名到期后 DNS 会被停用，常用阈值 15–30"},
 			// 容量趋势预测（pred_*）：样本不足/趋势不增长时不触发，仅作提前提示。
 			{Value: "pred_disk_days", Label: "预测磁盘写满天数", Unit: "天", Op: "lt", Min: 1, Max: 3650, Step: 1,
 				Hint: "按最近 7 天磁盘用量线性外推；样本不足或趋势持平/下降时不触发，常用阈值 3–7"},
@@ -530,7 +532,7 @@ func validMetric(m string) bool {
 	case "offline", "cpu", "mem", "disk", "swap", "load", "load5", "load15",
 		"tcp_conn", "procs", "traffic_quota", "temp", "steal", "iowait", "conntrack", "disk_health",
 		"inode", "raid_degraded", "psi_cpu", "psi_mem", "psi_io", "disk_io", "disk_await", "cpu_core",
-		"service_down", "latency", "loss", "jitter", "cert_days", "heartbeat_missed",
+		"service_down", "latency", "loss", "jitter", "cert_days", "domain_days", "heartbeat_missed",
 		"pred_disk_days", "pred_traffic_days",
 		"self_disk_free", "self_save_age", "self_backup_failed", "self_notify_failed":
 		return true
@@ -566,7 +568,7 @@ func thresholdRange(metric string) (float64, float64) {
 		return 1, 1000000
 	case "latency", "jitter":
 		return 1, 600000
-	case "cert_days":
+	case "cert_days", "domain_days":
 		return 1, 3650
 	case "traffic_quota":
 		return 1, 1000
@@ -597,7 +599,7 @@ func normalizeOp(op, metric string) string {
 	if op == "lt" || op == "gt" {
 		return op
 	}
-	if metric == "cert_days" || metric == "self_disk_free" || metric == "pred_disk_days" || metric == "pred_traffic_days" {
+	if metric == "cert_days" || metric == "domain_days" || metric == "self_disk_free" || metric == "pred_disk_days" || metric == "pred_traffic_days" {
 		return "lt"
 	}
 	return "gt"

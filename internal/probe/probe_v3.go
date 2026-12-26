@@ -161,16 +161,35 @@ func (r *Runner) doTLS(sv model.Service, res *model.ServiceResult) {
 	if serverName == "" {
 		serverName = host
 	}
-	tc := tls.Client(conn, &tls.Config{ServerName: serverName, InsecureSkipVerify: r.insecureTLS})
+	// v1.77.0：最低允许的 TLS 版本（1.2 / 1.3）。作为 MinVersion 传入后由
+	// crypto/tls 在握手阶段强制校验，低于该版本的服务器直接握手失败。
+	minV := uint16(0)
+	switch strings.TrimSpace(sv.TLSMinVersion) {
+	case "1.2":
+		minV = tls.VersionTLS12
+	case "1.3":
+		minV = tls.VersionTLS13
+	}
+	tc := tls.Client(conn, &tls.Config{ServerName: serverName, InsecureSkipVerify: r.insecureTLS, MinVersion: minV})
 	if err := tc.HandshakeContext(ctx); err != nil {
 		res.LatencyMs = int(time.Since(start).Milliseconds())
-		res.Detail = trimErr(err)
+		if minV > 0 {
+			res.Detail = fmt.Sprintf("TLS 握手失败（要求不低于 TLS %s）：%s", strings.TrimSpace(sv.TLSMinVersion), trimErr(err))
+		} else {
+			res.Detail = trimErr(err)
+		}
 		return
 	}
 	st := tc.ConnectionState()
 	_ = tc.Close()
 	res.LatencyMs = int(time.Since(start).Milliseconds())
 	res.OK = true
+	// 协商结果写进 detail（TLS 1.3 · TLS_AES_128_GCM_SHA256）：排障时能直接看到
+	// 对端实际选了哪个协议与套件，而不是只知道「握手成功」。
+	res.Detail = tlsVersionLabel(st.Version)
+	if cs := tls.CipherSuiteName(st.CipherSuite); cs != "" && cs != "0x0000" {
+		res.Detail += " · " + cs
+	}
 	if len(st.PeerCertificates) > 0 {
 		leaf := st.PeerCertificates[0]
 		res.CertDays = certDaysLeft(leaf.NotAfter)
@@ -181,4 +200,19 @@ func (r *Runner) doTLS(sv model.Service, res *model.ServiceResult) {
 			res.Detail = fmt.Sprintf("TLS 证书剩余 %d 天，低于下限 %d 天", res.CertDays, sv.TLSMinDays)
 		}
 	}
+}
+
+// tlsVersionLabel 把 crypto/tls 的协议版本常量转成可读文本。
+func tlsVersionLabel(v uint16) string {
+	switch v {
+	case tls.VersionTLS10:
+		return "TLS 1.0"
+	case tls.VersionTLS11:
+		return "TLS 1.1"
+	case tls.VersionTLS12:
+		return "TLS 1.2"
+	case tls.VersionTLS13:
+		return "TLS 1.3"
+	}
+	return fmt.Sprintf("TLS 0x%04x", v)
 }

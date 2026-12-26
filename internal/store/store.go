@@ -1746,7 +1746,7 @@ func (s *Store) AddServiceResult(sr model.ServiceResult) {
 		r = NewServiceRing(ServiceRingSize)
 		s.svcRes[sr.ServiceID] = r
 	}
-	r.Add(model.ServiceSample{TS: sr.TS, LatencyMs: sr.LatencyMs, OK: sr.OK, CertDays: sr.CertDays})
+	r.Add(model.ServiceSample{TS: sr.TS, LatencyMs: sr.LatencyMs, OK: sr.OK, CertDays: sr.CertDays, DomainDays: sr.DomainDays})
 }
 
 func b2i(b bool) int {
@@ -1791,6 +1791,22 @@ func (s *Store) ServiceLastFull(id string) (ts int64, latency int, ok bool, cert
 		return 0, 0, false, -1, false
 	}
 	return p.TS, p.LatencyMs, p.OK, p.CertDays, true
+}
+
+// ServiceLastDomainDays 返回最近一次域名探测的剩余天数（仅 domain 探测有值）。
+// has=false 表示还没有任何探测样本；域名已过期时返回 (0, true)。
+func (s *Store) ServiceLastDomainDays(id string) (days int, has bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	r := s.svcRes[id]
+	if r == nil {
+		return 0, false
+	}
+	p, ok := r.Last()
+	if !ok {
+		return 0, false
+	}
+	return p.DomainDays, true
 }
 
 // ServiceStats 是对最近一段时间探测结果的抖动/丢包统计。

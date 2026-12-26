@@ -161,7 +161,7 @@ func ruleKey(ruleID, nodeID, serviceID string) string {
 // isServiceMetric 判断规则是否作用于服务探测结果。
 func isServiceMetric(metric string) bool {
 	switch metric {
-	case "service_down", "latency", "loss", "jitter", "cert_days":
+	case "service_down", "latency", "loss", "jitter", "cert_days", "domain_days":
 		return true
 	}
 	return false
@@ -1251,6 +1251,17 @@ func (e *Engine) checkService(rule *model.AlertRule, serviceID string, now int64
 			return 0, false, false
 		}
 		v = float64(certDays)
+	case "domain_days":
+		// 只对 domain 探测生效；其他类型的服务没有域名到期数据，不参与评估。
+		sv, ok := e.st.Service(serviceID)
+		if !ok || sv.Type != "domain" {
+			return 0, false, false
+		}
+		days, has := e.st.ServiceLastDomainDays(serviceID)
+		if !has {
+			return 0, false, false
+		}
+		v = float64(days)
 	case "loss", "jitter":
 		st := e.st.ServiceStats(serviceID, now-3600)
 		if !st.Has {
@@ -1402,6 +1413,9 @@ func describeService(rule *model.AlertRule, node, service string, v float64) str
 	case "cert_days":
 		return fmt.Sprintf("%s / %s TLS 证书剩余 %.0f 天，%s阈值 %.0f 天",
 			node, service, v, rel, rule.Threshold)
+	case "domain_days":
+		return fmt.Sprintf("%s / %s 域名到期剩余 %.0f 天，%s阈值 %.0f 天",
+			node, service, v, rel, rule.Threshold)
 	}
 	return fmt.Sprintf("%s / %s %s = %.2f", node, service, rule.Metric, v)
 }
@@ -1437,6 +1451,7 @@ func DefaultRules() []*model.AlertRule {
 		{ID: "r_disk", Name: "磁盘空间不足", Metric: "disk", Op: "gt", Threshold: 85, Duration: 600, Severity: "critical", Enabled: true},
 		{ID: "r_service_down", Name: "服务探测失败", Metric: "service_down", Op: "gt", Threshold: 1, Duration: 120, Severity: "critical", Enabled: true},
 		{ID: "r_cert_days", Name: "TLS 证书临近过期", Metric: "cert_days", Op: "lt", Threshold: 14, Duration: 3600, Severity: "warn", Enabled: true},
+		{ID: "r_domain_days", Name: "域名临近过期", Metric: "domain_days", Op: "lt", Threshold: 30, Duration: 3600, Severity: "warn", Enabled: true},
 		{ID: "r_traffic_quota", Name: "流量配额超限", Metric: "traffic_quota", Op: "gt", Threshold: 100, Duration: 0, Severity: "warn", Enabled: true},
 		// 心跳/被动监测：任一心跳项超时未上报即告警。没有心跳项时不产生任何告警。
 		{ID: "r_heartbeat", Name: "心跳超时未上报", Metric: "heartbeat_missed", Op: "gt", Threshold: 0, Duration: 0, Severity: "critical", Enabled: true},

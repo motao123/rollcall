@@ -57,7 +57,7 @@ func TestRuleTemplateRule(t *testing.T) {
 // 用户选了节点却完全不生效。
 func TestTemplateServiceOnly(t *testing.T) {
 	svcMetrics := map[string]bool{
-		"service_down": true, "latency": true, "loss": true, "jitter": true, "cert_days": true,
+		"service_down": true, "latency": true, "loss": true, "jitter": true, "cert_days": true, "domain_days": true,
 	}
 	for _, tp := range RuleTemplates() {
 		if got, want := tp.ServiceOnly, svcMetrics[tp.Metric]; got != want {

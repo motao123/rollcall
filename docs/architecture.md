@@ -384,3 +384,19 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   `notify.go` dispatch 增加分支；`mcpserver.go` 工具表新增 4 个只读工具并校验 `get_overview_trend` 的 `range`。
 - **前端与 i18n**：`app-views-services.js` 增加 `ipVersion` / `tlsStartTls` 字段并随保存提交；`app-views-detail.js` 拆分「挂载点」前的
   `tr()` 片段，插入 PSI / 磁盘繁忙度 / 单核峰值渲染块；`.auth/ov_fix.py` 补充 19 条人工译文，词典 2070 条 100% 覆盖（`.auth/` 不入库）。
+
+## 27. v1.77.0 域名到期、SNMP v2c、TLS 最低版本与 Cron 心跳
+
+- **域名探测**（`internal/probe/probe_v5.go`）：`doDomain` 复用 `Runner.client`（逐跳 netguard 校验 + 5 跳上限）请求 `rdapBaseURL + PathEscape(domain)`；
+  `parseRDAPDomain` 从 `events` 取 expiration、从 `entities[registrar].vcardArray` 取 `fn`；`ServiceResult`/`ServiceSample` 增加 `DomainDays`
+  （序列化键 `dom`，`ServiceSample.UnmarshalJSON` 兼容旧样本）；`store.ServiceLastDomainDays` 供告警与列表读取；`domain_days` 走服务指标链路
+  （`isServiceMetric` / `checkService` 校验服务类型与样本存在 / `describeService` / `rules` 元数据 / 默认规则模板 `r_domain_days`）。
+- **SNMP**（`internal/probe/snmp.go`）：手写 BER（`berTLV`/`berLength`/`berInt`/`berNext`/`berOID`/`decodeOID`），`snmpBuildGet` 构造 v2c GetRequest，
+  `snmpParseResponse` 校验团体字与 request-id 并解析 varbind，`snmpFormatValue` 统一值展示；`doSNMP` 走 `policy.DialContext(udp)` 与 `ipVersion`；
+  `ValidateOptions` 含目标解析与 OID/团体字/期望值校验（不依赖 runner），`web/admin_services.go` 负责规整与 PUT 指针合并。
+- **TLS 最低版本**：`ValidateOptions` 限定 `""/"1.2"/"1.3"` 且仅 tls；`doTLS` 把其映射到 `tls.Config.MinVersion`，失败详情带最低版本要求，
+  成功 `detail` 写入 `tlsVersionLabel(version) + cipher`。
+- **Cron 心跳**（`internal/heartbeat/cron.go`）：`Schedule` 位图 + `Next`/`Prev` 日级步进、`NormalizeSchedule` 展开预设；`Item.Deadline()` 统一固定间隔与 Cron；
+  `evaluateHeartbeats` 以 `Deadline()` 判定（不可用跳过）；`web/heartbeat.go` GET 列表填充 `deadline`（`DeadlineAt`，不落盘）；
+  管理台 `app-settings-panels.js` 表单新增 `schedule` 输入、列表展示 Cron 与基于 `deadline` 的超时徽标。
+- **i18n**：`.auth/ov_fix.py` 追加 12 条人工译文（词典 2086 条 100% 覆盖）；`web/i18n.go` 新增 Cron/域名/SNMP/TLS 错误词条与字段前缀；`notify/i18n.go` 新增心跳与域名英文句式。

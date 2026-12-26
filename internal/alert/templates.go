@@ -64,6 +64,11 @@ var templateDesc = map[string]struct {
 			"14 天足够发现「自动续期静默失效」并人工介入。",
 		ServiceOnly: true,
 	},
+	"r_domain_days": {
+		Desc: "域名剩余不足 30 天告警。域名注册到期后 DNS 会被停用，证书再正常也访问不了；" +
+			"仅对 domain 探测生效，提前 30 天足够完成续费与 DNS 核对。",
+		ServiceOnly: true,
+	},
 	"r_traffic_quota": {
 		Desc: "月度配额用掉 100% 时告警。想提前预警可把阈值改成 90，" +
 			"用量口径（收发合计 / 只计下行 / 取较大者）在节点台账里按商家计费方式设置。",

@@ -49,6 +49,10 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			TLSServerName    string            `json:"tlsServerName"`
 			IPVersion        string            `json:"ipVersion"`
 			TLSStartTLS      string            `json:"tlsStartTls"`
+			TLSMinVersion    string            `json:"tlsMinVersion"`
+			SNMPOID          string            `json:"snmpOid"`
+			SNMPCommunity    string            `json:"snmpCommunity"`
+			SNMPExpect       string            `json:"snmpExpect"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -67,7 +71,8 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			TCPSend: req.TCPSend, TCPExpect: req.TCPExpect, NTPMaxOffsetMs: req.NTPMaxOffsetMs,
 			NoRedirects: req.NoRedirects, HostHeader: req.HostHeader, AssertHeader: req.AssertHeader,
 			TLSMinDays: req.TLSMinDays, TLSServerName: req.TLSServerName,
-			IPVersion: req.IPVersion, TLSStartTLS: req.TLSStartTLS,
+			IPVersion: req.IPVersion, TLSStartTLS: req.TLSStartTLS, TLSMinVersion: req.TLSMinVersion,
+			SNMPOID: req.SNMPOID, SNMPCommunity: req.SNMPCommunity, SNMPExpect: req.SNMPExpect,
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled
@@ -102,8 +107,10 @@ func (s *Server) normalizeService(in *model.Service) string {
 		return "name is required"
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
-	if typ != "http" && typ != "https" && typ != "tcp" && typ != "dns" && typ != "icmp" && typ != "ntp" && typ != "tls" {
-		return "type 必须是 http / https / tcp / dns / icmp / ntp / tls"
+	switch typ {
+	case "http", "https", "tcp", "dns", "icmp", "ntp", "tls", "domain", "snmp":
+	default:
+		return "type 必须是 http / https / tcp / dns / icmp / ntp / tls / domain / snmp"
 	}
 	in.Type = typ
 	in.Target = strings.TrimSpace(in.Target)
@@ -164,13 +171,22 @@ func (s *Server) normalizeService(in *model.Service) string {
 		in.NTPMaxOffsetMs = 0
 	}
 	if in.Type != "tls" {
-		in.TLSMinDays, in.TLSServerName, in.TLSStartTLS = 0, "", ""
+		in.TLSMinDays, in.TLSServerName, in.TLSStartTLS, in.TLSMinVersion = 0, "", "", ""
 	} else {
 		in.TLSServerName = strings.TrimSpace(in.TLSServerName)
 		in.TLSStartTLS = strings.ToLower(strings.TrimSpace(in.TLSStartTLS))
 		if in.TLSStartTLS == "none" {
 			in.TLSStartTLS = ""
 		}
+		in.TLSMinVersion = strings.TrimSpace(in.TLSMinVersion)
+	}
+	// v1.77.0：SNMP 探测专属选项，非 snmp 类型一律清空。
+	if in.Type != "snmp" {
+		in.SNMPOID, in.SNMPCommunity, in.SNMPExpect = "", "", ""
+	} else {
+		in.SNMPOID = strings.TrimSpace(in.SNMPOID)
+		in.SNMPCommunity = strings.TrimSpace(in.SNMPCommunity)
+		in.SNMPExpect = strings.TrimSpace(in.SNMPExpect)
 	}
 	// IP 协议族（所有探测类型通用）："" 自动 / "4" 仅 IPv4 / "6" 仅 IPv6。
 	in.IPVersion = strings.TrimSpace(in.IPVersion)
@@ -254,6 +270,10 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			TLSServerName    *string            `json:"tlsServerName"`
 			IPVersion        *string            `json:"ipVersion"`
 			TLSStartTLS      *string            `json:"tlsStartTls"`
+			TLSMinVersion    *string            `json:"tlsMinVersion"`
+			SNMPOID          *string            `json:"snmpOid"`
+			SNMPCommunity    *string            `json:"snmpCommunity"`
+			SNMPExpect       *string            `json:"snmpExpect"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -274,7 +294,8 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			TCPSend: old.TCPSend, TCPExpect: old.TCPExpect, NTPMaxOffsetMs: old.NTPMaxOffsetMs,
 			NoRedirects: old.NoRedirects, HostHeader: old.HostHeader, AssertHeader: old.AssertHeader,
 			TLSMinDays: old.TLSMinDays, TLSServerName: old.TLSServerName,
-			IPVersion: old.IPVersion, TLSStartTLS: old.TLSStartTLS,
+			IPVersion: old.IPVersion, TLSStartTLS: old.TLSStartTLS, TLSMinVersion: old.TLSMinVersion,
+			SNMPOID: old.SNMPOID, SNMPCommunity: old.SNMPCommunity, SNMPExpect: old.SNMPExpect,
 		}
 		if req.Method != nil {
 			in.Method = *req.Method
@@ -338,6 +359,18 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 		}
 		if req.TLSStartTLS != nil {
 			in.TLSStartTLS = *req.TLSStartTLS
+		}
+		if req.TLSMinVersion != nil {
+			in.TLSMinVersion = *req.TLSMinVersion
+		}
+		if req.SNMPOID != nil {
+			in.SNMPOID = *req.SNMPOID
+		}
+		if req.SNMPCommunity != nil {
+			in.SNMPCommunity = *req.SNMPCommunity
+		}
+		if req.SNMPExpect != nil {
+			in.SNMPExpect = *req.SNMPExpect
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled

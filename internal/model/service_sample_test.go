@@ -54,3 +54,28 @@ func TestServiceSampleLegacyFormat(t *testing.T) {
 		}
 	}
 }
+
+// TestServiceSampleDomainDays 覆盖 v1.77.0 的域名剩余天数字段：
+// 新样本往返保留；没有 dom 键的旧样本/非域名样本按 0 处理。
+func TestServiceSampleDomainDays(t *testing.T) {
+	in := ServiceSample{TS: 1700000000, LatencyMs: 18, OK: true, CertDays: -1, DomainDays: 42}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out ServiceSample
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.DomainDays != 42 || out.CertDays != -1 || out.LatencyMs != 18 {
+		t.Fatalf("DomainDays 往返丢失: %+v (raw=%s)", out, raw)
+	}
+	// 旧样本没有 dom 键 → 0（非 domain 类型不读取该字段）
+	var legacy ServiceSample
+	if err := json.Unmarshal([]byte(`{"ts":1,"lat":5,"ok":true,"cert":-1}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.DomainDays != 0 {
+		t.Fatalf("旧样本 DomainDays 应为 0: %+v", legacy)
+	}
+}

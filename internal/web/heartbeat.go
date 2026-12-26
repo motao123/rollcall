@@ -23,15 +23,17 @@ import (
 // 响应不回显 LastMsg 以外的任何配置；token 48 位十六进制随机数，不可猜测。
 
 type heartbeatCreateReq struct {
-	Name        string `json:"name"`
-	Note        string `json:"note"`
-	IntervalSec *int   `json:"intervalSec"`
-	GraceSec    *int   `json:"graceSec"`
+	Name        string  `json:"name"`
+	Note        string  `json:"note"`
+	Schedule    *string `json:"schedule"`
+	IntervalSec *int    `json:"intervalSec"`
+	GraceSec    *int    `json:"graceSec"`
 }
 
 type heartbeatUpdateReq struct {
 	Name        *string `json:"name"`
 	Note        *string `json:"note"`
+	Schedule    *string `json:"schedule"`
 	IntervalSec *int    `json:"intervalSec"`
 	GraceSec    *int    `json:"graceSec"`
 	Enabled     *bool   `json:"enabled"`
@@ -46,6 +48,13 @@ func (s *Server) handleAdminHeartbeats(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		list := s.heartbeats.List()
+		// 列表响应顺带下发按当前时间算好的超时截止时刻（不落盘），
+		// 前端据此判定「超时」徽标 —— Cron 条目无法用固定间隔算。
+		for i := range list {
+			if d, ok := list[i].Deadline(); ok {
+				list[i].DeadlineAt = d
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"items": list,
 			"count": len(list),
@@ -69,7 +78,11 @@ func (s *Server) handleAdminHeartbeats(w http.ResponseWriter, r *http.Request) {
 		if req.GraceSec == nil {
 			gv = heartbeat.DefaultGraceSec
 		}
-		it, err := s.heartbeats.Create(req.Name, req.Note, iv, gv)
+		sch := ""
+		if req.Schedule != nil {
+			sch = *req.Schedule
+		}
+		it, err := s.heartbeats.Create(req.Name, req.Note, sch, iv, gv)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
@@ -101,7 +114,7 @@ func (s *Server) handleAdminHeartbeatByID(w http.ResponseWriter, r *http.Request
 			fail(w, http.StatusBadRequest, "请求体不是合法 JSON")
 			return
 		}
-		it, err := s.heartbeats.Update(id, req.Name, req.Note, req.IntervalSec, req.GraceSec, req.Enabled)
+		it, err := s.heartbeats.Update(id, req.Name, req.Note, req.Schedule, req.IntervalSec, req.GraceSec, req.Enabled)
 		if errors.Is(err, os.ErrNotExist) {
 			fail(w, http.StatusNotFound, "心跳项不存在")
 			return

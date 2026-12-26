@@ -17,7 +17,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.76.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.77.0**（`./rollcall-server -version` 可查）。
 
 **在线 Demo**（只读种子数据，15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：
 [控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
@@ -146,7 +146,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   长范围自动使用 1m / 5m / 1h 聚合，不会一次返回数十万原始点
 
 ### 2. 服务探测（Nezha 强项）
-- 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）** / **TLS（证书探测）**（可配合 `loss`、`latency` 规则）
+- 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）** / **TLS（证书探测）** / **域名（RDAP 到期）** / **SNMP v2c**（可配合 `loss`、`latency` 规则）
   · ICMP 回答的是另一个问题：「机器在不在线、往返多久」。服务全挂但机器还在时，
     只有它能区分「网络断了」和「进程挂了」。支持 IPv4 / IPv6（可用 `ipVersion` 限定协议族）；走**非特权** datagram socket，
     只要控制端内核允许（`net.ipv4.ping_group_range` 覆盖服务用户的组）就不需要 root
@@ -179,6 +179,17 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
     （SMTP 读 220 → `EHLO` 要求能力列表含 `STARTTLS` → `STARTTLS` 得 220；IMAP `a001 STARTTLS` 得 `a001 OK`；
     POP3 `STLS` 得 `+OK`），再升级 TLS 握手并采集证书 / 校验 `tlsMinDays`，可监控 587 / 143 / 110 等端口；
     服务端未声明或拒绝 STARTTLS 时探测失败并给出协议阶段原因（`probe_v4_test.go` 用本地模拟服务器覆盖三种协议）
+- **域名到期、SNMP 与 TLS 版本基线（v1.77.0，对标 Uptime Kuma / Gatus / Netdata）**：
+  - **域名到期探测（`domain` 类型）**：目标填域名（可粘贴 URL，自动取主机名），经 RDAP（默认 `https://rdap.org/domain/<name>`，
+    重定向逐跳经 netguard 校验）查询到期时间与注册商，`domainDays` 进入服务列表与「证书 / 域名」列（≤7 天红、≤30 天黄）；
+    告警新增 `domain_days`（默认模板「域名临近过期」30 天 `lt`，仅对 domain 探测生效，其他类型不参与评估）；
+  - **SNMP v2c 探测（`snmp` 类型）**：零依赖 BER 编解码，UDP 发 GetRequest 查询单个 OID（默认端口 161，可 `host:port` 或 `snmp://` 前缀），
+    选项 `snmpOid`（必填，如 `1.3.6.1.2.1.1.5.0` sysName）、`snmpCommunity`（默认 public，明文保存提示只读专用）、
+    `snmpExpect`（可选，返回值需包含该文本）；校验团体字与 request-id 防错配响应，支持 INTEGER / OCTET STRING / OID / IpAddress /
+    Counter32 / Gauge32 / TimeTicks / Counter64 值格式化；错误状态映射 `noSuchName(2)` 等；
+  - **TLS 最低版本**：`tlsMinVersion`（`1.2` / `1.3`，仅 tls 类型）作为 `tls.Config.MinVersion` 在握手阶段强制，
+    低于下限的服务器明确失败（`TLS 握手失败（要求不低于 TLS 1.3）：…`）；握手成功时 `detail` 记录协商结果
+    （`TLS 1.3 · TLS_AES_128_GCM_SHA256`），便于排障与合规核对。
 - **证书详情**：立即「检测」返回的 `ServiceResult` 附带叶证书颁发者 `certIssuer` 与到期时间
   `certExpiresAt`（Unix 秒），提示条在剩余天数后展示颁发者
 - 24 小时可用率统计 + 最近 2 小时延迟迷你曲线
@@ -196,12 +207,13 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - 规则维度：`offline` / `cpu` / `mem` / `disk` / `swap` / `load` / `load5` / `load15` /
   `tcp_conn` / `procs` / `temp` / `steal` / `iowait` / `conntrack` / `disk_health` / `inode` / `raid_degraded` /
   `psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core` / `traffic_quota` /
-  `service_down` / `latency` / `loss` / `jitter` / `cert_days`（v1.74.0 新增 `steal` CPU 被宿主机偷走占比、
+  `service_down` / `latency` / `loss` / `jitter` / `cert_days` / `domain_days`（v1.74.0 新增 `steal` CPU 被宿主机偷走占比、
   `iowait`、`conntrack` 连接跟踪表使用率、`disk_health` 磁盘健康 0=正常/1=警告/2=严重，阈值 0 即警告及以上触发；
   v1.75.0 新增 `inode` 根分区 inode 使用率、`raid_degraded` mdadm 降级/异常阵列数，阈值 0 即出现异常阵列触发；
   v1.76.0 新增 `psi_cpu` / `psi_mem` / `psi_io`（Linux PSI 压力：近 10 秒至少一个任务等待 CPU / 内存 / I/O 的时间占比，
   内核不支持 PSI 或无数据的节点不参与评估）、`disk_io`（所有整盘中的最高繁忙度 %）、`disk_await`（本轮有 IO 的磁盘最高平均等待 ms）、
-  `cpu_core`（所有核心中的最高单核使用率 %，多核机器总 CPU 不高时单核跑满同样会卡））
+  `cpu_core`（所有核心中的最高单核使用率 %，多核机器总 CPU 不高时单核跑满同样会卡）；
+  v1.77.0 新增 `domain_days` 域名剩余天数（仅 domain 探测，默认模板「域名临近过期」30 天 `lt`））
 - 支持 `gt` / `lt` 比较与 **持续时长抑制**（避免抖动误报）
 - 三级严重度：`info` / `warn` / `critical`，可按阈值过滤
 - 告警自动恢复（指标回落即置为已恢复）
@@ -292,8 +304,11 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   控制面告警在告警页显示节点「控制面」，不进入公开状态页时间线与活动流
 - **容量趋势预测**：`pred_disk_days` / `pred_traffic_days` 两个派生指标与默认规则（磁盘预计 7 天内写满、流量配额预计 3 天内耗尽，均为 warn）。
   按历史/周期用量线性外推；样本不足、趋势持平或下降、节点离线、流量周期刚开始 6 小时内一律不触发（仅作提前提示，不替代硬阈值）
-- **心跳监控（被动监测）**：设置 → 监控告警「心跳监控」可新建心跳项（间隔 + 宽限）；每项有 48 位十六进制随机 token 的公开地址
-  `GET|POST /api/ping/<token>`（可带 `?msg=` 或文本正文备注），超过「间隔 + 宽限」未上报触发内置规则「心跳超时未上报」
+- **心跳监控（被动监测）**：设置 → 监控告警「心跳监控」可新建心跳项（间隔 + 宽限，或 **Cron 计划**）；每项有 48 位十六进制随机 token 的公开地址
+  `GET|POST /api/ping/<token>`（可带 `?msg=` 或文本正文备注），超过「间隔 + 宽限」未上报触发内置规则「心跳超时未上报」。
+  **Cron 计划（v1.77.0，对标 Healthchecks）**：填写 `schedule`（5 段 `分 时 日 月 周`，支持 `*` / 列表 / 区间 / 步长 / 月与周英文缩写 /
+  `@daily` 等预设）后按「下一次应执行时刻 + 宽限」判定；日与周同时限定时按 Vixie Cron 语义取「或」；时间按服务器本地时区解释；
+  从未上报的新建项从创建时刻起等第一次计划时刻，不会立刻误报；非法表达式创建/更新返回 400
 - **多视角探测**：独立 worker `cmd/vantage`（release 附带 `rollcall-vantage-linux-<arch>`），独立令牌 `X-Vantage-Token`：
   `GET /api/vantage/targets` 拉取启用服务、探测后 `POST /api/vantage/report` 上报；不复用 Agent 上报通道、不接收管理指令。
   服务探测页「外部视角」列显示各 worker 的汇总可达情况，鼠标悬停列出每个 worker 的结果
@@ -311,6 +326,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   登录页出现 SSO 按钮（文案可配置），走授权码 + PKCE（S256）流程；ID Token 支持 RS* / PS* / ES* 验签（拒绝 none 与 HS*）并校验 iss / aud / exp / nonce；
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
+- **v1.77.0 监控对象再扩展**：① 新增 **域名到期探测** `domain`（RDAP 查询到期时间与注册商，进入服务列表「证书 / 域名」列）与告警指标 `domain_days`（默认模板「域名临近过期」30 天）；② 新增 **SNMP v2c 探测**（零依赖 BER 编解码、GetRequest 查询 OID、期望值断言、Counter/Gauge/TimeTicks/Counter64 值格式化）；③ **TLS 最低版本** `tlsMinVersion`（1.2/1.3，握手阶段强制）并在 `detail` 记录协商协议与套件；④ **心跳 Cron 计划**（5 段 Cron，按「下一次计划时刻 + 宽限」判定漏报，管理台表单/列表展示）。
 - **v1.76.0 系统压力诊断与探测深化**：① Linux 采集新增 **PSI 压力指标**（`/proc/pressure/{cpu,memory,io}` 的 `some`/`full` avg10/60/300，能力头 `psi`）、**磁盘繁忙度与平均等待**（`/proc/diskstats` 差分：io_ticks 占墙钟、await、读写吞吐，最多 4 块整盘）与**单核峰值 CPU**（`/proc/stat` 各 `cpuN` 行差分取最大值），节点详情页展示；② 告警新增 6 个指标：`psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core`（无数据不参与评估）；③ 探测新增 **IP 协议族** `ipVersion`（`4` / `6` / 留空自动，HTTP 重定向链 / TCP / TLS / NTP / DNS / ICMP 统一约束）与 **TLS STARTTLS** `tlsStartTls`（smtp / imap / pop3，先协商再升级握手采集证书）；④ 通知新增 **WxPusher / PushDeer / Mattermost** 三个通道（共 21 个）；⑤ 只读 MCP 新增 `get_overview_trend` / `list_rules` / `list_renewals` / `get_compare` 四个工具（共 11 个）。
 - **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、官方主题市场（`rollcall-theme search/install`）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
 - **v1.75.0 拨测、采集与运维再扩展**：① 新增 **TLS 探测类型** `tls`——对任意 TLS 端口完成握手，采集证书剩余天数/颁发者/到期时间（进入现有 `cert_days` 告警与证书展示），支持 `tlsServerName`（SNI/校验主机名）与 `tlsMinDays`（剩余天数下限）；② HTTP 探测补充 `noRedirects`（不跟随 3xx，便于断言 301/302）、`hostHeader`（自定义 Host 头，不改变拨测目标）、`assertHeader`（响应头断言 `Name: value`，值留空仅要求存在）；③ Linux 采集新增 **inode 使用率**（根分区与挂载点）与 **mdadm 软 RAID 状态**（`/proc/mdstat`：`raids` 含阵列名/级别/状态/在线与应有盘数/降级标记），节点详情页展示；④ 告警新增 `inode` 与 `raid_degraded` 指标；⑤ 维护窗口支持**周期重复**（不重复/每天/每周/每月，按开始时间本地时区日历重复）；⑥ 新增 **shields.io endpoint 徽章** `/badge.json`（附加页 `/status/<slug>/badge.json`、自定义域名根 `/badge.json`）。
@@ -1875,6 +1891,8 @@ rollcall/
 10. PSI 压力、磁盘繁忙度/await 与单核峰值仅 Linux Agent 采集（首轮只建立差分基线，第二轮起有值）；PSI 需内核 ≥4.20 且启用
     `CONFIG_PSI`，缺失时不参与告警。macOS / FreeBSD 仍只采核心主机指标（CPU / 内存 / 根分区 / 负载 / 运行时长），不采集 PSI、磁盘 I/O、
     网络、进程与 SMART；探测 `ipVersion=6` 需要控制端本机具备 IPv6 出口，`ipVersion=4` 时访问仅 AAAA 的目标会直接失败并提示原因
+11. 域名到期探测依赖 RDAP：默认经 `rdap.org` 引导到各注册局，不提供 RDAP 的后缀（少数 ccTLD）无法查询；SNMP 仅实现 v2c 单 OID Get
+   （不支持 v3 加密鉴权与 walk 遍历），团体字明文保存在服务定义中；Cron 心跳使用服务器本地时区、5 段表达式（不支持秒级与 L/W/# 扩展语法）
 
 ---
 
@@ -1996,6 +2014,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P17~~ | ~~探测与采集深度（v1.74.0）：HTTP 状态码/耗时断言、失败重试、DNS 记录类型与期望值、TCP banner、NTP 探测、Linux TOP 进程与 conntrack、四类新告警指标、状态页 Atom 订阅源~~ ✅ |
 | ~~P18~~ | ~~拨测与运维再扩展（v1.75.0）：TLS 探测、HTTP 重定向/Host/响应头断言、inode 与 mdadm RAID 采集、周期维护窗口、shields.io `/badge.json`~~ ✅ |
 | ~~P19~~ | ~~系统压力诊断与探测深化（v1.76.0）：PSI 压力、磁盘繁忙度/await、单核峰值采集与 6 个告警指标，探测 IP 协议族与 TLS STARTTLS，WxPusher/PushDeer/Mattermost 通道，MCP 工具扩到 11 个~~ ✅ |
+| ~~P20~~ | ~~监控对象再扩展（v1.77.0）：域名到期 RDAP 探测与 `domain_days` 告警、SNMP v2c 探测、TLS 最低版本基线、心跳 Cron 计划~~ ✅ |
 
 **P5 明细**：
 
@@ -2157,4 +2176,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.76.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.77.0）。

@@ -308,17 +308,28 @@ func (r *Runner) ValidateService(sv model.Service) error {
 			return err
 		}
 		return r.policy.CheckHost(host)
+	case "domain":
+		_, err := parseDomainTarget(sv.Target)
+		return err
+	case "snmp":
+		addr, err := parseSNMPTarget(sv.Target)
+		if err != nil {
+			return err
+		}
+		host, _, _ := net.SplitHostPort(addr)
+		return r.policy.CheckHost(host)
 	default:
-		return fmt.Errorf("不支持的类型 %q，可选 http/https/tcp/dns/icmp/ntp/tls", sv.Type)
+		return fmt.Errorf("不支持的类型 %q，可选 http/https/tcp/dns/icmp/ntp/tls/domain/snmp", sv.Type)
 	}
 }
 
 // Do 执行一次探测并返回结果。
 func (r *Runner) Do(sv model.Service) model.ServiceResult {
 	res := model.ServiceResult{
-		ServiceID: sv.ID,
-		TS:        time.Now().Unix(),
-		CertDays:  -1,
+		ServiceID:  sv.ID,
+		TS:         time.Now().Unix(),
+		CertDays:   -1,
+		DomainDays: -1,
 	}
 	// 防御性再校验：doHTTP/doTCP 各自只做了自己关心的检查（SSRF、端口），
 	// 而 port 范围、https 类型与目标协议是否一致、URL 内嵌凭据这些规则
@@ -343,6 +354,10 @@ func (r *Runner) Do(sv model.Service) model.ServiceResult {
 		r.doNTP(sv, &res)
 	case "tls":
 		r.doTLS(sv, &res)
+	case "domain":
+		r.doDomain(sv, &res)
+	case "snmp":
+		r.doSNMP(sv, &res)
 	default:
 		res.OK = false
 		res.Detail = "unsupported type: " + sv.Type

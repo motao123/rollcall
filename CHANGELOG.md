@@ -3,6 +3,49 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.77.0（2026-12-26，监控对象再扩展：域名到期 RDAP、SNMP v2c、TLS 最低版本、Cron 心跳）
+
+- **域名到期探测（`domain` 类型，对标 Uptime Kuma 域名到期 / Gatus `[DOMAIN_EXPIRATION]`）**：
+  - `internal/probe/probe_v5.go`：`parseDomainTarget` 容忍粘贴 URL / 端口并校验 ASCII 主机名（IDN 要求 punycode，拒绝空格、下划线、超长标签与非法端口）；
+    `doDomain` 请求 `https://rdap.org/domain/<name>`（`rdapBaseURL` 可被测试替换），重定向沿用 HTTP 客户端逐跳 netguard 校验与 5 跳上限，支持 `ipVersion`；
+    `parseRDAPDomain` 读取 `events[eventAction=expiration]` 计算剩余天数（复用 `certDaysLeft`），从 `entities[roles=registrar]` 的 jCard `fn` 提取注册商；
+    缺失 expiration、非 JSON、`errorCode` 均有明确失败原因；
+  - `model.ServiceResult` 新增 `DomainDays`（非 domain 为 -1）/ `DomainExpiresAt` / `DomainRegistrar`，`ServiceSample` 新增 `dom`（旧快照与旧样本兼容）；
+    `store.AddServiceResult` 记录 `DomainDays`，新增 `ServiceLastDomainDays`；`/api/services` 下发 `domainDays`（非 domain 为 -1）；
+  - 告警指标 `domain_days`（`lt` 方向，阈值 1–3650）：仅对 `type=domain` 的服务评估（非 domain 或无样本→无数据），0 天（已过期）仍是有效读数；
+    新增默认规则与模板 `r_domain_days`「域名临近过期」30 天；`describeService` 文案与 `notify/i18n.go` 英文句式同步；
+  - 管理台：服务类型新增「域名（到期监控）」，列表/对比表的「证书 / 域名」列按类型展示证书或域名剩余天数（≤7 红 / ≤30 黄），
+    「检测」提示条追加域名剩余天数与注册商；规则表单服务指标集加入 `domain_days`。
+- **SNMP v2c 探测（`snmp` 类型，对标 Netdata / Checkmk）**：
+  - `internal/probe/snmp.go`：零依赖 BER 编解码（长度 / 整数 / OID base-128 / TLV 读取，拒绝不定长与截断）；
+    `doSNMP` 发送 SNMPv2c GetRequest（version=1）到 `host[:port]`（默认 161，支持 `snmp://` 前缀与 `ipVersion`），
+    校验响应团体字与 request-id（防错配/伪造），`error-status` 映射 `noSuchName(2)` 等错误名；
+    值格式化覆盖 INTEGER / OCTET STRING（可打印原文否则十六进制）/ OID / IpAddress / Counter32 / Gauge32 / TimeTicks / Counter64 / NULL；
+  - 选项：`snmpOid`（必填，规范化去前导点，校验首段 0–2 与次段 ≤39）、`snmpCommunity`（默认 public，≤64 可打印 ASCII 不含空白）、
+    `snmpExpect`（可选子串断言）；`ValidateOptions` 纯校验含目标语法（runner 未启用时同样拦截），非 snmp 类型携带这些字段 400；
+  - `web/admin_services.go` POST/PUT 指针合并支持 3 个 SNMP 字段；`probe.ValidateService` 增加 snmp 分支（目标 host 过 netguard）。
+- **TLS 最低版本基线（`tlsMinVersion`，仅 tls 类型）**：`""` / `"1.2"` / `"1.3"`，作为 `tls.Config.MinVersion` 在握手阶段强制；
+  握手失败时详情写明「TLS 握手失败（要求不低于 TLS 1.3）：…」，成功时 `detail` 记录协商协议与套件（如 `TLS 1.3 · TLS_AES_128_GCM_SHA256`，
+  新增 `tlsVersionLabel`）；`ValidateOptions` 校验取值与类型归属；非 tls 类型在规整阶段清空。
+- **心跳 Cron 计划（对标 Healthchecks）**：
+  - `internal/heartbeat/cron.go`：5 段 Cron 解析（`*` / 列表 / 区间 / 步长、月与周英文缩写、`@hourly/@daily/@midnight/@weekly/@monthly/@yearly/@annually` 预设），
+    位图匹配与按日/时/分步进的 `Next` / `Prev`（最多向后/向前搜 8 年，永不匹配返回零值）；日与周同时限定按 Vixie Cron 取「或」；
+    `NormalizeSchedule` 折叠空白并展开预设，`NextRun` 供告警引擎复用；
+  - `heartbeat.Item.Schedule`（持久化）；`Create/Update` 新签名支持 schedule 校验；`Item.Deadline()` 统一两种模式：
+    固定间隔 = `max(LastAt, CreatedAt) + 间隔 + 宽限`，Cron = `max(LastAt, CreatedAt)` 之后下一次计划时刻 + 宽限；非法 Cron 跳过评估；
+    `Manager.List` 语义不变，管理接口 GET 列表为每项计算并下发 `deadline`（不落盘，字段 `DeadlineAt`）；
+  - 告警引擎 `evaluateHeartbeats` 改用 `it.Deadline()`，Cron 超时文案「…（计划 0 3 * * *，宽限 300s）」；`notify/i18n.go` 补齐心跳恢复/固定间隔/Cron 三类英文句式；
+  - 管理台心跳列表按 `deadline` 判定超时徽标、间隔列显示 Cron 表达式，新建/编辑弹窗新增「Cron 计划（可选）」输入与说明。
+- **管理台与 i18n**：服务弹窗新增 SNMP 字段块、TLS 最低版本下拉、域名/SMP 类型与说明文案；新增文案补齐英文（词典 2086 条，`tr()` 文本 100% 覆盖）；
+  错误目录新增 Cron / 域名 / SNMP / TLS 最低版本英文映射。
+- **测试**：`internal/heartbeat/cron_test.go`（解析/拒绝/Next/Prev/闰年/OR 语义/周日 7）、`heartbeat_test.go`（Cron Deadline、持久化、更新清空与非法拒绝）、
+  `internal/alert/heartbeat_test.go`（Cron 心跳未上报不误报/到点告警/补报恢复/非法跳过）、`internal/alert/metrics_v2_test.go`（`domain_days` 非 domain 无数据/触发/过期 0 天/恢复）、
+  `internal/probe/probe_v5_test.go`（域名解析、RDAP 成功/重定向/过期/缺字段/404/非 JSON/拦截）、`internal/probe/snmp_test.go`（BER/OID 往返、校验、模拟 UDP Agent 成功/期望值/错误状态/团体字不匹配/非法响应/超时）、
+  `internal/probe/tls_min_test.go`（最低版本 1.2/1.3、detail 协议与套件）、`internal/model/service_sample_test.go`（`dom` 往返）、
+  `internal/web/service_v5_test.go`（domain/SNMP/tlsMinVersion API 保存/清空/非法/英文错误、列表 domainDays、规则元数据）、`internal/web/heartbeat_test.go`（Cron API/deadline/英文错误）、
+  `internal/notify/i18n_test.go`（domain 与心跳英文句式）；浏览器 `.auth/ui_v177.mjs` 17 项与 `tools/ui-check.mjs` 62/62 通过。
+- **文档**：README / README_EN（协议列表、探测能力、告警指标、心跳 Cron、已知限制）、`docs/architecture.md` §27。
+
 ### v1.76.0（2026-12-26，系统压力诊断与探测深化：PSI / 磁盘繁忙度 / 单核峰值、ipVersion 与 STARTTLS、WxPusher/PushDeer/Mattermost、MCP 工具扩展）
 
 - **Linux 采集深度（对标 Netdata / Beszel）**：

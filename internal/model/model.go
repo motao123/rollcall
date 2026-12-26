@@ -420,6 +420,16 @@ type Service struct {
 	// ""（直接 TLS，默认）/ "smtp" / "imap" / "pop3"。先按明文协议完成 STARTTLS
 	// 协商，再升级 TLS 握手并采集证书；适用于 587/143/110 等明文端口上的证书监控。
 	TLSStartTLS string `json:"tlsStartTls,omitempty"`
+	// v1.77.0：TLS 最低允许协议版本（仅 tls 类型）：""（不限制）/ "1.2" / "1.3"。
+	// 设置后握手时即作为 tls.Config.MinVersion 生效，低于该版本的服务器直接握手失败。
+	TLSMinVersion string `json:"tlsMinVersion,omitempty"`
+	// v1.77.0：SNMP v2c 探测（仅 snmp 类型）：
+	// SNMPOID 是要查询的对象标识符（如 1.3.6.1.2.1.1.5.0 = sysName）；
+	// SNMPCommunity 是团体字（留空按 public）；SNMPExpect 可选，要求返回值包含该文本。
+	// 团体字以明文保存在服务定义中（与请求头/探测目标同理），勿复用高权限只读串。
+	SNMPOID       string `json:"snmpOid,omitempty"`
+	SNMPCommunity string `json:"snmpCommunity,omitempty"`
+	SNMPExpect    string `json:"snmpExpect,omitempty"`
 }
 
 // ServiceResult 是一次探测结果。
@@ -431,8 +441,13 @@ type ServiceResult struct {
 	CertDays      int    `json:"certDays"`                // TLS 证书剩余天数：-1=非 TLS，0=已过期，>0=剩余天数（不足一天按 1 计）
 	CertIssuer    string `json:"certIssuer,omitempty"`    // TLS 叶证书颁发者（CN，回退 Organization；非 TLS 为空）
 	CertExpiresAt int64  `json:"certExpiresAt,omitempty"` // TLS 叶证书 NotAfter（Unix 秒；非 TLS 为 0）
-	Status        int    `json:"status"`                  // HTTP 状态码，TCP 为 0
-	Detail        string `json:"detail"`
+	// v1.77.0：域名探测（RDAP）结果。DomainDays 对非 domain 类型为 -1；
+	// 0=已过期（或无此数据前的占位需结合 Type 判断），>0=剩余天数（不足一天按 1 计）。
+	DomainDays      int    `json:"domainDays"`
+	DomainExpiresAt int64  `json:"domainExpiresAt,omitempty"`
+	DomainRegistrar string `json:"domainRegistrar,omitempty"`
+	Status          int    `json:"status"` // HTTP 状态码，TCP 为 0
+	Detail          string `json:"detail"`
 }
 
 // ServiceSample 是探测历史的存储形态。
@@ -442,10 +457,11 @@ type ServiceResult struct {
 // 理解都会静默得到错误的延迟数据 —— 现在拆成独立类型。
 // 旧快照的兼容解析放在 UnmarshalJSON 里，升级不用丢探测历史。
 type ServiceSample struct {
-	TS        int64 `json:"ts"`
-	LatencyMs int   `json:"lat"`
-	OK        bool  `json:"ok"`
-	CertDays  int   `json:"cert"` // -1=非 TLS，0=已过期，>0=剩余天数
+	TS         int64 `json:"ts"`
+	LatencyMs  int   `json:"lat"`
+	OK         bool  `json:"ok"`
+	CertDays   int   `json:"cert"`          // -1=非 TLS，0=已过期，>0=剩余天数
+	DomainDays int   `json:"dom,omitempty"` // v1.77.0：域名剩余天数（仅 domain 探测）
 }
 
 // UnmarshalJSON 同时接受新格式与旧格式（Metrics 字段复用）。
@@ -458,6 +474,7 @@ func (s *ServiceSample) UnmarshalJSON(b []byte) error {
 		Lat  *int  `json:"lat"`
 		OK   *bool `json:"ok"`
 		Cert *int  `json:"cert"`
+		Dom  *int  `json:"dom"`
 		// 旧格式（v1.17.2 及以前）
 		CPU   *float64 `json:"cpuPct"`
 		TCP   *int     `json:"tcpConn"`
@@ -486,6 +503,9 @@ func (s *ServiceSample) UnmarshalJSON(b []byte) error {
 		s.CertDays = *raw.Procs
 	default:
 		s.CertDays = -1
+	}
+	if raw.Dom != nil {
+		s.DomainDays = *raw.Dom
 	}
 	return nil
 }

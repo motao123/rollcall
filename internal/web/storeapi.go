@@ -73,6 +73,7 @@ type storeAPI interface {
 	Service(id string) (*model.Service, bool)
 	ServiceLast(id string) (ts int64, latency int, ok bool, has bool)
 	ServiceLastFull(id string) (ts int64, latency int, ok bool, certDays int, has bool)
+	ServiceLastDomainDays(id string) (days int, has bool)
 	ServiceSeries(id string) [][3]int64
 	ServiceStats(id string, since int64) store.ServiceStats
 	Services() []*model.Service
