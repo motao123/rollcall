@@ -118,7 +118,8 @@ func TestRuleMetaIncludesNewMetrics(t *testing.T) {
 		t.Fatalf("rule-meta 应 200，实际 %d", w.Code)
 	}
 	body := w.Body.String()
-	for _, metric := range []string{`"value":"steal"`, `"value":"iowait"`, `"value":"conntrack"`, `"value":"disk_health"`, `"value":"inode"`, `"value":"raid_degraded"`} {
+	for _, metric := range []string{`"value":"steal"`, `"value":"iowait"`, `"value":"conntrack"`, `"value":"disk_health"`, `"value":"inode"`, `"value":"raid_degraded"`,
+		`"value":"psi_cpu"`, `"value":"psi_mem"`, `"value":"psi_io"`, `"value":"disk_io"`, `"value":"disk_await"`, `"value":"cpu_core"`} {
 		if !strings.Contains(body, metric) {
 			t.Errorf("规则元数据缺少 %s", metric)
 		}

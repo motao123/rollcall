@@ -1181,6 +1181,35 @@ func (e *Engine) check(rule *model.AlertRule, n *model.Node, now int64) (float64
 			}
 		}
 		v = float64(n)
+	case "psi_cpu", "psi_mem", "psi_io":
+		// 内核 <4.20 / 未启用 PSI / 容器未挂载 /proc/pressure 时没有数据，不参与评估。
+		if m.PSI == nil {
+			return 0, false
+		}
+		switch rule.Metric {
+		case "psi_cpu":
+			v = m.PSI.CPU.Some10
+		case "psi_mem":
+			v = m.PSI.Mem.Some10
+		default:
+			v = m.PSI.IO.Some10
+		}
+	case "disk_io", "disk_await":
+		// 首次采样只有基线、非 Linux 节点或旧 Agent 没有数据，不参与评估。
+		if m.DiskIO == nil {
+			return 0, false
+		}
+		if rule.Metric == "disk_io" {
+			v = m.DiskIO.UtilPct
+		} else {
+			v = m.DiskIO.AwaitMs
+		}
+	case "cpu_core":
+		// 首次采样或非 Linux 节点没有单核峰值数据，不参与评估。
+		if m.CPUMaxCore == nil {
+			return 0, false
+		}
+		v = *m.CPUMaxCore
 	default:
 		return 0, false
 	}
@@ -1319,6 +1348,24 @@ func describe(rule *model.AlertRule, node string, v float64) string {
 	case "raid_degraded":
 		return fmt.Sprintf("%s 有 %d 个软 RAID 阵列处于降级/异常状态，%s阈值 %d",
 			node, int(v), rel, int(rule.Threshold))
+	case "psi_cpu":
+		return fmt.Sprintf("%s CPU 压力（PSI）%.1f%%，%s阈值 %.0f%%（近 10 秒至少一个任务等待 CPU 的时间占比）",
+			node, v, rel, rule.Threshold)
+	case "psi_mem":
+		return fmt.Sprintf("%s 内存压力（PSI）%.1f%%，%s阈值 %.0f%%（近 10 秒至少一个任务等待内存的时间占比）",
+			node, v, rel, rule.Threshold)
+	case "psi_io":
+		return fmt.Sprintf("%s I/O 压力（PSI）%.1f%%，%s阈值 %.0f%%（近 10 秒至少一个任务等待 I/O 的时间占比）",
+			node, v, rel, rule.Threshold)
+	case "disk_io":
+		return fmt.Sprintf("%s 磁盘 I/O 利用率 %.1f%%，%s阈值 %.0f%%（所有整盘中的最高值）",
+			node, v, rel, rule.Threshold)
+	case "disk_await":
+		return fmt.Sprintf("%s 磁盘平均等待 %.1fms，%s阈值 %.0fms（本轮有 IO 的磁盘中的最高值）",
+			node, v, rel, rule.Threshold)
+	case "cpu_core":
+		return fmt.Sprintf("%s 单核最高 CPU 使用率 %.1f%%，%s阈值 %.0f%%（所有核心中的最大值）",
+			node, v, rel, rule.Threshold)
 	case "traffic_quota":
 		if rule.Op == "lt" {
 			return fmt.Sprintf("%s 本月流量使用率 %.1f%%，低于阈值 %.0f%%", node, v, rule.Threshold)

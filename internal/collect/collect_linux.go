@@ -58,15 +58,20 @@ type Collector struct {
 	containers containerTracker
 	// procs 持有进程 CPU 累计值基线（/proc 只读采集 TOP 进程）。
 	procs procTracker
+	// cores 持有各核心 CPU 累计值基线（单核峰值）。
+	cores coreTracker
+	// diskIO 持有 /proc/diskstats 累计值基线（磁盘繁忙度与平均等待）。
+	diskIO diskIOTracker
 }
 
 func New() *Collector { return &Collector{} }
 
 // 容器采集的默认读取路径（测试通过 containerTracker.sample 的参数注入临时目录，
-// 不依赖这两个变量）。
+// 不依赖这两个变量）。procPressureDir 是 Linux PSI 压力指标目录（内核 ≥4.20）。
 var (
 	cgroupRootDir        = "/sys/fs/cgroup"
 	dockerContainersRoot = "/var/lib/docker/containers"
+	procPressureDir      = "/proc/pressure"
 )
 
 // Supported 表示当前平台有真实采集实现。
@@ -335,6 +340,15 @@ func (c *Collector) Collect() model.Metrics {
 	m.ConntrackUsed, m.ConntrackMax = readConntrack()
 	m.TopProcs = c.procs.sample("/proc", nowNS())
 
+	// 单核峰值、PSI 压力指标与磁盘繁忙度（Linux 只读伪文件，首轮只建基线）。
+	if v, ok := c.cores.sample("/proc/stat"); ok {
+		m.CPUMaxCore = &v
+	}
+	m.PSI = readPSI(procPressureDir)
+	if rep, ok := c.diskIO.sample("/proc/diskstats", nowNS()/1e6); ok {
+		m.DiskIO = rep
+	}
+
 	// 运行时长
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
 		f := strings.Fields(string(b))
@@ -347,16 +361,6 @@ func (c *Collector) Collect() model.Metrics {
 }
 
 func now() int64 { return timeNow() }
-
-func clamp(v, lo, hi float64) float64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
 
 // readCPU 返回 (idle 累计, total 累计, steal 累计, iowait 累计)。
 // steal/iowait 在旧内核/某些容器里可能缺列，此时返回 0，上层按"无变化"跳过。
@@ -485,6 +489,12 @@ func DetectCaps() []string {
 	if len(readRAIDs()) > 0 {
 		caps = append(caps, "raid")
 	}
+	// psi：内核提供 /proc/pressure（≥4.20 且 CONFIG_PSI=y）。
+	// 这里看的是文件是否存在，而不是本轮读数是否非零：空闲机器 PSI 就是 0%，
+	// 文件不存在才意味着这台机器根本没法采集压力指标。
+	if _, err := os.Stat(procPressureDir + "/cpu"); err == nil {
+		caps = append(caps, "psi")
+	}
 	return caps
 }
 
@@ -521,36 +531,6 @@ func readDiskIO() (read, write uint64) {
 		write += w * 512
 	}
 	return
-}
-
-func wholeDisk(name string) bool {
-	for _, p := range []string{"loop", "ram", "dm-", "md", "sr", "fd", "zram", "nbd"} {
-		if strings.HasPrefix(name, p) {
-			return false
-		}
-	}
-	if strings.HasPrefix(name, "nvme") {
-		// nvme0n1 是整盘，nvme0n1p1 是分区。
-		return !strings.Contains(name, "p")
-	}
-	if strings.HasPrefix(name, "mmcblk") {
-		return !strings.Contains(name, "p")
-	}
-	for _, p := range []string{"sd", "vd", "xvd", "hd"} {
-		if strings.HasPrefix(name, p) {
-			rest := name[len(p):]
-			if rest == "" {
-				return false
-			}
-			for _, c := range rest {
-				if c < 'a' || c > 'z' {
-					return false
-				}
-			}
-			return true
-		}
-	}
-	return false
 }
 
 // readMounts 采集真实文件系统的挂载点用量。

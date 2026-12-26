@@ -156,6 +156,55 @@ type Metrics struct {
 	// RAIDs 是 mdadm 软 RAID 阵列状态（Linux /proc/mdstat 只读解析，最多 8 个）。
 	// 未使用 mdadm 或非 Linux 节点字段缺席。
 	RAIDs []RAIDInfo `json:"raids,omitempty"`
+	// PSI 是 Linux 压力停滞信息（/proc/pressure/{cpu,memory,io}，内核 ≥4.20）。
+	// 与只看 CPU/磁盘占用率不同，PSI 直接回答「任务是否真的在等」——
+	// 例如磁盘 util 只有 30% 但所有任务都在等 I/O 时，IO full 会明显升高。
+	// 内核未启用 CONFIG_PSI、容器未挂载 /proc/pressure 或老内核时为 nil（不参与告警）。
+	PSI *PSIInfo `json:"psi,omitempty"`
+	// DiskIO 是本次采样区间内的整盘繁忙度与平均等待（/proc/diskstats 差分）。
+	// 首次采样只建立基线不产出数值，之后每轮更新；非 Linux 节点缺席。
+	DiskIO *DiskIOReport `json:"diskio,omitempty"`
+	// CPUMaxCore 是所有核心中使用率最高的那一个（%，100 = 单核跑满）。
+	// 多核机器总 CPU 看起来只有 25% 时，可能已有一个核被单线程任务吃满；
+	// 首次采样或非 Linux 节点为 nil（不参与告警）。
+	CPUMaxCore *float64 `json:"cpuMaxCore,omitempty"`
+}
+
+// PSIStat 是一类资源（CPU / 内存 / I/O）的 PSI 读数，单位均为百分比（0–100）。
+// Some 表示「至少一个任务因该资源停顿的时间占比」；Full 表示「所有任务都停顿的
+// 时间占比」，CPU 在全系统口径下没有 full 行（内核不提供），因此 CPU 的 Full* 恒为 0。
+type PSIStat struct {
+	Some10  float64 `json:"some10"`
+	Some60  float64 `json:"some60,omitempty"`
+	Some300 float64 `json:"some300,omitempty"`
+	Full10  float64 `json:"full10,omitempty"`
+	Full60  float64 `json:"full60,omitempty"`
+	Full300 float64 `json:"full300,omitempty"`
+}
+
+// PSIInfo 聚合三类资源的 PSI 读数。
+type PSIInfo struct {
+	CPU PSIStat `json:"cpu"`
+	Mem PSIStat `json:"mem"`
+	IO  PSIStat `json:"io"`
+}
+
+// DiskIODevice 是单个整盘的 I/O 繁忙度摘要。
+// 对应 iostat 的 %util / await / rMB/s / wMB/s，但由只读 /proc/diskstats 差分得到，
+// 不调用任何外部命令。
+type DiskIODevice struct {
+	Name     string  `json:"name"`               // 块设备名，如 nvme0n1 / vda
+	UtilPct  float64 `json:"utilPct"`            // 繁忙度（%）：io_ticks 增量 / 墙钟毫秒
+	AwaitMs  float64 `json:"awaitMs,omitempty"`  // 平均等待（ms/次）：读写耗时增量 / 完成 IO 次数
+	ReadBps  uint64  `json:"readBps,omitempty"`  // 读取吞吐（字节/秒）
+	WriteBps uint64  `json:"writeBps,omitempty"` // 写入吞吐（字节/秒）
+}
+
+// DiskIOReport 是本轮采样区间所有整盘的 I/O 汇总。
+type DiskIOReport struct {
+	UtilPct float64        `json:"utilPct"`           // 所有整盘中的最高繁忙度（%）
+	AwaitMs float64        `json:"awaitMs,omitempty"` // 本轮有 IO 的磁盘中最高平均等待（ms）
+	Devices []DiskIODevice `json:"devices,omitempty"` // 按繁忙度降序，最多 4 块
 }
 
 // RAIDInfo 是一个 mdadm 软 RAID 阵列的状态摘要。
@@ -362,6 +411,15 @@ type Service struct {
 	// v1.75.0：TLS 探测（仅 tls 类型）
 	TLSMinDays    int    `json:"tlsMinDays,omitempty"`    // 证书剩余天数下限，低于则探测失败；0=不校验
 	TLSServerName string `json:"tlsServerName,omitempty"` // SNI / 证书校验主机名；留空取目标主机
+
+	// v1.76.0：探测 IP 协议族（所有类型通用，对标 Gatus 的 network 选项）。
+	// 取值 ""（自动，按解析顺序尝试）/ "4"（仅 IPv4）/ "6"（仅 IPv6）。
+	// 用于验证双栈解析是否都可达，或在 AAAA 记录损坏时把问题定位到具体协议族。
+	IPVersion string `json:"ipVersion,omitempty"`
+	// v1.76.0：TLS 探测的 STARTTLS 升级协议（仅 tls 类型，对标 Gatus 的 STARTTLS 探测）：
+	// ""（直接 TLS，默认）/ "smtp" / "imap" / "pop3"。先按明文协议完成 STARTTLS
+	// 协商，再升级 TLS 握手并采集证书；适用于 587/143/110 等明文端口上的证书监控。
+	TLSStartTLS string `json:"tlsStartTls,omitempty"`
 }
 
 // ServiceResult 是一次探测结果。

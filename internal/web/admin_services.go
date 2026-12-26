@@ -47,6 +47,8 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			AssertHeader     string            `json:"assertHeader"`
 			TLSMinDays       int               `json:"tlsMinDays"`
 			TLSServerName    string            `json:"tlsServerName"`
+			IPVersion        string            `json:"ipVersion"`
+			TLSStartTLS      string            `json:"tlsStartTls"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -65,6 +67,7 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			TCPSend: req.TCPSend, TCPExpect: req.TCPExpect, NTPMaxOffsetMs: req.NTPMaxOffsetMs,
 			NoRedirects: req.NoRedirects, HostHeader: req.HostHeader, AssertHeader: req.AssertHeader,
 			TLSMinDays: req.TLSMinDays, TLSServerName: req.TLSServerName,
+			IPVersion: req.IPVersion, TLSStartTLS: req.TLSStartTLS,
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled
@@ -161,10 +164,16 @@ func (s *Server) normalizeService(in *model.Service) string {
 		in.NTPMaxOffsetMs = 0
 	}
 	if in.Type != "tls" {
-		in.TLSMinDays, in.TLSServerName = 0, ""
+		in.TLSMinDays, in.TLSServerName, in.TLSStartTLS = 0, "", ""
 	} else {
 		in.TLSServerName = strings.TrimSpace(in.TLSServerName)
+		in.TLSStartTLS = strings.ToLower(strings.TrimSpace(in.TLSStartTLS))
+		if in.TLSStartTLS == "none" {
+			in.TLSStartTLS = ""
+		}
 	}
+	// IP 协议族（所有探测类型通用）："" 自动 / "4" 仅 IPv4 / "6" 仅 IPv6。
+	in.IPVersion = strings.TrimSpace(in.IPVersion)
 	if err := probe.ValidateOptions(*in); err != nil {
 		return err.Error()
 	}
@@ -243,6 +252,8 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			AssertHeader     *string            `json:"assertHeader"`
 			TLSMinDays       *int               `json:"tlsMinDays"`
 			TLSServerName    *string            `json:"tlsServerName"`
+			IPVersion        *string            `json:"ipVersion"`
+			TLSStartTLS      *string            `json:"tlsStartTls"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -263,6 +274,7 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			TCPSend: old.TCPSend, TCPExpect: old.TCPExpect, NTPMaxOffsetMs: old.NTPMaxOffsetMs,
 			NoRedirects: old.NoRedirects, HostHeader: old.HostHeader, AssertHeader: old.AssertHeader,
 			TLSMinDays: old.TLSMinDays, TLSServerName: old.TLSServerName,
+			IPVersion: old.IPVersion, TLSStartTLS: old.TLSStartTLS,
 		}
 		if req.Method != nil {
 			in.Method = *req.Method
@@ -320,6 +332,12 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 		}
 		if req.TLSServerName != nil {
 			in.TLSServerName = *req.TLSServerName
+		}
+		if req.IPVersion != nil {
+			in.IPVersion = *req.IPVersion
+		}
+		if req.TLSStartTLS != nil {
+			in.TLSStartTLS = *req.TLSStartTLS
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled

@@ -97,3 +97,30 @@ func TestRedactedKeepsLang(t *testing.T) {
 		t.Fatalf("Redacted 往返后 Lang 丢失: %v %q", err, back.Lang)
 	}
 }
+
+func TestLocalizeV176Metrics(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"n1 CPU 压力（PSI）35.0%，超过阈值 20%（近 10 秒至少一个任务等待 CPU 的时间占比）",
+			"n1 CPU pressure (PSI) 35.0%, 超过 threshold 20% (share of last 10s with at least one task waiting for CPU)"},
+		{"n1 内存压力（PSI）12.0%，超过阈值 10%（近 10 秒至少一个任务等待内存的时间占比）",
+			"n1 memory pressure (PSI) 12.0%, 超过 threshold 10% (share of last 10s with at least one task waiting for memory)"},
+		{"n1 I/O 压力（PSI）18.0%，低于阈值 10%（近 10 秒至少一个任务等待 I/O 的时间占比）",
+			"n1 I/O pressure (PSI) 18.0%, 低于 threshold 10% (share of last 10s with at least one task waiting for I/O)"},
+		{"n1 磁盘 I/O 利用率 91.5%，超过阈值 80%（所有整盘中的最高值）",
+			"n1 disk I/O utilization 91.5%, 超过 threshold 80% (highest across whole disks)"},
+		{"n1 磁盘平均等待 35.2ms，超过阈值 20ms（本轮有 IO 的磁盘中的最高值）",
+			"n1 disk average await 35.2ms, 超过 threshold 20ms (highest among disks with I/O this round)"},
+		{"n1 单核最高 CPU 使用率 96.5%，超过阈值 90%（所有核心中的最大值）",
+			"n1 max single-core CPU usage 96.5%, 超过 threshold 90% (highest across all cores)"},
+	}
+	for _, c := range cases {
+		got := localizeText(c.in)
+		// 「超过/低于」会由通用词表替换成 over/below，这里只断言句式与指标名已英文化
+		if !strings.Contains(got, " (PSI) ") && !strings.Contains(got, "disk ") && !strings.Contains(got, "single-core") {
+			t.Errorf("新指标告警未翻译: %q -> %q", c.in, got)
+		}
+		if strings.Contains(got, "压力") || strings.Contains(got, "磁盘") || strings.Contains(got, "单核") || strings.Contains(got, "阈值") {
+			t.Errorf("英文结果残留中文: %q", got)
+		}
+	}
+}

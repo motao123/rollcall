@@ -17,7 +17,7 @@
 
 > 曾用名 **Probe**（2026-10-18 改名）。`docs/` 下的两份历史报告仍使用旧名，为当时事实记录，保留原貌。
 
-当前版本 **v1.75.0**（`./rollcall-server -version` 可查）。
+当前版本 **v1.76.0**（`./rollcall-server -version` 可查）。
 
 **在线 Demo**（只读种子数据，15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：
 [控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）·
@@ -148,7 +148,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 ### 2. 服务探测（Nezha 强项）
 - 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）** / **TLS（证书探测）**（可配合 `loss`、`latency` 规则）
   · ICMP 回答的是另一个问题：「机器在不在线、往返多久」。服务全挂但机器还在时，
-    只有它能区分「网络断了」和「进程挂了」。目前限 IPv4；走**非特权** datagram socket，
+    只有它能区分「网络断了」和「进程挂了」。支持 IPv4 / IPv6（可用 `ipVersion` 限定协议族）；走**非特权** datagram socket，
     只要控制端内核允许（`net.ipv4.ping_group_range` 覆盖服务用户的组）就不需要 root
     或 `CAP_NET_RAW`，也不给 systemd 单元加任何 capability。内核不允许时，
     探测详情会写明「请确认 sysctl … 覆盖服务用户的组」
@@ -171,6 +171,14 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   - **NTP 探测（`ntp` 类型）**：目标 `host` 或 `host:port`（默认 UDP 123），发 SNTP 请求计算时钟偏移与 stratum，
     校验响应模式、stratum 1–15 与 originate 时间戳（防伪造响应）；`ntpMaxOffsetMs` 超过上限判失败，
     详情显示 `offset ±x.x ms · stratum n`（`TestNTPResponseParse` 纯逻辑单测，探测本身同样经 netguard 地址策略）
+- **地址族与 STARTTLS（v1.76.0，对标 Gatus）**：
+  - **IP 协议族** `ipVersion`（所有探测类型通用）：留空自动 / `4` 仅 IPv4 / `6` 仅 IPv6。HTTP 重定向链、TCP、TLS、NTP、
+    DNS 解析器与 ICMP 统一受同一协议族约束；目标只有另一协议族的地址时探测失败并写明原因（如「目标地址 1.2.3.4 不是 IPv6 地址」
+    「域名 example.com 没有 IPv6 地址」），用于双栈可达性验证与 AAAA 记录排障；
+  - **TLS STARTTLS 探测** `tlsStartTls`（仅 `tls` 类型）：`smtp` / `imap` / `pop3` 先在明文端口完成协议协商
+    （SMTP 读 220 → `EHLO` 要求能力列表含 `STARTTLS` → `STARTTLS` 得 220；IMAP `a001 STARTTLS` 得 `a001 OK`；
+    POP3 `STLS` 得 `+OK`），再升级 TLS 握手并采集证书 / 校验 `tlsMinDays`，可监控 587 / 143 / 110 等端口；
+    服务端未声明或拒绝 STARTTLS 时探测失败并给出协议阶段原因（`probe_v4_test.go` 用本地模拟服务器覆盖三种协议）
 - **证书详情**：立即「检测」返回的 `ServiceResult` 附带叶证书颁发者 `certIssuer` 与到期时间
   `certExpiresAt`（Unix 秒），提示条在剩余天数后展示颁发者
 - 24 小时可用率统计 + 最近 2 小时延迟迷你曲线
@@ -186,10 +194,14 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 
 ### 3. 告警与通知（融合三者）
 - 规则维度：`offline` / `cpu` / `mem` / `disk` / `swap` / `load` / `load5` / `load15` /
-  `tcp_conn` / `procs` / `temp` / `steal` / `iowait` / `conntrack` / `disk_health` / `inode` / `raid_degraded` / `traffic_quota` /
+  `tcp_conn` / `procs` / `temp` / `steal` / `iowait` / `conntrack` / `disk_health` / `inode` / `raid_degraded` /
+  `psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core` / `traffic_quota` /
   `service_down` / `latency` / `loss` / `jitter` / `cert_days`（v1.74.0 新增 `steal` CPU 被宿主机偷走占比、
   `iowait`、`conntrack` 连接跟踪表使用率、`disk_health` 磁盘健康 0=正常/1=警告/2=严重，阈值 0 即警告及以上触发；
-  v1.75.0 新增 `inode` 根分区 inode 使用率、`raid_degraded` mdadm 降级/异常阵列数，阈值 0 即出现异常阵列触发）
+  v1.75.0 新增 `inode` 根分区 inode 使用率、`raid_degraded` mdadm 降级/异常阵列数，阈值 0 即出现异常阵列触发；
+  v1.76.0 新增 `psi_cpu` / `psi_mem` / `psi_io`（Linux PSI 压力：近 10 秒至少一个任务等待 CPU / 内存 / I/O 的时间占比，
+  内核不支持 PSI 或无数据的节点不参与评估）、`disk_io`（所有整盘中的最高繁忙度 %）、`disk_await`（本轮有 IO 的磁盘最高平均等待 ms）、
+  `cpu_core`（所有核心中的最高单核使用率 %，多核机器总 CPU 不高时单核跑满同样会卡））
 - 支持 `gt` / `lt` 比较与 **持续时长抑制**（避免抖动误报）
 - 三级严重度：`info` / `warn` / `critical`，可按阈值过滤
 - 告警自动恢复（指标回落即置为已恢复）
@@ -209,7 +221,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   留空表示对所有节点生效；规则收紧后，超出范围的旧告警自动关闭
 - **节点令牌轮换**：设置页「节点管理 → 接入」可一键轮换，旧令牌立即失效，页面同步给出新的 agent.json
 
-**通知通道（18 个，参考 certimate / dnsmgr / domain-admin 设计）**
+**通知通道（21 个，参考 certimate / dnsmgr / domain-admin 设计）**
 
 | 通道 | 类型标识 | 说明 |
 |---|---|---|
@@ -230,6 +242,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 | Matrix | `matrix` | Homeserver + 访问令牌 + 内部房间 ID；Client-Server API `PUT`，Bearer 鉴权 |
 | Microsoft Teams | `teams` | Workflows / Webhook 回调，以 Adaptive Card 投递到频道 |
 | PagerDuty | `pagerduty` | Events API v2：告警 `trigger`、恢复自动 `resolve`，按节点与规则计算稳定 `dedup_key` |
+| WxPusher | `wxpusher` | 微信推送：appToken + UID / 主题 ID（至少填一个），JSON 发送接口校验 `code=1000` |
+| PushDeer | `pushdeer` | 微信推送（可自建）：PushKey + 服务地址（默认 `https://api2.pushdeer.com`），Markdown 正文 |
+| Mattermost | `mattermost` | 频道 Incoming Webhook，Slack 兼容 `{"text": …}` 负载（单条截断到 16000 字符） |
 | 通用 Webhook | `webhook` | JSON POST，可带 `X-Rollcall-Secret` |
 
 - **可配置多个同类型通道**（例如两个不同的 Telegram 群），每个通道独立启停
@@ -296,6 +311,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   登录页出现 SSO 按钮（文案可配置），走授权码 + PKCE（S256）流程；ID Token 支持 RS* / PS* / ES* 验签（拒绝 none 与 HS*）并校验 iss / aud / exp / nonce；
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
+- **v1.76.0 系统压力诊断与探测深化**：① Linux 采集新增 **PSI 压力指标**（`/proc/pressure/{cpu,memory,io}` 的 `some`/`full` avg10/60/300，能力头 `psi`）、**磁盘繁忙度与平均等待**（`/proc/diskstats` 差分：io_ticks 占墙钟、await、读写吞吐，最多 4 块整盘）与**单核峰值 CPU**（`/proc/stat` 各 `cpuN` 行差分取最大值），节点详情页展示；② 告警新增 6 个指标：`psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core`（无数据不参与评估）；③ 探测新增 **IP 协议族** `ipVersion`（`4` / `6` / 留空自动，HTTP 重定向链 / TCP / TLS / NTP / DNS / ICMP 统一约束）与 **TLS STARTTLS** `tlsStartTls`（smtp / imap / pop3，先协商再升级握手采集证书）；④ 通知新增 **WxPusher / PushDeer / Mattermost** 三个通道（共 21 个）；⑤ 只读 MCP 新增 `get_overview_trend` / `list_rules` / `list_renewals` / `get_compare` 四个工具（共 11 个）。
 - **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、官方主题市场（`rollcall-theme search/install`）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
 - **v1.75.0 拨测、采集与运维再扩展**：① 新增 **TLS 探测类型** `tls`——对任意 TLS 端口完成握手，采集证书剩余天数/颁发者/到期时间（进入现有 `cert_days` 告警与证书展示），支持 `tlsServerName`（SNI/校验主机名）与 `tlsMinDays`（剩余天数下限）；② HTTP 探测补充 `noRedirects`（不跟随 3xx，便于断言 301/302）、`hostHeader`（自定义 Host 头，不改变拨测目标）、`assertHeader`（响应头断言 `Name: value`，值留空仅要求存在）；③ Linux 采集新增 **inode 使用率**（根分区与挂载点）与 **mdadm 软 RAID 状态**（`/proc/mdstat`：`raids` 含阵列名/级别/状态/在线与应有盘数/降级标记），节点详情页展示；④ 告警新增 `inode` 与 `raid_degraded` 指标；⑤ 维护窗口支持**周期重复**（不重复/每天/每周/每月，按开始时间本地时区日历重复）；⑥ 新增 **shields.io endpoint 徽章** `/badge.json`（附加页 `/status/<slug>/badge.json`、自定义域名根 `/badge.json`）。
 - **v1.74.0 探测与采集深度增强**：① 探测引擎 v2——HTTP 方法扩展（PUT/PATCH/DELETE/OPTIONS）、状态码断言 `assertStatus`、慢响应断言 `assertMaxMs`、失败重试 `retries`（0–3，防抖）、DNS 记录类型 `dnsRecord` 与期望值 `dnsExpect`、TCP 发送/期望响应 `tcpSend`/`tcpExpect`、新增 **NTP 探测**（时钟偏移 + stratum + 最大偏移上限）；② Linux 采集新增 **TOP 5 进程**（PID/名称/CPU%/RSS，/proc 只读差分）与 **连接跟踪表用量**（`nf_conntrack_count/max`），节点详情页展示；③ 告警新增 `steal` / `iowait` / `conntrack` / `disk_health` 四类指标；④ 公开状态页新增 **Atom 订阅源** `/status/feed.xml`、`/status/<slug>/feed.xml`（自定义域名根 `/feed.xml`），遵循页面门禁、事件开关与历史天数，HTML 声明 alternate 自动发现，条目 ID 为内容哈希不暴露内部 ID。
@@ -779,6 +795,9 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 | 负载 / 进程数 | `/proc/loadavg` |
 | 磁盘 / inode | `statfs`：根分区 + `/proc/mounts` 中每个真实挂载点（块用量与 inode 用量 `f_files`/`f_ffree`） |
 | 磁盘 I/O | `/proc/diskstats`（累计读写字节，排除分区重复计数） |
+| 磁盘繁忙度 / 等待 | `/proc/diskstats` 两次差值：`io_ticks` 增量占墙钟（繁忙度 %，同 `iostat %util`）、读写耗时 / 完成 IO 次数（平均等待 await）、读写吞吐；只统计整盘（排除分区/loop/dm/md），最多列 4 块 |
+| 单核峰值 CPU | `/proc/stat` 各 `cpuN` 行两次差值，取使用率最高的核心（`cpuMaxCore`，100 = 单核跑满） |
+| PSI 压力 | `/proc/pressure/{cpu,memory,io}` 的 `some` / `full` avg10/60/300（`psi`）；内核 <4.20、未启用 `CONFIG_PSI` 或容器未挂载时字段缺席且能力头不含 `psi`，不参与告警 |
 | 网络收发 | `/proc/net/dev`（汇总 + 每块物理网卡；排除 lo / veth / docker） |
 | TCP 连接数 | `/proc/net/tcp{,6}` 中状态为 `01`（ESTABLISHED） |
 | 运行时长 | `/proc/uptime` |
@@ -1853,6 +1872,9 @@ rollcall/
    更新检查默认关闭，开启后只提示不自动升级
 9. 容器指标仅覆盖 Linux cgroup v2 上的 Docker 容器（systemd 或 cgroupfs 驱动；不含 Podman / containerd 直接运行与 Kubernetes Pod）；
    只保留最新快照（不画容器历史曲线），且服务端需先于 Agent 升级后才接受新增的 `containers` 字段
+10. PSI 压力、磁盘繁忙度/await 与单核峰值仅 Linux Agent 采集（首轮只建立差分基线，第二轮起有值）；PSI 需内核 ≥4.20 且启用
+    `CONFIG_PSI`，缺失时不参与告警。macOS / FreeBSD 仍只采核心主机指标（CPU / 内存 / 根分区 / 负载 / 运行时长），不采集 PSI、磁盘 I/O、
+    网络、进程与 SMART；探测 `ipVersion=6` 需要控制端本机具备 IPv6 出口，`ipVersion=4` 时访问仅 AAAA 的目标会直接失败并提示原因
 
 ---
 
@@ -1973,6 +1995,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P16~~ | ~~前端交互收尾（三端共享令牌 tokens.css、命令面板、Toast 队列与消息记录、运行诊断、表头吸顶与边缘渐隐、忙碌态统一、公开页窄屏折叠）、ICMPv6、Windows 64 位网卡 / 提交内存 / 磁盘 IO~~ ✅ |
 | ~~P17~~ | ~~探测与采集深度（v1.74.0）：HTTP 状态码/耗时断言、失败重试、DNS 记录类型与期望值、TCP banner、NTP 探测、Linux TOP 进程与 conntrack、四类新告警指标、状态页 Atom 订阅源~~ ✅ |
 | ~~P18~~ | ~~拨测与运维再扩展（v1.75.0）：TLS 探测、HTTP 重定向/Host/响应头断言、inode 与 mdadm RAID 采集、周期维护窗口、shields.io `/badge.json`~~ ✅ |
+| ~~P19~~ | ~~系统压力诊断与探测深化（v1.76.0）：PSI 压力、磁盘繁忙度/await、单核峰值采集与 6 个告警指标，探测 IP 协议族与 TLS STARTTLS，WxPusher/PushDeer/Mattermost 通道，MCP 工具扩到 11 个~~ ✅ |
 
 **P5 明细**：
 
@@ -2023,8 +2046,9 @@ certificate_days_remaining,uptime_percent_24h}`
 
 让 Claude Desktop 等 MCP 客户端直接查询机群状态。stdio 传输、换行分帧 JSON-RPC 2.0，
 零第三方依赖；它是面板的普通 HTTP 客户端——**只读、不下发任何指令、不接触节点**。
-7 个工具：`get_overview` / `list_nodes` / `get_node` / `get_node_series` / `list_services` /
-`list_alerts` / `list_assets`，全部映射到 `authReadonly` GET 端点。
+11 个工具：`get_overview` / `list_nodes` / `get_node` / `get_node_series` / `list_services` /
+`list_alerts` / `list_assets`，以及 v1.76.0 新增的 `get_overview_trend`（24h/7d 机群趋势）/ `list_rules` / `list_renewals` / `get_compare`，
+全部映射到 `authReadonly` GET 端点。
 
 令牌在面板「设置 → API 令牌」创建：`scopes=["read"]`，`paths` 限定到上述端点前缀。
 客户端配置示例：
@@ -2133,4 +2157,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.75.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](CHANGELOG.md)**（当前最新 v1.76.0）。

@@ -216,6 +216,36 @@ var channelDefs = []ChannelDef{
 		},
 	},
 	{
+		Type: "wxpusher", Label: "WxPusher（微信推送）",
+		Desc: "wxpusher.zjiecode.com 创建应用得到 appToken；关注公众号后可在「用户管理」复制 UID，或用主题 ID 群发",
+		Fields: []Field{
+			{Key: "appToken", Label: "appToken", Type: "password", Required: true, Secret: true,
+				Placeholder: "AT_…"},
+			{Key: "uids", Label: "接收人 UID（可选）", Type: "text",
+				Hint: "多个用英文逗号分隔；与主题 ID 至少填一个"},
+			{Key: "topicIds", Label: "主题 ID（可选）", Type: "text",
+				Hint: "多个用英文逗号分隔；发给订阅该主题的全部用户"},
+		},
+	},
+	{
+		Type: "pushdeer", Label: "PushDeer（微信推送）",
+		Desc: "PushDeer App 或自建服务中复制 PushKey；官方服务地址为 https://api2.pushdeer.com",
+		Fields: []Field{
+			{Key: "pushkey", Label: "PushKey", Type: "password", Required: true, Secret: true,
+				Placeholder: "PDU…"},
+			{Key: "serverUrl", Label: "服务地址（可选）", Type: "url", Default: "https://api2.pushdeer.com",
+				Placeholder: "https://api2.pushdeer.com", Hint: "自建 PushDeer 时填写自己的地址"},
+		},
+	},
+	{
+		Type: "mattermost", Label: "Mattermost",
+		Desc: "频道 → 集成 → 传入 Webhook → 添加，复制 Webhook URL",
+		Fields: []Field{
+			{Key: "webhookUrl", Label: "Webhook URL", Type: "password", Required: true, Secret: true,
+				Placeholder: "https://mattermost.example.com/hooks/…"},
+		},
+	},
+	{
 		Type: "webhook", Label: "通用 Webhook",
 		Desc: "以 JSON POST 投递，可对接自建服务或自动化平台",
 		Fields: []Field{

@@ -32,6 +32,18 @@ func newTestBackend(t *testing.T, gotAuth *string) *httptest.Server {
 	mux.HandleFunc("/api/assets", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"monthlyTotal":13.65,"remainingTotal":78.27}`)
 	})
+	mux.HandleFunc("/api/overview/trend", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"range":"`+r.URL.Query().Get("range")+`","points":3}`)
+	})
+	mux.HandleFunc("/api/rules", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `[{"id":"r_cpu","metric":"cpu","threshold":90}]`)
+	})
+	mux.HandleFunc("/api/renewals", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `[{"id":"rn1","amount":5,"currency":"USD"}]`)
+	})
+	mux.HandleFunc("/api/compare", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"nodes":[],"summary":{"count":0}}`)
+	})
 	mux.HandleFunc("/api/bad", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(500)
 		io.WriteString(w, `boom`)
@@ -85,8 +97,8 @@ func TestToolsListAndCall(t *testing.T) {
 
 	list := callLine(s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	tools := list["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 7 {
-		t.Fatalf("应有 7 个工具，实际 %d", len(tools))
+	if len(tools) != 11 {
+		t.Fatalf("应有 11 个工具，实际 %d", len(tools))
 	}
 	names := map[string]bool{}
 	for _, tl := range tools {
@@ -96,7 +108,8 @@ func TestToolsListAndCall(t *testing.T) {
 			t.Fatalf("工具 %v 缺 inputSchema", tm["name"])
 		}
 	}
-	for _, want := range []string{"get_overview", "list_nodes", "get_node", "get_node_series", "list_services", "list_alerts", "list_assets"} {
+	for _, want := range []string{"get_overview", "list_nodes", "get_node", "get_node_series", "list_services", "list_alerts", "list_assets",
+		"get_overview_trend", "list_rules", "list_renewals", "get_compare"} {
 		if !names[want] {
 			t.Fatalf("缺少工具 %s", want)
 		}
@@ -147,6 +160,33 @@ func TestToolsCallValidation(t *testing.T) {
 	text := r4["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
 	if !strings.Contains(text, `"range": "7d"`) {
 		t.Fatalf("range 应透传到查询串，实际 %q", text)
+	}
+	// 机群趋势：只接受 24h / 7d；合法值透传查询串
+	r5 := callLine(s, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_overview_trend","arguments":{"range":"30d"}}}`)
+	if r5["result"].(map[string]any)["isError"] != true {
+		t.Fatalf("get_overview_trend 非法 range 应返回 isError: %v", r5)
+	}
+	r6 := callLine(s, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_overview_trend","arguments":{"range":"7d"}}}`)
+	t6 := r6["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(t6, `"range": "7d"`) {
+		t.Fatalf("get_overview_trend 应透传 range，实际 %q", t6)
+	}
+	// v1.76.0 新增只读工具均应有正常返回
+	for name, want := range map[string]string{
+		"list_rules":     `"metric": "cpu"`,
+		"list_renewals":  `"currency": "USD"`,
+		"get_compare":    `"summary": {`,
+		"get_overview_trend": `"points": 3`,
+	} {
+		r := callLine(s, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"`+name+`"}}`)
+		res := r["result"].(map[string]any)
+		if res["isError"] == true {
+			t.Fatalf("%s 不应失败: %v", name, res)
+		}
+		txt := res["content"].([]any)[0].(map[string]any)["text"].(string)
+		if !strings.Contains(txt, want) {
+			t.Fatalf("%s 返回异常: %q", name, txt)
+		}
 	}
 }
 

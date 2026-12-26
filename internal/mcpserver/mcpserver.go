@@ -119,6 +119,39 @@ func New(opts Options) *Server {
 			Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 			Run:         func(c *Client, _ map[string]any) (string, error) { return c.Get("/api/assets") },
 		},
+		{
+			Name:        "get_overview_trend",
+			Description: "机群趋势：最近 24h 或 7d 的 CPU/内存/磁盘均值序列与 Top N 节点（判断整体水位与异常节点）",
+			Schema:      `{"type":"object","properties":{"range":{"type":"string","enum":["24h","7d"],"default":"24h"}},"additionalProperties":false}`,
+			Run: func(c *Client, args map[string]any) (string, error) {
+				rng := "24h"
+				if v, ok := args["range"].(string); ok && v != "" {
+					if v != "24h" && v != "7d" {
+						return "", fmt.Errorf("range 仅支持 24h 或 7d，收到 %q", v)
+					}
+					rng = v
+				}
+				return c.Get("/api/overview/trend?range=" + rng)
+			},
+		},
+		{
+			Name:        "list_rules",
+			Description: "告警规则列表：指标、比较符、阈值、持续秒数、级别、启停状态与作用范围（节点/分组/服务）",
+			Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
+			Run:         func(c *Client, _ map[string]any) (string, error) { return c.Get("/api/rules") },
+		},
+		{
+			Name:        "list_renewals",
+			Description: "续费台账记录（只读）：节点、金额、币种、续费周期与续费日期",
+			Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
+			Run:         func(c *Client, _ map[string]any) (string, error) { return c.Get("/api/renewals") },
+		},
+		{
+			Name:        "get_compare",
+			Description: "跨节点对比：各节点 CPU/内存/磁盘/负载/网络速率/到期信息与分组汇总（容量与成本横向比较）",
+			Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
+			Run:         func(c *Client, _ map[string]any) (string, error) { return c.Get("/api/compare") },
+		},
 	}
 	return s
 }

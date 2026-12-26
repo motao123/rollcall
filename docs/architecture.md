@@ -365,3 +365,22 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 - **inode 与 RAID**：`collect_linux.go` 在根分区 statfs 与 `readMounts` 中写入 inode 用量；`collect/raid.go` 的 `parseMDStat` 解析 `/proc/mdstat`（非缩进行为阵列头，缩进行取 `[N/M]`，缺失时回退设备列表计数与 `(F)` 标记），`readRAIDs` 注入路径变量便于测试；`report.go` 的 `sanitizeMetrics` 对 `Inode*`/`RAIDs` 收紧并重算 `degraded`；`alert.go` 与 `admin_rules.go` 新增 `inode`、`raid_degraded`。
 - **周期维护**：`model.Maintenance.Repeat` + `ActiveAt` 按 `time.Local` 的 `AddDate` 候选（daily/weekly k±1，monthly k−2..k+1）判断窗口；`store.PruneMaintenance` 跳过周期窗口；`statusadmin.go` 校验 `repeat` 白名单；`app-statuspage.js` 增加 `mtActive` 客户端同口径状态计算与重复展示。
 - **shields.io 徽章**：`statusbadge.go` 新增 `handleStatusBadgeJSON` / `handleStatusBadgeJSONPage` 与 `shieldsColorName`；路由 `/badge.json`（`publicGate`）、`/status/<slug>/badge.json`、自定义域名 `/badge.json`。
+
+## 26. v1.76.0 PSI/磁盘繁忙度/单核峰值、IP 协议族与 STARTTLS、通知通道与 MCP
+
+- **采集纯解析**（`internal/collect/{psi.go,diskstats.go,cores.go,util.go}`）：三个解析文件不带 build tag，单测可在任意平台运行；
+  `clamp` / `wholeDisk` 抽到 `util.go` 与 Linux 采集共用。`psi.go` 以 `some`/`full` 行解析出 `model.PSIInfo`（读不到任何文件返回 nil）；
+  `diskIOTracker.sample` 以墙钟毫秒差分计算 `io_ticks` 繁忙度、`(readMs+writeMs)/(reads+writes)` 平均等待与扇区吞吐，按 util 降序截 4 块并拒绝计数回退；
+  `coreTracker.sample` 取各 `cpuN` 两次差分最高值，跳过新热插拔核心。`collect_linux.go` 的 `Collect` 调用三者并写 `PSI` / `DiskIO` / `CPUMaxCore`，
+  `DetectCaps` 以 `/proc/pressure/cpu` 是否存在添加 `psi`；`report.go` 的 `sanitizeMetrics` 对每个数值区间与条数收紧。
+- **告警**：`alert.go` 的节点指标 switch 新增 `psi_cpu`/`psi_mem`/`psi_io`/`disk_io`/`disk_await`/`cpu_core`（指针 nil 即无数据提前返回），
+  `describe` 与 `notify/i18n.go` 的整句正则同步；`admin_rules.go` 增加元数据与 `thresholdRange`。
+- **探测地址族**：`netguard.DialContext` 解析 `networkFamily`（`tcp4/tcp6/udp4/udp6`），字面量与解析结果均先按地址族过滤再 `CheckIP`，
+  不匹配给出明确中文错误；`probe.go` 的 HTTP `Transport.DialContext` 从 `familyCtxKey{}` 取地址族（`doHTTP` 写入请求 context），
+  TCP/TLS/NTP 用 `networkFor` 拼后缀，DNS 以自定义 `Dial` 约束协议族（`auto` 在限定协议族时改按 `ip4`/`ip6` 查询），ICMP 在 `ResolveAllowed` 后按 `To4()` 过滤。
+- **TLS STARTTLS**：`probe_v4.go` 的 `startTLSUpgrade` 用 `bufio.Reader` 做协议协商（SMTP 多行响应解析与能力列表判定、IMAP 标记响应、
+  POP3 `+OK`），返回 `bufferedConn` 保留已缓冲字节；`doTLS` 在拨号后按需升级，再统一走 `tls.Client` 与证书断言。
+- **通知与 MCP**：`notify/channels.go` 注册 `wxpusher`/`pushdeer`/`mattermost` 定义，`channels_v176.go` 实现发送（`postJSON` 复用 netguard），
+  `notify.go` dispatch 增加分支；`mcpserver.go` 工具表新增 4 个只读工具并校验 `get_overview_trend` 的 `range`。
+- **前端与 i18n**：`app-views-services.js` 增加 `ipVersion` / `tlsStartTls` 字段并随保存提交；`app-views-detail.js` 拆分「挂载点」前的
+  `tr()` 片段，插入 PSI / 磁盘繁忙度 / 单核峰值渲染块；`.auth/ov_fix.py` 补充 19 条人工译文，词典 2070 条 100% 覆盖（`.auth/` 不入库）。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -211,6 +212,20 @@ func (r *Runner) doICMP(sv model.Service, res *model.ServiceResult) {
 	if err != nil {
 		res.Detail = "blocked: " + trimErr(err)
 		return
+	}
+	// ipVersion 限定：只保留对应协议族的地址；AAA/AAAA 解析结果可能是混合的。
+	if fam := serviceFamily(sv); fam != 0 {
+		filtered := make([]net.IP, 0, len(ips))
+		for _, ip := range ips {
+			if (fam == '4' && ip.To4() != nil) || (fam == '6' && ip.To4() == nil) {
+				filtered = append(filtered, ip)
+			}
+		}
+		if len(filtered) == 0 {
+			res.Detail = fmt.Sprintf("目标 %s 没有 IPv%d 地址", host, fam-'0')
+			return
+		}
+		ips = filtered
 	}
 	// 依次试解析出来的地址：双栈目标（A + AAAA）按解析顺序逐个尝试，
 	// 任一地址收到 echo reply 即判成功。

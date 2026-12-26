@@ -309,6 +309,49 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 			pr.MemBytes = maxProcMem
 		}
 	}
+	// PSI 压力、单核峰值与磁盘繁忙度：Agent 自报值，数值区间与条数在入口收紧。
+	if m.PSI != nil {
+		psi := *m.PSI
+		clampPSI := func(st *model.PSIStat) {
+			st.Some10 = clampRange(st.Some10, 0, 100)
+			st.Some60 = clampRange(st.Some60, 0, 100)
+			st.Some300 = clampRange(st.Some300, 0, 100)
+			st.Full10 = clampRange(st.Full10, 0, 100)
+			st.Full60 = clampRange(st.Full60, 0, 100)
+			st.Full300 = clampRange(st.Full300, 0, 100)
+		}
+		clampPSI(&psi.CPU)
+		clampPSI(&psi.Mem)
+		clampPSI(&psi.IO)
+		m.PSI = &psi
+	}
+	if m.CPUMaxCore != nil {
+		v := clampRange(*m.CPUMaxCore, 0, 100)
+		m.CPUMaxCore = &v
+	}
+	if m.DiskIO != nil {
+		d := *m.DiskIO
+		d.UtilPct = clampRange(d.UtilPct, 0, 100)
+		d.AwaitMs = clampRange(d.AwaitMs, 0, 60000)
+		if len(d.Devices) > 4 {
+			d.Devices = d.Devices[:4]
+		}
+		devs := make([]model.DiskIODevice, len(d.Devices))
+		for i, dev := range d.Devices {
+			dev.Name = sanitizetext.Text(dev.Name, 32)
+			dev.UtilPct = clampRange(dev.UtilPct, 0, 100)
+			dev.AwaitMs = clampRange(dev.AwaitMs, 0, 60000)
+			if dev.ReadBps > maxNetCounter {
+				dev.ReadBps = maxNetCounter
+			}
+			if dev.WriteBps > maxNetCounter {
+				dev.WriteBps = maxNetCounter
+			}
+			devs[i] = dev
+		}
+		d.Devices = devs
+		m.DiskIO = &d
+	}
 	return m
 }
 

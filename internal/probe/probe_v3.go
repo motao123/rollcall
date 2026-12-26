@@ -138,14 +138,25 @@ func (r *Runner) doTLS(sv model.Service, res *model.ServiceResult) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	conn, err := r.policy.DialContext(ctx, "tcp", addr)
+	conn, err := r.policy.DialContext(ctx, networkFor(serviceFamily(sv), "tcp"), addr)
 	if err != nil {
 		res.LatencyMs = int(time.Since(start).Milliseconds())
 		res.Detail = trimErr(err)
 		return
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
+	// STARTTLS（smtp / imap / pop3）：先完成明文协议协商再升级 TLS。
+	// 升级后的连接复用同一个 conn 变量，defer 关闭的是最终连接。
+	if proto := strings.ToLower(strings.TrimSpace(sv.TLSStartTLS)); proto != "" && proto != "none" {
+		upgraded, uerr := startTLSUpgrade(conn, proto)
+		if uerr != nil {
+			res.LatencyMs = int(time.Since(start).Milliseconds())
+			res.Detail = trimErr(uerr)
+			return
+		}
+		conn = upgraded
+	}
 	serverName := strings.TrimSpace(sv.TLSServerName)
 	if serverName == "" {
 		serverName = host

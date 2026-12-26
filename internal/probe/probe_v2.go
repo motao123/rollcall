@@ -150,6 +150,12 @@ func ValidateOptions(sv model.Service) error {
 	if sv.Retries < 0 || sv.Retries > maxRetries {
 		return fmt.Errorf("重试次数应在 0–%d 之间", maxRetries)
 	}
+	// v1.76.0：IP 协议族（所有探测类型通用）。
+	switch strings.TrimSpace(sv.IPVersion) {
+	case "", "4", "6":
+	default:
+		return errors.New("ipVersion 只能是 4 或 6（留空自动）")
+	}
 	if err := ValidateHTTPOptions(sv); err != nil {
 		return err
 	}
@@ -190,9 +196,16 @@ func ValidateOptions(sv model.Service) error {
 	} else if sv.NTPMaxOffsetMs < 0 || sv.NTPMaxOffsetMs > maxNTPOffsetMs {
 		return fmt.Errorf("NTP 最大偏移应在 0–%d ms 之间", maxNTPOffsetMs)
 	}
+	startTLS := strings.ToLower(strings.TrimSpace(sv.TLSStartTLS))
+	if startTLS == "none" {
+		startTLS = ""
+	}
 	if typ != "tls" {
 		if sv.TLSMinDays != 0 || sv.TLSServerName != "" {
 			return errors.New("tls 最小剩余天数/SNI 仅支持 tls 探测")
+		}
+		if startTLS != "" {
+			return errors.New("tls STARTTLS 仅支持 tls 探测")
 		}
 	} else {
 		if sv.TLSMinDays < 0 || sv.TLSMinDays > maxTLSMinDays {
@@ -200,6 +213,11 @@ func ValidateOptions(sv model.Service) error {
 		}
 		if err := validateTLSServerName(sv.TLSServerName); err != nil {
 			return err
+		}
+		switch startTLS {
+		case "", "smtp", "imap", "pop3":
+		default:
+			return errors.New("tls STARTTLS 只能是 smtp / imap / pop3")
 		}
 	}
 	return nil
@@ -295,7 +313,7 @@ func (r *Runner) doNTP(sv model.Service, res *model.ServiceResult) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	conn, err := r.policy.DialContext(ctx, "udp", addr)
+	conn, err := r.policy.DialContext(ctx, networkFor(serviceFamily(sv), "udp"), addr)
 	if err != nil {
 		res.Detail = trimErr(err)
 		return

@@ -177,6 +177,34 @@ func seedDemo(st *store.Store) {
 						MemUsed: 18 * 1024 * 1024, Pids: 6},
 				}
 			}
+			// v1.76.0：PSI 压力、磁盘繁忙度与单核峰值只挂在最新一帧（与容器摘要同口径，
+			// 历史聚合点不需要这些字段）。
+			if t == now {
+				maxCore := round2(clampF(cpu*1.9+float64(rnd.Intn(14))-4, 1, 100))
+				met.CPUMaxCore = &maxCore
+				cpuSome := clampF(cpu/5+noise*0.2, 0, 100)
+				memSome := clampF(mem/6+noise*0.15, 0, 100)
+				ioSome := clampF(cpu/12+2+noise*0.08, 0, 100)
+				met.PSI = &model.PSIInfo{
+					CPU: model.PSIStat{Some10: round2(cpuSome), Some60: round2(cpuSome * 0.8), Some300: round2(cpuSome * 0.6)},
+					Mem: model.PSIStat{Some10: round2(memSome), Some60: round2(memSome * 0.75), Some300: round2(memSome * 0.55),
+						Full10: round2(memSome * 0.28), Full60: round2(memSome * 0.2), Full300: round2(memSome * 0.14)},
+					IO: model.PSIStat{Some10: round2(ioSome), Some60: round2(ioSome * 0.7), Some300: round2(ioSome * 0.5),
+						Full10: round2(ioSome * 0.2), Full60: round2(ioSome * 0.14), Full300: round2(ioSome * 0.1)},
+				}
+				util := round2(clampF(cpu*0.7+3+noise*0.4, 0, 100))
+				await := round2(0.35 + util/25 + math.Abs(noise)*0.05)
+				met.DiskIO = &model.DiskIOReport{
+					UtilPct: util,
+					AwaitMs: await,
+					Devices: []model.DiskIODevice{
+						{Name: "nvme0n1", UtilPct: util, AwaitMs: await,
+							ReadBps: uint64(util*110*1024) + 4096, WriteBps: uint64(util*45*1024) + 2048},
+						{Name: "vdb", UtilPct: round2(clampF(util*0.32, 0, 100)), AwaitMs: round2(await * 0.6),
+							ReadBps: uint64(util*18*1024) + 1024, WriteBps: uint64(util*30*1024) + 1024},
+					},
+				}
+			}
 			st.AddMetrics(id, h, met)
 		}
 		offline := id == offlineNode

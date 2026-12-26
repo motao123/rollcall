@@ -103,3 +103,78 @@ func TestNewMetricRulesV3(t *testing.T) {
 		t.Fatalf("恢复后应无活跃告警，实际 %d", got)
 	}
 }
+
+// TestNewMetricRulesV4 覆盖 v1.76.0 的 PSI 压力、磁盘利用率/等待与单核峰值指标：
+// 无数据（老内核/旧 Agent/首次采样）不得误报，越界触发、回落恢复。
+func TestNewMetricRulesV4(t *testing.T) {
+	st := store.New(t.TempDir())
+	e := New(st)
+	st.UpsertNode(&model.Node{ID: "n1", Name: "n1"})
+	for _, r := range []*model.AlertRule{
+		{ID: "r_pc", Name: "psi cpu", Metric: "psi_cpu", Op: "gt", Threshold: 20, Severity: "warn", Enabled: true},
+		{ID: "r_pm", Name: "psi mem", Metric: "psi_mem", Op: "gt", Threshold: 10, Severity: "warn", Enabled: true},
+		{ID: "r_pi", Name: "psi io", Metric: "psi_io", Op: "gt", Threshold: 10, Severity: "warn", Enabled: true},
+		{ID: "r_dio", Name: "disk io", Metric: "disk_io", Op: "gt", Threshold: 80, Severity: "warn", Enabled: true},
+		{ID: "r_daw", Name: "disk await", Metric: "disk_await", Op: "gt", Threshold: 20, Severity: "warn", Enabled: true},
+		{ID: "r_core", Name: "single core", Metric: "cpu_core", Op: "gt", Threshold: 90, Severity: "warn", Enabled: true},
+	} {
+		st.UpsertRule(r)
+	}
+	now := time.Now().Unix()
+
+	// 全无数据：不触发也不维持
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{TS: now, CPUPct: 5})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("无数据不应触发告警，实际 %d", got)
+	}
+	// 全部越界：PSI 三项 + 磁盘 util/await + 单核峰值 = 6 条
+	core := 96.5
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{
+		TS: now + 30, CPUPct: 20,
+		PSI: &model.PSIInfo{
+			CPU: model.PSIStat{Some10: 35},
+			Mem: model.PSIStat{Some10: 12},
+			IO:  model.PSIStat{Some10: 18},
+		},
+		DiskIO:     &model.DiskIOReport{UtilPct: 91.5, AwaitMs: 35.2},
+		CPUMaxCore: &core,
+	})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 6 {
+		t.Fatalf("六项越界应触发 6 条告警，实际 %d", got)
+	}
+	// 0% 是有效读数：PSI 全 0、磁盘空闲、单核 5% → 全部恢复
+	zero := 5.0
+	st.AddMetrics("n1", model.HostInfo{}, model.Metrics{
+		TS: now + 60, CPUPct: 2,
+		PSI:        &model.PSIInfo{},
+		DiskIO:     &model.DiskIOReport{UtilPct: 0, AwaitMs: 0},
+		CPUMaxCore: &zero,
+	})
+	e.Evaluate()
+	if got := st.ActiveAlertCount(); got != 0 {
+		t.Fatalf("回落后应无活跃告警，实际 %d", got)
+	}
+}
+
+// TestDescribeNewMetricsV4 锁定 v1.76.0 指标的告警文案（通知英文映射依赖这些句式）。
+func TestDescribeNewMetricsV4(t *testing.T) {
+	cases := []struct {
+		rule *model.AlertRule
+		want string
+	}{
+		{&model.AlertRule{Metric: "psi_cpu", Op: "gt", Threshold: 20}, "n1 CPU 压力（PSI）35.0%，超过阈值 20%（近 10 秒至少一个任务等待 CPU 的时间占比）"},
+		{&model.AlertRule{Metric: "psi_mem", Op: "gt", Threshold: 10}, "n1 内存压力（PSI）12.0%，超过阈值 10%（近 10 秒至少一个任务等待内存的时间占比）"},
+		{&model.AlertRule{Metric: "psi_io", Op: "gt", Threshold: 10}, "n1 I/O 压力（PSI）18.0%，超过阈值 10%（近 10 秒至少一个任务等待 I/O 的时间占比）"},
+		{&model.AlertRule{Metric: "disk_io", Op: "gt", Threshold: 80}, "n1 磁盘 I/O 利用率 91.5%，超过阈值 80%（所有整盘中的最高值）"},
+		{&model.AlertRule{Metric: "disk_await", Op: "gt", Threshold: 20}, "n1 磁盘平均等待 35.2ms，超过阈值 20ms（本轮有 IO 的磁盘中的最高值）"},
+		{&model.AlertRule{Metric: "cpu_core", Op: "gt", Threshold: 90}, "n1 单核最高 CPU 使用率 96.5%，超过阈值 90%（所有核心中的最大值）"},
+	}
+	vals := map[string]float64{"psi_cpu": 35, "psi_mem": 12, "psi_io": 18, "disk_io": 91.5, "disk_await": 35.2, "cpu_core": 96.5}
+	for _, c := range cases {
+		if got := describe(c.rule, "n1", vals[c.rule.Metric]); got != c.want {
+			t.Errorf("metric %s 文案不符：\n got: %s\nwant: %s", c.rule.Metric, got, c.want)
+		}
+	}
+}

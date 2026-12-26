@@ -68,7 +68,14 @@ type Runner struct {
 func NewRunner(cfg Config) *Runner {
 	policy := netguard.Policy{AllowPrivate: cfg.AllowPrivate}
 	transport := &http.Transport{
-		DialContext:           policy.DialContext,
+		// HTTP 探测的地址族（ipVersion）经请求 context 传入：DialContext
+		// 拿到 ctx 后把 tcp 换成 tcp4 / tcp6，整条重定向链共用同一协议族。
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if fam, _ := ctx.Value(familyCtxKey{}).(byte); fam != 0 {
+				network = networkFor(fam, network)
+			}
+			return policy.DialContext(ctx, network, addr)
+		},
 		TLSClientConfig:       &tls.Config{InsecureSkipVerify: cfg.InsecureTLS},
 		DisableKeepAlives:     true,
 		ResponseHeaderTimeout: 8 * time.Second,
@@ -394,6 +401,7 @@ func (r *Runner) doDNS(sv model.Service, res *model.ServiceResult) {
 		res.Detail = err.Error()
 		return
 	}
+	fam := serviceFamily(sv)
 	resolver := net.DefaultResolver
 	if server != "" {
 		h, _, _ := net.SplitHostPort(server)
@@ -404,7 +412,16 @@ func (r *Runner) doDNS(sv model.Service, res *model.ServiceResult) {
 		resolver = &net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return r.policy.DialContext(ctx, network, server)
+				return r.policy.DialContext(ctx, networkFor(fam, network), server)
+			},
+		}
+	} else if fam != 0 {
+		// 系统解析器 + 限定地址族：有自定义 Dial 时 Go 仍按 resolv.conf 取
+		// DNS 服务器地址，只是拨号时强制走 tcp4/tcp6 或 udp4/udp6。
+		resolver = &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, networkFor(fam, network), address)
 			},
 		}
 	}
@@ -415,6 +432,23 @@ func (r *Runner) doDNS(sv model.Service, res *model.ServiceResult) {
 	var vals []string
 	switch rec {
 	case "", "auto":
+		// auto + 指定协议族时只查对应记录类型：ipVersion=4 只认 A，6 只认 AAAA。
+		if fam == '4' || fam == '6' {
+			typ := "ip4"
+			if fam == '6' {
+				typ = "ip6"
+			}
+			ips, lerr := resolver.LookupIP(ctx, typ, host)
+			res.LatencyMs = int(time.Since(start).Milliseconds())
+			if lerr != nil {
+				res.Detail = trimErr(lerr)
+				return
+			}
+			for _, ip := range ips {
+				vals = append(vals, ip.String())
+			}
+			break
+		}
 		addrs, lerr := resolver.LookupHost(ctx, host)
 		res.LatencyMs = int(time.Since(start).Milliseconds())
 		if lerr != nil {
@@ -515,6 +549,9 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if fam := serviceFamily(sv); fam != 0 {
+		ctx = context.WithValue(ctx, familyCtxKey{}, fam)
+	}
 	method := strings.ToUpper(strings.TrimSpace(sv.Method))
 	if method == "" {
 		method = http.MethodGet
@@ -767,7 +804,7 @@ func (r *Runner) doTCP(sv model.Service, res *model.ServiceResult) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	conn, err := r.policy.DialContext(ctx, "tcp", target)
+	conn, err := r.policy.DialContext(ctx, networkFor(serviceFamily(sv), "tcp"), target)
 	res.LatencyMs = int(time.Since(start).Milliseconds())
 	if err != nil {
 		res.Detail = trimErr(err)

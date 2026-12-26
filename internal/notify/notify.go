@@ -749,6 +749,12 @@ func dispatch(ch ChannelConfig, subject, body string, m Message) error {
 		return sendTeams(ch.Options, subject, body)
 	case "pagerduty":
 		return sendPagerDuty(ch.Options, subject, body, m)
+	case "wxpusher":
+		return sendWxPusher(ch.Options, subject, body)
+	case "pushdeer":
+		return sendPushDeer(ch.Options, subject, body)
+	case "mattermost":
+		return sendMattermost(ch.Options, subject, body)
 	}
 	if p, ok := pluginOf(ch.Type); ok {
 		return runPlugin(p, ch, subject, body, m)

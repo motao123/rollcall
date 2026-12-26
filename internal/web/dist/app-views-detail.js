@@ -173,6 +173,19 @@ export async function viewNodeDetail(id) {
   const raids = Array.isArray(last.raids) ? last.raids : [];
   const inodeTotal = last.inodeTotal || 0;
   const inodeUsed = last.inodeUsed || 0;
+  // v1.76.0：PSI 压力、磁盘繁忙度/等待与单核峰值（新版 Agent 上报；缺席时不渲染）。
+  const pctText = (v) => (typeof v === 'number' && isFinite(v) ? v.toFixed(1) : '0.0');
+  const psi = last.psi && typeof last.psi === 'object' ? last.psi : null;
+  const psiBlock = psi ? `
+            <div class="info-row"><span class="info-k">${tr("压力（PSI）")}</span><span class="info-v mono" title="${esc(tr("Linux PSI：近 10 秒内至少一个任务因等待 CPU、内存或磁盘 I/O 而停顿的时间占比（some）"))}">CPU ${pctText(psi.cpu && psi.cpu.some10)}% · ${tr("内存")} ${pctText(psi.mem && psi.mem.some10)}% · I/O ${pctText(psi.io && psi.io.some10)}%</span></div>
+            <div class="info-row"><span class="info-k">${tr("内存 / I/O full")}</span><span class="info-v mono" title="${esc(tr("所有任务同时因等待该资源而停顿的时间占比（full）；数值升高说明整机已明显卡顿"))}">${pctText(psi.mem && psi.mem.full10)}% · ${pctText(psi.io && psi.io.full10)}%</span></div>` : '';
+  const diskio = last.diskio && typeof last.diskio === 'object' ? last.diskio : null;
+  const diskioBlock = diskio ? `
+            <div class="info-row"><span class="info-k">${tr("磁盘繁忙度")}</span><span class="info-v mono" title="${esc(tr("所有整盘中最高的繁忙度（io_ticks 增量占墙钟比例，同 iostat %util）与平均单次 IO 等待"))}">${pctText(diskio.utilPct)}% · ${tr("等待")} ${(Number(diskio.awaitMs) || 0).toFixed(2)}ms</span></div>${(Array.isArray(diskio.devices) ? diskio.devices : []).map((dv) => `
+            <div class="info-row"><span class="info-k mono">${esc(dv.name || '—')}</span><span class="info-v mono" data-s="font-size:11.5px">${pctText(dv.utilPct)}% · ${(Number(dv.awaitMs) || 0).toFixed(2)}ms · ${tr("读")} ${rate(dv.readBps || 0)}/s · ${tr("写")} ${rate(dv.writeBps || 0)}/s</span></div>`).join('')}` : '';
+  const cpuMaxCore = typeof last.cpuMaxCore === 'number' && isFinite(last.cpuMaxCore) ? last.cpuMaxCore : null;
+  const cpuCoreBlock = cpuMaxCore != null ? `
+            <div class="info-row"><span class="info-k">${tr("最高单核 CPU")}</span><span class="info-v mono" title="${esc(tr("所有核心中使用率最高的那一个；多核机器总 CPU 不高时单核跑满同样会卡"))}">${cpuMaxCore.toFixed(1)}%</span></div>` : '';
   const hasSmartCap = capsKnown && caps.split(',').indexOf('smart') >= 0;
   const diskEmptyNote = hasSmartCap
     ? tr("本机磁盘未返回 SMART 数据（可能不支持或驱动拒绝）")
@@ -244,7 +257,7 @@ export async function viewNodeDetail(id) {
             ${traffic.incomplete ? tr("<div class=\"field-hint\" data-s=\"color:var(--warn);margin-top:4px\">⚠ 本周期经历过网卡集合变更（如 WARP/多 WAN 切换），计数可能不准——用「校正本期」按服务商面板数字修正。</div>") : ''}
           ` : `
             <div class="field-hint">${canManage ? tr("未设置月度配额。可在 <a href=\"#/settings\">设置 → 节点管理 → 编辑</a> 中填写，超过阈值时由「流量配额使用率」规则告警。") : tr("未设置月度配额。")}</div>
-          `}${tr("\n        </div>\n\n        <div class=\"panel panel-pad\">\n          <div class=\"panel-head\"><span class=\"panel-title\">采集明细</span></div>\n          <div class=\"info-list\">\n            <div class=\"info-row\"><span class=\"info-k\">磁盘 I/O（累计）</span><span class=\"info-v\" data-s=\"font-size:11.5px\">读 <span class=\"mono\">")}${bytes(last.diskReadBytes || 0)}${tr("</span><br>写 <span class=\"mono\">")}${bytes(last.diskWriteBytes || 0)}${tr("</span></span></div>\n          </div>\n          <div class=\"sub-title\" data-s=\"margin:12px 0 6px\">挂载点</div>\n          ")}${mounts.length ? mounts.map((m) => `
+          `}${tr("\n        </div>\n\n        <div class=\"panel panel-pad\">\n          <div class=\"panel-head\"><span class=\"panel-title\">采集明细</span></div>\n          <div class=\"info-list\">\n            <div class=\"info-row\"><span class=\"info-k\">磁盘 I/O（累计）</span><span class=\"info-v\" data-s=\"font-size:11.5px\">读 <span class=\"mono\">")}${bytes(last.diskReadBytes || 0)}${tr("</span><br>写 <span class=\"mono\">")}${bytes(last.diskWriteBytes || 0)}${tr("</span></span></div>")}${psiBlock}${diskioBlock}${cpuCoreBlock}${tr("\n          </div>\n          <div class=\"sub-title\" data-s=\"margin:12px 0 6px\">挂载点</div>\n          ")}${mounts.length ? mounts.map((m) => `
             <div class="mount-row">
               <span class="mount-path mono" title="${esc(m.path)}">${esc(m.path)}</span>
               <div class="meter" data-s="flex:1"><i data-s="width:${Math.min(100, pct(m.used, m.total)).toFixed(1)}%;background:${pct(m.used, m.total) >= 90 ? 'var(--crit)' : pct(m.used, m.total) >= 80 ? 'var(--warn)' : 'var(--ok)'}"></i></div>

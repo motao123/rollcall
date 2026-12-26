@@ -3,6 +3,49 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.76.0（2026-12-26，系统压力诊断与探测深化：PSI / 磁盘繁忙度 / 单核峰值、ipVersion 与 STARTTLS、WxPusher/PushDeer/Mattermost、MCP 工具扩展）
+
+- **Linux 采集深度（对标 Netdata / Beszel）**：
+  - **PSI 压力指标**（`collect/psi.go`）：读取 `/proc/pressure/{cpu,memory,io}` 的 `some` / `full` avg10/avg60/avg300，
+    写入 `Metrics.PSI`（`*PSIInfo`，CPU / Mem / IO 三类，缺失 full 行的 CPU 保持 0）；文件全部缺失（内核 <4.20、
+    未启用 `CONFIG_PSI`、容器未挂载）时为 `nil`，与「0% 压力」严格区分；`DetectCaps` 在文件存在时上报 `psi` 能力；
+  - **磁盘繁忙度与平均等待**（`collect/diskstats.go`）：`diskIOTracker` 对 `/proc/diskstats` 的整盘计数做两次差分
+    （`io_ticks` 增量占墙钟 = 繁忙度 %，读写耗时 / 完成 IO 次数 = await，扇区增量 = 读写吞吐 B/s），
+    排除分区 / loop / dm / md，计数器回退（设备重建或回绕）的盘本轮跳过，按繁忙度降序保留最多 4 块；写入 `Metrics.DiskIO`（`*DiskIOReport`）；
+  - **单核峰值 CPU**（`collect/cores.go`）：`coreTracker` 解析 `/proc/stat` 各 `cpuN` 行取两次差分的最高单核使用率
+    （`user+nice+system+idle+iowait+irq+softirq+steal`，guest 不重复计入），CPU 热插拔 / 计数回退跳过，写入 `Metrics.CPUMaxCore`（`*float64`）；
+  - `sanitizeMetrics` 对 PSI（0–100）、`CPUMaxCore`（0–100）、`DiskIO`（util 0–100、await 0–60000ms、设备条数与吞吐上限）收紧。
+- **告警指标扩展（6 个）**：`psi_cpu` / `psi_mem` / `psi_io`（`some avg10`，近 10 秒至少一个任务因等待该资源停顿的时间占比）、
+  `disk_io`（整盘最高繁忙度 %）、`disk_await`（本轮有 IO 的磁盘最高平均等待 ms）、`cpu_core`（最高单核使用率 %）；
+  全部遵循「无数据不参与评估」（`PSI` / `DiskIO` 为 nil、`CPUMaxCore` 为 nil 时既不触发也不维持告警）；
+  `admin_rules.go` 元数据与阈值区间（`disk_await` 0.1–60000，其余 1–100）、`alert.go` 中文告警文案、
+  `notify/i18n.go` 英文句式与测试同步。
+- **探测：IP 协议族与 TLS STARTTLS（对标 Gatus）**：
+  - `Service.IPVersion`（`""` / `"4"` / `"6"`，所有探测类型通用）：`netguard.Policy.DialContext` 按 `tcp4/tcp6/udp4/udp6`
+    过滤解析结果（字面量地址不匹配或域名没有对应地址时给出明确错误，地址族过滤在 `CheckIP` 之前）；
+    HTTP 经请求 context 把地址族传入 `Transport.DialContext`（重定向链共用同一协议族），TCP / TLS / NTP 直接拼后缀，
+    DNS 约束解析器拨号并在 `auto` + 指定协议族时只查 A / AAAA，ICMP 过滤解析结果；
+  - `Service.TLSStartTLS`（仅 `tls` 类型：`""` / `smtp` / `imap` / `pop3`，`none` 归一为空）：`probe_v4.go` 的
+    `startTLSUpgrade` 在明文连接上完成 SMTP（220 → EHLO 能力含 STARTTLS → STARTTLS 220）/ IMAP（`a001 STARTTLS` → `a001 OK`）/
+    POP3（`+OK` → `STLS` → `+OK`）协商，返回 `bufferedConn`（保留 bufio 已读缓冲）再交给 `tls.Client` 握手并采集证书；
+    TLS 目标拨号与最小天数断言、netguard 策略全部复用；
+  - `ValidateOptions`、`web/admin_services.go` 的 `normalizeService`（类型切换清空专属字段、`none` 归一）、POST/PUT
+    指针字段合并与错误英文映射同步。
+- **通知通道（21 个）**：新增 **WxPusher**（`wxpusher`：appToken + UID / 主题 ID，JSON 发送并校验 `code=1000`）、
+  **PushDeer**（`pushdeer`：PushKey + 可配置服务地址，`/message/push` Markdown 正文）、**Mattermost**（`mattermost`：
+  Incoming Webhook，Slack 兼容 `{"text": …}`，单条截断 16000 字符）；出站仍走 netguard 策略与不跟随重定向，错误只回传状态码 / 平台码。
+- **只读 MCP 工具扩展（7 → 11）**：新增 `get_overview_trend`（`range` 仅 24h / 7d）、`list_rules`、`list_renewals`、
+  `get_compare`，全部映射到 `authReadonly` GET 端点。
+- **管理台与 i18n**：服务表单新增「IP 协议族」下拉与 TLS「STARTTLS 升级」下拉（更新说明文案）；节点详情「采集明细」
+  新增压力（PSI some / full）、磁盘繁忙度与逐盘明细（util / await / 读写速率）、最高单核 CPU 行；新增文案补齐英文
+  （词典 2055 → 2070 条，全部 `tr()` 文本 100% 覆盖，无中文残留）。
+- **测试**：`internal/collect/extras_test.go`（PSI 解析 / 缺失 / 越界、磁盘差分 / 分区排除 / 计数器回退、单核峰值 / 热插拔回退）、
+  `internal/alert/metrics_v2_test.go`（6 个新指标无数据保护 / 触发 / 恢复与文案）、`internal/notify/i18n_test.go`（新指标英文句式）、
+  `internal/probe/probe_v4_test.go`（ipVersion 校验、HTTP/TCP 地址族与重定向约束、SMTP/IMAP/POP3 模拟服务器 STARTTLS 成功与失败分支）、
+  `internal/web/service_v4_test.go`（API 保存 / 合并 / 清空 / 归一 / 非法值 400 / 全类型 ipVersion）、
+  `internal/notify/channels_v176_test.go`（三个新通道请求体 / 平台错误码 / 校验）、`internal/mcpserver/mcpserver_test.go`（11 个工具与新增工具调用、趋势 range 校验）。
+- **文档**：README / README_EN（功能清单、采集来源表、告警指标、通道表、MCP 工具、已知限制）、`docs/architecture.md` §26。
+
 ### v1.75.0（2026-12-26，拨测与运维再扩展：TLS 探测、HTTP 重定向/Host/响应头断言、inode 与 RAID 采集、周期维护、shields.io 徽章）
 
 - **TLS 探测类型（`tls`，对标 Uptime Kuma / Blackbox Exporter）**：`probe_v3.go` 的 `parseTLSTarget` / `doTLS` 对任意 TLS 端口（如 `example.com:443`、Redis TLS、SMTPS、DoT）完成握手，采集叶证书剩余天数、颁发者与到期时间（自动进入 `cert_days` 告警与 `cert.expiring` 订阅事件）；支持 `tlsServerName`（SNI/证书校验主机名，留空取目标主机）与 `tlsMinDays`（剩余天数下限，低于则探测失败）；握手严格校验证书链，`-insecure-probe-tls` 仅跳过校验、证书天数仍作展示；经 netguard 地址策略。

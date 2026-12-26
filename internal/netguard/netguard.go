@@ -197,6 +197,10 @@ func (p Policy) CheckURL(u *url.URL) error {
 }
 
 // DialContext 解析并校验目标地址后再建立连接。
+//
+// network 可带地址族后缀（tcp4 / tcp6 / udp4 / udp6）：指定后只解析/拨号
+// 该协议族的地址，用于「强制走 IPv4/IPv6」的探测（对标 Gatus 的 network 选项）。
+// 地址族过滤发生在 CheckIP 之前：被过滤掉的地址不影响结果，也不泄露策略细节。
 func (p Policy) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -211,10 +215,14 @@ func (p Policy) DialContext(ctx context.Context, network, addr string) (net.Conn
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	d := net.Dialer{Timeout: timeout}
+	fam := networkFamily(network)
 
 	if ip := net.ParseIP(normalizeIPHost(host)); ip != nil {
 		if err := p.CheckIP(ip); err != nil {
 			return nil, err
+		}
+		if !ipMatchesFamily(ip, fam) {
+			return nil, fmt.Errorf("目标地址 %s 不是 %s 地址（探测已限定协议族）", ip, familyLabel(fam))
 		}
 		return d.DialContext(ctx, network, addr)
 	}
@@ -224,7 +232,12 @@ func (p Policy) DialContext(ctx context.Context, network, addr string) (net.Conn
 		return nil, err
 	}
 	var lastErr error
+	matched := false
 	for _, ipa := range ips {
+		if !ipMatchesFamily(ipa.IP, fam) {
+			continue
+		}
+		matched = true
 		if err := p.CheckIP(ipa.IP); err != nil {
 			lastErr = err
 			continue
@@ -236,9 +249,43 @@ func (p Policy) DialContext(ctx context.Context, network, addr string) (net.Conn
 		lastErr = err
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("域名 %s 没有可用地址", host)
+		if !matched && fam != 0 {
+			lastErr = fmt.Errorf("域名 %s 没有 %s 地址", host, familyLabel(fam))
+		} else {
+			lastErr = fmt.Errorf("域名 %s 没有可用地址", host)
+		}
 	}
 	return nil, lastErr
+}
+
+// networkFamily 从 network 参数尾部解析地址族：'4' / '6'；不限时返回 0。
+// 只认 tcp4/tcp6/udp4/udp6 这类标准后缀，避免误伤 "tcp"。
+func networkFamily(network string) byte {
+	switch {
+	case strings.HasSuffix(network, "4"):
+		return '4'
+	case strings.HasSuffix(network, "6"):
+		return '6'
+	}
+	return 0
+}
+
+// ipMatchesFamily 判断 IP 是否属于指定地址族（fam=0 表示不限）。
+func ipMatchesFamily(ip net.IP, fam byte) bool {
+	switch fam {
+	case '4':
+		return ip.To4() != nil
+	case '6':
+		return ip.To4() == nil && ip.To16() != nil
+	}
+	return true
+}
+
+func familyLabel(fam byte) string {
+	if fam == '6' {
+		return "IPv6"
+	}
+	return "IPv4"
 }
 
 // ResolveAllowed 解析主机并只返回通过地址策略的 IP。
