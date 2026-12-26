@@ -45,6 +45,17 @@
   `internal/web/service_v5_test.go`（domain/SNMP/tlsMinVersion API 保存/清空/非法/英文错误、列表 domainDays、规则元数据）、`internal/web/heartbeat_test.go`（Cron API/deadline/英文错误）、
   `internal/notify/i18n_test.go`（domain 与心跳英文句式）；浏览器 `.auth/ui_v177.mjs` 17 项与 `tools/ui-check.mjs` 62/62 通过。
 - **文档**：README / README_EN（协议列表、探测能力、告警指标、心跳 Cron、已知限制）、`docs/architecture.md` §27。
+- **生产验证（v1.77.0，2026-12-26）**：① 部署到 `163.227.192.54`（备份 `rollcall-server.v1.76.0.bak`），10/10 上传文件 SHA-256 一致，
+  `/readyz` 返回 `v1.77.0`；控制端本机 Agent 由 v1.76.0 升级到 v1.77.0（备份 `/usr/local/bin/rollcall-agent.v1.76.0.bak`），
+  回读 `agentVersion=v1.77.0`、`caps=containers,psi`、`psi`/`diskio`/`cpuMaxCore` 持续正常；首次部署时部署脚本自检把界面字面量
+  `SNMP v2c` 误当英文词典键导致自动回滚到 v1.76.0（无产品缺陷），修正断言后重新部署通过（上传按 SHA-256 断点跳过）；
+  ② 真实 RDAP 端到端：经管理 API 创建 `domain` 探测并立即「检测」`example.com` → `ok=true, domainDays=230,
+  domainExpiresAt=1818129600, registrar=RESERVED-Internet Assigned Numbers Authority, detail="expires 2027-08-13 · 230 days · …"`，
+  延迟 547ms（生产机到 rdap.org 重定向到 Verisign RDAP 正常）；③ `.auth/verify_v1770.py` 15 步全部通过、`VERIFY_ERRORS=[]`：
+  1–14 回归 + STEP 15（`domain_days` 规则创建与阈值 400、domain 服务与列表 `domainDays=-1`、非法域名/SNMP 400 与英文错误、
+  SNMP 服务创建/PUT 保留/非 snmp 清空、`tlsMinVersion` 保存与非法 400、心跳 Cron `@daily` 归一为 `0 0 * * *`、列表下发 `deadline`、
+  非法 Cron 400、清空与删除、前端新资源标记、控制端 Agent 实时采集字段）；清理后团队文件 600 / 成员 0、`journalctl -p err` 无输出、
+  `final_readyz` 为 `v1.77.0`。
 
 ### v1.76.0（2026-12-26，系统压力诊断与探测深化：PSI / 磁盘繁忙度 / 单核峰值、ipVersion 与 STARTTLS、WxPusher/PushDeer/Mattermost、MCP 工具扩展）
 
