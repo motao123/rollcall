@@ -192,7 +192,9 @@ jobs:
   # 这里在真实内核上执行采集（sysctl / statfs ABI）并运行交叉编译出的 Agent。
   macos-agent:
     runs-on: macos-latest
-    timeout-minutes: 15
+    # GitHub 托管 macOS runner 排队较久，而 timeout-minutes 从作业开始排队就计时：
+    # 15 分钟曾两次在拿到 runner 之前被自动取消（步骤数为 0），放宽到 40 分钟。
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
