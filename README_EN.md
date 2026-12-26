@@ -5,7 +5,7 @@
 [![Go Version](https://img.shields.io/github/go-mod/go-version/motao123/rollcall)](go.mod)
 [![GHCR](https://img.shields.io/badge/ghcr.io-motao123%2Frollcall-2f5d8a?logo=docker&logoColor=white)](https://github.com/motao123/rollcall/pkgs/container/rollcall)
 
-**English** | [简体中文](README.md) · [Docs site](https://motao123.github.io/rollcall/en/) · [API Reference](https://motao123.github.io/rollcall/api.html)
+**English** | [简体中文](README.md) · [Manual（中文）](docs/manual.md) · [Docs site](https://motao123.github.io/rollcall/en/) · [API Reference](https://motao123.github.io/rollcall/api.html)
 
 > A zero-dependency, self-hosted server monitoring platform with a **read-only agent**: host metrics, service probes, alerts, an asset ledger and public status pages — shipped as a single binary.
 
@@ -108,7 +108,7 @@ docker compose -f deploy/docker-compose.yml up -d
 
 ### Binary install
 
-Prebuilt binaries for amd64 / arm64 / arm / 386 (server, agent, mcp, vantage, rollsign) are attached to every GitHub release together with `SHA256SUMS`; server releases are also signed with Ed25519 (`.sig`). See the [Chinese README](README.md#五快速开始) for the 5-step binary walkthrough and the hardened systemd unit in `deploy/rollcall-server.service`.
+Prebuilt binaries for amd64 / arm64 / arm / 386 (server, agent, mcp, vantage, rollsign) are attached to every GitHub release together with `SHA256SUMS`; server releases are also signed with Ed25519 (`.sig`). See the [Chinese manual](docs/manual.md#五快速开始) for the 5-step binary walkthrough and the hardened systemd unit in `deploy/rollcall-server.service`.
 
 ### Local demo
 
@@ -191,7 +191,8 @@ Detailed documentation is currently written in Chinese:
 
 | Document | Contents |
 |---|---|
-| [`README.md`](README.md) | Complete guide: features, data collection, UI design, installation, API, capacity baseline |
+| [`README.md`](README.md) | Quick start, capability overview and documentation map (Chinese) |
+| [`docs/manual.md`](docs/manual.md) | Complete manual (Chinese): features, data collection, UI design, installation, upgrade, HTTP API, capacity baseline, known limitations |
 | [`docs/architecture.md`](docs/architecture.md) | Process boundaries, data flow, storage layout, route auth levels, embedded frontend, test matrix |
 | [`docs/operations.md`](docs/operations.md) | Deployment layout, upgrades and rollback, backup/restore, tokens and accounts |
 | [`docs/release-checklist.md`](docs/release-checklist.md) | Release definition of done |

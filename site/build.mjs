@@ -8,7 +8,7 @@
  *
  * 产物在 site/dist/（已 gitignore）：
  *   index.html、en/index.html、api.html、
- *   docs/<id>.html（由仓库 Markdown 渲染：架构 / 运维 / 发版清单 / 对比 / 贡献 / 安全）、
+ *   docs/<id>.html（由仓库 Markdown 渲染：功能手册 / 架构 / 运维 / 主题 / 发版清单 / 对比 / 贡献 / 安全）、
  *   assets/*、assets/screenshots/*、assets/openapi.js
  *
  * 为什么把规范写成 openapi.js 而不是 fetch('openapi.json')：
@@ -27,6 +27,7 @@ const REPO = 'https://github.com/motao123/rollcall/blob/main/';
 
 // 由仓库 Markdown 渲染的文档页（顺序即侧栏顺序）
 const DOCS = [
+  { id: 'manual', src: 'docs/manual.md', out: 'docs/manual.html', title: '功能手册' },
   { id: 'architecture', src: 'docs/architecture.md', out: 'docs/architecture.html', title: '架构说明' },
   { id: 'operations', src: 'docs/operations.md', out: 'docs/operations.html', title: '运维手册' },
   { id: 'themes', src: 'docs/themes.md', out: 'docs/themes.html', title: '主题包开发' },

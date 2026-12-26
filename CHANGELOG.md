@@ -3,6 +3,26 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.78.0（2026-12-26，工程结构整理与文档重构：README 精简上手 + 功能手册、internal/web 按域拆分、节点 Agent 升级）
+
+- **文档重构（P1）**：
+  - 中文 README 由 2,179 行精简为 140 行上手版：保留定位、截图、在线 Demo、Docker 一行启动、预编译二进制 5 步与文档地图，
+    新增「核心能力速览」表、「为什么是 Rollcall」与「开发与验证」最小路径；全部详细内容整体迁入新增的 `docs/manual.md`
+    （功能手册，章节一～十四与原 README 一致、锚点不变）；相对链接按 `docs/` 位置重写（`docs/operations.md` → `operations.md` 等）；
+  - README_EN 同步：新增中文手册入口，目录引用改为 `docs/manual.md#五快速开始`，文档表区分快速上手与完整手册；
+  - 文档站 `site/build.mjs` 新增「功能手册」页（`docs/manual.html`，侧栏首位），首页文档卡片新增手册入口并改「完整指南」为「快速上手」；
+  - `docs/architecture.md` 首行新增手册链接与 §28；README 版本行与 Go 版本校验行原样保留（frontend-unit 文档护栏不变）。
+- **internal/web 按域拆分（P2，零行为变化）**：
+  - `web.go`（971 行）拆分：`web.go` 保留 `Server` / `Config` / `New` / `applyNotifyConfig`；
+    `authz.go` 放 `authLevel`、`route`、`guard` 与 `require*`、会话/令牌/Basic 校验；`routes.go` 只做装配、`validateRoutes` 与 `Handler`；
+    `middleware.go`（gzip 与安全响应头）、`respond.go`（`writeJSON` / `fail`）独立；
+  - 路由表按域拆为 `routes_public.go`（公开端点、静态资源与 `/agent/*`）、`routes_auth.go`（登录 / Passkey / OIDC / SAML）、
+    `routes_report.go`（Agent 上报）、`routes_readonly.go`（只读数据与 v1 分页接口）、`routes_admin.go`（管理写操作、运维、团队、SSO 与备份）；
+    152 条路由（pattern + 鉴权级别）逐条比对与拆分前一致，无重复无遗漏；`/metrics` 与 `/` 兜底仍在装配末尾。
+- **节点 Agent 升级（P0）**：11 台在线节点经 `/agent/install.sh --upgrade` 由 v1.41.1 升级到 v1.78.0（升级后具备 PSI / 磁盘繁忙度 /
+  单核峰值 / TOP 进程 / conntrack / inode / RAID 采集）；棉花云-香港节点离线且 SSH 22 端口拒绝连接，未升级（原因记录于验证段）。
+- **文档**：README / README_EN / docs/manual.md / docs/architecture.md §28 / CHANGELOG。
+
 ### v1.77.0（2026-12-26，监控对象再扩展：域名到期 RDAP、SNMP v2c、TLS 最低版本、Cron 心跳）
 
 - **域名到期探测（`domain` 类型，对标 Uptime Kuma 域名到期 / Gatus `[DOMAIN_EXPIRATION]`）**：

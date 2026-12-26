@@ -1,7 +1,7 @@
 # Rollcall 架构说明
 
 > 面向二次开发与排障：一页看清进程边界、数据流、持久化与前端加载方式。
-> 安装/升级/安全边界见 [README.md](../README.md)，逐版本变更见 [CHANGELOG.md](../CHANGELOG.md)。
+> 安装/升级/安全边界见 [README.md](../README.md) 与 [功能手册](manual.md)，逐版本变更见 [CHANGELOG.md](../CHANGELOG.md)。
 
 ## 1. 二进制
 
@@ -400,3 +400,21 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   `evaluateHeartbeats` 以 `Deadline()` 判定（不可用跳过）；`web/heartbeat.go` GET 列表填充 `deadline`（`DeadlineAt`，不落盘）；
   管理台 `app-settings-panels.js` 表单新增 `schedule` 输入、列表展示 Cron 与基于 `deadline` 的超时徽标。
 - **i18n**：`.auth/ov_fix.py` 追加 12 条人工译文（词典 2086 条 100% 覆盖）；`web/i18n.go` 新增 Cron/域名/SNMP/TLS 错误词条与字段前缀；`notify/i18n.go` 新增心跳与域名英文句式。
+
+## 28. v1.78.0 文档重构与 internal/web 按域拆分
+
+- **文档结构**：中文 README 由 2,179 行精简为 140 行上手版（定位、截图、在线 Demo、Docker 一行 /
+  预编译二进制 5 步、能力速览、文档地图、开发与验证、限制摘要），其余全部内容整体迁入 `docs/manual.md`
+  （章节一～十四与锚点不变，相对链接按 `docs/` 位置重写；`manual.md` 在 GitHub 与文档站均可跳转）。
+  README_EN 的链接与文档表同步；`site/build.mjs` 的 `DOCS` 新增 `manual`（功能手册）页，首页文档卡片同步更新。
+- **web 包按域拆分**（仅组织调整，不改行为）：
+  - `web.go` 保留 `Server` / `Config` / `New` / `applyNotifyConfig`；
+  - `authz.go` 承载 `authLevel` 级别模型、`route`、`guard`、`requireReadonly/SessionRole/Admin/Operator/SessionOnly/Owner/Metrics`
+    与会话/令牌/面板 Basic 校验；
+  - `routes.go` 只做 `routes()` 装配（按域追加）、`validateRoutes` 与 `Handler`；路由表按域拆到
+    `routes_public.go`（公开端点与静态资源、`/agent/*`）、`routes_auth.go`（登录 / Passkey / OIDC / SAML）、
+    `routes_report.go`（Agent 上报）、`routes_readonly.go`（只读数据与 v1 分页）、`routes_admin.go`（管理写操作、运维、团队、SSO 与备份），
+    152 条路由逐条比对与拆分前一致（pattern 与鉴权级别完全一致，无重复无遗漏）；`/metrics` 与 `/` 兜底仍在装配函数末尾；
+  - `middleware.go`（gzip 与安全响应头）、`respond.go`（`writeJSON` / `fail`）独立文件。新增路由时在对应 `routes_*.go` 登记。
+- **节点 Agent 升级**：生产在线节点经 `curl -fsSL https://<panel>/agent/install.sh | sh -s -- --upgrade`
+  由 v1.41.1 升级到 v1.78.0（离线节点见 CHANGELOG 验证记录）。
