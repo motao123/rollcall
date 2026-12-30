@@ -23,9 +23,9 @@ Rollcall 是一个面向 **5–100 台 VPS / 小机群** 的自托管监控与�
 
 它最核心的取舍是：**Agent 只读、不监听端口、不 `import os/exec`，面板不下发命令**。即使面板失守，攻击者最多伪造指标，无法在机群上执行代码——这是安全边界，也是设计前提，而不是待补的功能。
 
-当前版本 **v1.79.0**（`./rollcall-server -version` 可查） · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
+当前版本 **v1.79.1**（`./rollcall-server -version` 可查） · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
 
-> **在线 Demo**（只读种子数据：15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：[控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文）
+> **在线 Demo**（只读种子数据：15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：[控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文） · [只读管理台体验](https://demo.163.227.192.54.nip.io/admin)（账号 `demo` / 密码 `rollcall-demo-viewer`，仅 viewer）
 
 <p align="center">
   <a href="https://demo.163.227.192.54.nip.io/monitor"><img src="docs/screenshots/overview.png" alt="Rollcall 管理台概览（点击进入在线 Demo）" width="900"></a>
@@ -50,7 +50,7 @@ docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
 2. 在「概览 → ＋ 接入节点」复制一条安装命令，到目标 Linux 机器上执行。
 3. 回面板确认节点上线、指标开始跳动。
 
-> 安全默认：端口只绑定宿主机回环；容器内通过 `ROLLCALL_ALLOW_INSECURE=1` 显式确认明文监听。对公网提供服务前请配置 HTTPS（Caddy / nginx 反代或内置 TLS），见[功能手册 · 八、安全设计要点](docs/manual.md#八安全设计要点)。固定版本可把镜像标签换成 `ghcr.io/motao123/rollcall:1.79.0`。
+> 安全默认：端口只绑定宿主机回环；容器内通过 `ROLLCALL_ALLOW_INSECURE=1` 显式确认明文监听。对公网提供服务前请配置 HTTPS（Caddy / nginx 反代或内置 TLS），见[功能手册 · 八、安全设计要点](docs/manual.md#八安全设计要点)。固定版本可把镜像标签换成 `ghcr.io/motao123/rollcall:1.79.1`。
 
 **Docker Compose（持久编排）**：
 
@@ -67,8 +67,8 @@ Compose 模板 [`deploy/docker-compose.yml`](deploy/docker-compose.yml) 内含�
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
-# 固定版本（示例 v1.79.0）
-curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+# 固定版本（示例 v1.79.1）
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.1
 ```
 
 脚本从 GitHub Release 下载指定或最新版本，强制校验 `SHA256SUMS`、ELF 与 `-version`，创建 `rollcall` 系统用户，安装 `/opt/rollcall/rollcall-server`、`/etc/rollcall/rollcall.env`、systemd 单元，数据放在 `/var/lib/rollcall`，启动并等待 `/readyz`；升级失败自动回滚到 `.prev`。首次安装会生成 48 位随机管理员密码并**只打印一次**，请立即登录并在「设置 → 管理员账号」修改。
@@ -81,7 +81,7 @@ curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollc
 #### 手动二进制（自定义 / legacy systemd 布局）
 
 ```bash
-V=v1.79.0
+V=v1.79.1
 BASE="https://github.com/motao123/rollcall/releases/download/$V"
 curl -fsSLO "$BASE/rollcall-server-linux-amd64" "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
@@ -96,7 +96,7 @@ sudo install -m 0755 rollcall-server-linux-amd64 /opt/rollcall/rollcall-server
 Release 附 `rollcall-agent-windows-amd64.exe`（Windows 核心指标 + SMART），**不签发行签名**，也不支持自更新/回滚与面板 `/agent/install.sh` 一键接入：
 
 ```powershell
-$V="v1.79.0"; $Base="https://github.com/motao123/rollcall/releases/download/$V"
+$V="v1.79.1"; $Base="https://github.com/motao123/rollcall/releases/download/$V"
 Invoke-WebRequest "$Base/rollcall-agent-windows-amd64.exe" -OutFile rollcall-agent-windows-amd64.exe
 Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
 (Get-FileHash .\rollcall-agent-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
@@ -114,7 +114,7 @@ ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
   ./rollcall-server -addr 127.0.0.1:9188 -demo
 ```
 
-`-demo` 使用临时数据目录与 15 台种子节点，退出即删除；不发起真实探测。
+`-demo` 使用临时数据目录与 15 台种子节点，退出即删除；不发起真实探测。演示模式还会创建一个固定只读体验账号 `demo` / `rollcall-demo-viewer`（role=viewer，不能修改配置），管理员密码仍是启动时随机生成并只写入日志。
 
 </details>
 
@@ -187,10 +187,10 @@ go list -deps ./cmd/agent | grep -x 'os/exec'   # 期望：无输出
 
 Agent 不监听端口，服务端没有下发命令的通道；自更新仅在 Linux 上、由本机配置的签名清单触发。安全策略、漏洞上报与所有边界见 [SECURITY.md](SECURITY.md)。
 
-**发布可验证**（以 v1.79.0 amd64 为例）：
+**发布可验证**（以 v1.79.1 amd64 为例）：
 
 ```bash
-BASE="https://github.com/motao123/rollcall/releases/download/v1.79.0"
+BASE="https://github.com/motao123/rollcall/releases/download/v1.79.1"
 curl -fsSLO "$BASE/SHA256SUMS" "$BASE/rollcall-server-linux-amd64" \
   "$BASE/rollcall-server-linux-amd64.sig" "$BASE/rollsign-linux-amd64" \
   "https://raw.githubusercontent.com/motao123/rollcall/main/release.pub"
@@ -198,7 +198,7 @@ chmod +x rollsign-linux-amd64
 sha256sum -c --ignore-missing SHA256SUMS
 ./rollsign-linux-amd64 verify-release -pubkey release.pub \
   -signature rollcall-server-linux-amd64.sig -file rollcall-server-linux-amd64
-# 成功时输出签名绑定的版本号（v1.79.0）；rollsign 也可取同一 Release 的对应架构版本
+# 成功时输出签名绑定的版本号（v1.79.1）；rollsign 也可取同一 Release 的对应架构版本
 ```
 
 Release 最终包含 **41 个资产**：32 个发布二进制 + `SHA256SUMS` + 8 个服务端 `.sig`。只有 8 个服务端二进制（标准版 + SQLite 变体 × 4 架构）附 Ed25519 发行签名；Agent（含 Windows `.exe`）与其余工具不签发行签名。发行公钥为仓库根 [`release.pub`](release.pub)（`Kio4NqDhZtaBmIeOsopAG1s7G315DVhR3AkGhXaZYmQ=`）。一键安装脚本只强制 SHA-256/ELF/版本校验，不验 Ed25519；`deploy/rollcall-server-upgrade.sh` 在配置 `/etc/rollcall/release.pub` 后强制验签。

@@ -3,6 +3,16 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.79.1（2026-12-30，在线 Demo 只读体验：固定 viewer 账号与 `/admin` 入口）
+
+- **Demo 只读体验账号**：`-demo` 载入种子数据后额外创建团队成员 `demo`（角色 `viewer`，密码 `rollcall-demo-viewer`，公开演示口令）；服务端按 viewer 角色强制只读，不能修改配置、节点、规则或告警；原随机管理员密码仍只写入启动日志，不公开。仅 `-demo` 实例创建，生产实例不受影响；临时数据目录退出即销毁，账号与演示状态每日复位。
+- **公开 Demo 管理台入口**：生产 Caddy 的 `demo.163.227.192.54.nip.io` 站点块新增 `@admin path /admin /admin/` → `rewrite * /` → `reverse_proxy 127.0.0.1:19081`，访问 `/admin` 即加载只读管理台登录页；`/` 仍 302 到 `/monitor`，公开状态页与 `/monitor` 保持不变。
+- **文档**：README / README_EN 顶部 Demo 区增加「只读管理台体验」入口与账号说明；`docs/operations.md` §12 更新隔离边界、Caddy 示例、验证与自查；`docs/manual.md` 预览 UI 与版本记录；`docs/architecture.md` §30；`deploy/rollcall-demo.service` 注释。
+- **测试**：新增 `cmd/server/demo_viewer_test.go`（团队文件、viewer 角色、口令校验与最小长度）；本地真实进程验证 viewer 登录 200、只读接口 200、写接口与管理员接口 403。
+- **生产验证（2026-12-30）**：
+  - 控制端由 v1.79.0 升级到 v1.79.1（保留 `/opt/rollcall/rollcall-server.v1.79.0.bak`）；`/readyz` 返回 `{"ready":true,"version":"v1.79.1"}`；控制端本机 Agent 同步升至 v1.79.1；`verify_v1791.py` 25 项只读检查全部通过、`errors=[]`。
+  - 生产 Caddy 站点块已备份为 `/etc/caddy/Caddyfile.bak-v180` 并应用 `/admin` 路由；Demo 重启后 `/readyz` 为 v1.79.1。公网验证：`/` 302 到 `/monitor`；`/admin` 200；`demo` / `rollcall-demo-viewer` 登录 200、`GET /api/overview` 200、`POST /api/admin/nodes` 与 `GET /api/admin/nodes` 均 403；`/monitor` 200；匿名管理接口 401。
+
 ### v1.79.0（2026-12-30，信任修复与接入：事实口径校准、Windows Agent、服务端一键安装、远程只读 MCP）
 
 - **对外口径与文档事实校准**：

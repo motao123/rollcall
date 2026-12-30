@@ -252,8 +252,8 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 | 项 | 落点 | 要点 |
 |---|---|---|
-| Demo 单元 | `deploy/rollcall-demo.service` | 与生产共用二进制、独立进程与回环端口 `127.0.0.1:19081`，`-demo` 种子数据 + 临时数据目录（不写 `/opt/rollcall/data`、不发真实探测）；`User=rollcall` + 同生产硬化项，追加 `MemoryMax=384M` / `CPUQuota=50%` / `TasksMax=128` / `LimitNOFILE=4096`；`RuntimeMaxSec=24h` + `Restart=always` 每日自动复位；随机管理员密码只进 journal |
-| 反向代理 | Caddy 站点块（见 `docs/operations.md` §12） | 独立子域 `demo.163.227.192.54.nip.io`（nip.io 通配解析到 IP，无需 DNS 凭据；自有域名可替换），`route { redir / /monitor 302; reverse_proxy 127.0.0.1:19081 }`；`/` 302 到控制台式视图，其余路径（`/status`、`/monitor`、`/api/status*`、静态资源）原样透传；HTTPS 由 Caddy ACME 自动签发 |
+| Demo 单元 | `deploy/rollcall-demo.service` | 与生产共用二进制、独立进程与回环端口 `127.0.0.1:19081`，`-demo` 种子数据 + 临时数据目录（不写 `/opt/rollcall/data`、不发真实探测）；`cmd/server/demo_viewer.go` 创建固定只读成员 `demo` / `rollcall-demo-viewer`（viewer，写操作服务端 403）；`User=rollcall` + 同生产硬化项，追加 `MemoryMax=384M` / `CPUQuota=50%` / `TasksMax=128` / `LimitNOFILE=4096`；`RuntimeMaxSec=24h` + `Restart=always` 每日自动复位；随机管理员密码只进 journal |
+| 反向代理 | Caddy 站点块（见 `docs/operations.md` §12） | 独立子域 `demo.163.227.192.54.nip.io`（nip.io 通配解析到 IP，无需 DNS 凭据；自有域名可替换）：`redir / /monitor 302`；`/admin`、`/admin/` 经 `handle` 重写到 `/` 后反代（加载只读管理台登录壳）；其余路径（`/status`、`/monitor`、`/api/*`、静态资源）原样透传；HTTPS 由 Caddy ACME 自动签发 |
 | 种子数据 | `cmd/server/seed.go` | 15 台示例节点、24h 历史、7 个服务探测、示例告警；地区标签统一规范写法（如「中国台湾」）与公开页 i18n 词典一致 |
 | 文档 | `README.md` / `README_EN.md` 顶部在线 Demo 链接、`docs/operations.md` §12（隔离边界表 / 安装 / 复位与升级 / 公开暴露自查） | 说明 Demo 与生产的隔离维度、资源上限、每日复位、升级后需重启 demo 单元、不配置真实凭据 |
 
@@ -457,3 +457,11 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   `configfile_test.go` 增加 `-mcp-http` 优先级测试；`web_test.go` 路由鉴权矩阵加入 `authMCP`；`tools/install-test.sh` 24 项。
   README/README_EN 重构上手路径（Docker、一键安装、手动/legacy、Windows Agent、MCP、ROADMAP），
   manual / operations / release-checklist / SECURITY / site 首页与 env/TOML 示例同步。
+
+## 30. v1.79.1 在线 Demo 只读体验
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 演示账号 | `cmd/server/demo_viewer.go`、`demo_viewer_test.go` | `-demo` 在临时数据目录创建固定 viewer 成员 `demo` / `rollcall-demo-viewer`（PBKDF2 哈希写入 `team-users.json`，最小长度校验）；只读页面可浏览，任何写/管理接口由现有角色路由返回 403；管理员账号仍是启动时随机密码、只进 journal；非 `-demo` 实例不创建 |
+| 反向代理 | Caddy 站点块（`docs/operations.md` §12） | `redir / /monitor 302`；`@admin path /admin /admin/` + `handle @admin { rewrite * /; reverse_proxy 127.0.0.1:19081 }` 加载只读管理台登录壳；其余路径正常反代；生产已备份并应用 `/etc/caddy/Caddyfile.bak-v180` |
+| 文档与测试 | `README.md` / `README_EN.md`、`docs/manual.md`、`docs/operations.md`、`deploy/rollcall-demo.service`、`CHANGELOG.md` | 公开 Demo 入口与只读账号说明；本地/生产验证 viewer 登录 200、只读接口 200、写接口与管理员接口 403；`/` 302 与 `/monitor`、`/status` 不变 |

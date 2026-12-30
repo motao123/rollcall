@@ -2,7 +2,7 @@
 
 > 目的：把每次发版实际执行过的步骤固化成可勾选清单，避免「靠记忆」和漏项。
 > 用法：按本清单逐项执行，在 `CHANGELOG.md` 对应版本条目下记录生产验证证据（命令输出/截图路径/边界说明）；临时清单不入库。
-> 本清单按 v1.79.0 的现状核对；版本号统一用 `vX.Y.Z` 占位，具体流程以当前 [`manual.md`](manual.md)、`Makefile` 与 CI 为准。
+> 本清单按 v1.79.1 的现状核对；版本号统一用 `vX.Y.Z` 占位，具体流程以当前 [`manual.md`](manual.md)、`Makefile` 与 CI 为准。
 > 只有一处部署地址，多实例部署请自行替换。
 
 ---
@@ -121,6 +121,7 @@ rollsign verify-release -pubkey /etc/rollcall/release.pub \
 | 6.4 | 公开页 | `curl -s -o /dev/null -w '%{http_code}' https://<域名>/status` | 200 |
 | 6.5 | 本版新功能 | 按条目里的断言逐项实测（CDP 截图留证） | 与条目描述一致 |
 | 6.6 | 远程只读 MCP（可选） | `-mcp-http` 启动后：`initialize`/`tools/list`（11 个工具）/`tools/call get_overview` 正常；read 令牌可用，admin scope 令牌/管理令牌/面板会话 401，`GET /mcp` 405，超 1MiB 413；未开启时任意方法和凭据 404；审计出现 `mcp.call`（仅工具名） | 全部符合；未实现令牌级 IP 白名单，不宣称支持 |
+| 6.7 | 在线 Demo 只读体验（v1.79.1+） | `/admin` 返回 200 登录壳；`demo` / `rollcall-demo-viewer` 可登录并读取 `/api/overview`；用其 POST/PUT 管理接口返回 403；`/` 仍 302 到 `/monitor`；匿名 `/api/admin/nodes` 401 | 全部符合；管理员随机密码不出现在文档/仓库 |
 
 ## 7. 收尾
 

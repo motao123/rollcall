@@ -253,6 +253,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
 - **v1.79.0 接入与分发**：① Windows Agent 正式产物 `rollcall-agent-windows-amd64.exe`（核心指标 + SMART）进入 Release，仍需手工下载、校验、配置，不支持自更新/回滚与面板 `/agent/install.sh`；② 服务端一键安装脚本 `deploy/rollcall-install.sh`（Linux + systemd；SHA-256/ELF/`-version` 校验、健康检查、升级失败自动回滚；新布局 `/opt/rollcall/rollcall-server` + `/etc/rollcall/rollcall.env` + `/var/lib/rollcall`）；③ 可选远程只读 MCP `POST /mcp`（`-mcp-http`，默认关闭；仅无 admin 作用域的 `rct_` read 令牌；复用 11 个只读工具；每令牌 120 次/分钟；`mcp.call` 审计）。完整说明见「五、快速开始」「十二、HTTP API」与「九、已知限制」。
+- **v1.79.1 在线 Demo 只读体验**：`-demo` 额外创建固定 viewer 账号 `demo` / `rollcall-demo-viewer`，只读页面可浏览、所有写操作由服务端强制 403；管理员密码仍随机。在线 Demo 通过 `/admin` 进入只读管理台，`/` 仍跳 `/monitor`。
 - **v1.77.0 监控对象再扩展**：① 新增 **域名到期探测** `domain`（RDAP 查询到期时间与注册商，进入服务列表「证书 / 域名」列）与告警指标 `domain_days`（默认模板「域名临近过期」30 天）；② 新增 **SNMP v2c 探测**（零依赖 BER 编解码、GetRequest 查询 OID、期望值断言、Counter/Gauge/TimeTicks/Counter64 值格式化）；③ **TLS 最低版本** `tlsMinVersion`（1.2/1.3，握手阶段强制）并在 `detail` 记录协商协议与套件；④ **心跳 Cron 计划**（5 段 Cron，按「下一次计划时刻 + 宽限」判定漏报，管理台表单/列表展示）。
 - **v1.76.0 系统压力诊断与探测深化**：① Linux 采集新增 **PSI 压力指标**（`/proc/pressure/{cpu,memory,io}` 的 `some`/`full` avg10/60/300，能力头 `psi`）、**磁盘繁忙度与平均等待**（`/proc/diskstats` 差分：io_ticks 占墙钟、await、读写吞吐，最多 4 块整盘）与**单核峰值 CPU**（`/proc/stat` 各 `cpuN` 行差分取最大值），节点详情页展示；② 告警新增 6 个指标：`psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core`（无数据不参与评估）；③ 探测新增 **IP 协议族** `ipVersion`（`4` / `6` / 留空自动，HTTP 重定向链 / TCP / TLS / NTP / DNS / ICMP 统一约束）与 **TLS STARTTLS** `tlsStartTls`（smtp / imap / pop3，先协商再升级握手采集证书）；④ 通知新增 **WxPusher / PushDeer / Mattermost** 三个通道（共 21 个）；⑤ 只读 MCP 新增 `get_overview_trend` / `list_rules` / `list_renewals` / `get_compare` 四个工具（共 11 个）。
 - **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、主题注册表与 CLI（`rollcall-theme search/install`；当前仅收录示例主题 `aurora-minimal`，项目不运营集中托管市场）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
@@ -1007,6 +1008,8 @@ ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
 演示模式使用临时数据目录，退出后自动删除，不会污染生产 `state.json`。
 未设置密码时，服务端会随机生成并写入该临时目录的 `initial-admin-password.txt`，
 启动日志会打印完整路径。
+
+`-demo` 还会创建一个固定只读体验账号 `demo` / `rollcall-demo-viewer`（角色 `viewer`，不能修改任何配置、节点、规则或告警），用于在线 Demo 的 `/admin` 管理台浏览；该账号只存在于临时演示实例，管理员密码仍是随机的。
 
 ### 3. 安装服务端（手工 systemd 布局，legacy）
 
@@ -2312,4 +2315,4 @@ curl -sS https://monitor.example.com/mcp \
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 v1.79.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 v1.79.1）。

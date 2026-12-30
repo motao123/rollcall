@@ -23,9 +23,9 @@ Rollcall is a self-hosted monitoring and operations console for **5–100 VPS in
 
 The central trade-off is simple: **the agent is read-only, never listens on a port, never imports `os/exec`, and the panel cannot push commands to nodes**. Even a compromised panel can at most forge metrics; it cannot run code on your fleet. That is a security boundary and a design premise, not a missing feature.
 
-Current version **v1.79.0** (`./rollcall-server -version`) · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
+Current version **v1.79.1** (`./rollcall-server -version`) · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
 
-> **Live demo** (read-only seeded data: 15 sample nodes, 24 h history, sample alerts; reset daily): [console view](https://demo.163.227.192.54.nip.io/monitor) · [public status page](https://demo.163.227.192.54.nip.io/status). Public pages are bilingual — add `?lang=en` to the URLs.
+> **Live demo** (read-only seeded data: 15 sample nodes, 24 h history, sample alerts; reset daily): [console view](https://demo.163.227.192.54.nip.io/monitor) · [public status page](https://demo.163.227.192.54.nip.io/status) · [read-only admin demo](https://demo.163.227.192.54.nip.io/admin) (username `demo`, password `rollcall-demo-viewer`, viewer role). Public pages are bilingual — add `?lang=en` to the URLs.
 
 <p align="center">
   <a href="https://demo.163.227.192.54.nip.io/monitor"><img src="docs/screenshots/overview.png" alt="Rollcall admin overview (click to open the live demo)" width="900"></a>
@@ -50,7 +50,7 @@ docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
 2. Go to **Overview → ＋ Add node** and copy the one-line installer to a Linux node.
 3. Return to the panel — the node comes online and metrics start moving.
 
-> Secure defaults: the container port is bound to host loopback only, and the image sets `ROLLCALL_ALLOW_INSECURE=1` because it listens on the container bridge. Put HTTPS in front (reverse proxy or built-in TLS) before exposing it publicly; see [manual §8](docs/manual.md#八安全设计要点). Pin a release with `ghcr.io/motao123/rollcall:1.79.0`.
+> Secure defaults: the container port is bound to host loopback only, and the image sets `ROLLCALL_ALLOW_INSECURE=1` because it listens on the container bridge. Put HTTPS in front (reverse proxy or built-in TLS) before exposing it publicly; see [manual §8](docs/manual.md#八安全设计要点). Pin a release with `ghcr.io/motao123/rollcall:1.79.1`.
 
 **Docker Compose (persistent setup)**:
 
@@ -67,8 +67,8 @@ The template [`deploy/docker-compose.yml`](deploy/docker-compose.yml) includes a
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
-# Pin a version (v1.79.0 shown)
-curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+# Pin a version (v1.79.1 shown)
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.1
 ```
 
 The installer downloads the requested or latest release, verifies `SHA256SUMS`, the ELF header and `-version`, creates the `rollcall` system user, installs `/opt/rollcall/rollcall-server`, `/etc/rollcall/rollcall.env` and a systemd unit, stores data in `/var/lib/rollcall`, starts the service and waits for `/readyz`. A failed upgrade rolls back to `.prev` automatically. On first install it generates a 48-character admin password and **prints it once** — sign in and change it under Settings → Admin account.
@@ -81,7 +81,7 @@ The installer downloads the requested or latest release, verifies `SHA256SUMS`, 
 #### Manual binaries (custom or legacy systemd layout)
 
 ```bash
-V=v1.79.0
+V=v1.79.1
 BASE="https://github.com/motao123/rollcall/releases/download/$V"
 curl -fsSLO "$BASE/rollcall-server-linux-amd64" "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
@@ -96,7 +96,7 @@ See the [manual §5](docs/manual.md#五快速开始) (Chinese) for the 5-step wa
 The release ships `rollcall-agent-windows-amd64.exe` (Windows core metrics + SMART). It carries **no release signature** and does **not** support self-update/rollback or the panel's `/agent/install.sh` one-line installer:
 
 ```powershell
-$V="v1.79.0"; $Base="https://github.com/motao123/rollcall/releases/download/$V"
+$V="v1.79.1"; $Base="https://github.com/motao123/rollcall/releases/download/$V"
 Invoke-WebRequest "$Base/rollcall-agent-windows-amd64.exe" -OutFile rollcall-agent-windows-amd64.exe
 Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
 (Get-FileHash .\rollcall-agent-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
@@ -114,7 +114,7 @@ ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
   ./rollcall-server -addr 127.0.0.1:9188 -demo
 ```
 
-`-demo` uses a temporary data directory with 15 seeded nodes and removes it on exit; no real probes are sent.
+`-demo` uses a temporary data directory with 15 seeded nodes and removes it on exit; no real probes are sent. Demo mode also creates a fixed read-only viewer account `demo` / `rollcall-demo-viewer` (role=viewer; cannot change settings), while the admin password remains random and is only written to the startup log.
 
 </details>
 
@@ -185,10 +185,10 @@ go list -deps ./cmd/agent | grep -x 'os/exec'   # expected: no output
 
 The agent does not listen; the server has no command channel to nodes; self-update is Linux-only and driven by a locally configured signed manifest. See [SECURITY.md](SECURITY.md) for reporting and all boundaries.
 
-**Verify a release** (v1.79.0 amd64 shown):
+**Verify a release** (v1.79.1 amd64 shown):
 
 ```bash
-BASE="https://github.com/motao123/rollcall/releases/download/v1.79.0"
+BASE="https://github.com/motao123/rollcall/releases/download/v1.79.1"
 curl -fsSLO "$BASE/SHA256SUMS" "$BASE/rollcall-server-linux-amd64" \
   "$BASE/rollcall-server-linux-amd64.sig" "$BASE/rollsign-linux-amd64" \
   "https://raw.githubusercontent.com/motao123/rollcall/main/release.pub"
@@ -196,7 +196,7 @@ chmod +x rollsign-linux-amd64
 sha256sum -c --ignore-missing SHA256SUMS
 ./rollsign-linux-amd64 verify-release -pubkey release.pub \
   -signature rollcall-server-linux-amd64.sig -file rollcall-server-linux-amd64
-# prints the signed version (v1.79.0); signatures bind version, SHA-256 and file size
+# prints the signed version (v1.79.1); signatures bind version, SHA-256 and file size
 ```
 
 A release contains **41 assets**: 32 binaries + `SHA256SUMS` + 8 server `.sig` files. Only the 8 server binaries (standard and SQLite, four architectures) carry Ed25519 release signatures; agents (including the Windows `.exe`) and tools are not release-signed. The public key is [`release.pub`](release.pub) (`Kio4NqDhZtaBmIeOsopAG1s7G315DVhR3AkGhXaZYmQ=`). The one-command installer enforces SHA-256/ELF/version but not Ed25519; `deploy/rollcall-server-upgrade.sh` enforces the signature once `/etc/rollcall/release.pub` is installed.

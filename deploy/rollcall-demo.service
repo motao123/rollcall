@@ -2,8 +2,9 @@
 #
 # 与生产实例完全隔离：独立进程、独立端口（仅回环 19081）、-demo 种子数据 +
 # 临时数据目录（不写 /opt/rollcall/data）、不发起真实探测、不接受 Agent 上报。
-# 匿名访客只能看到公开状态页 /status 与 /monitor；管理面板需要启动时随机生成
-# 的管理员密码（只打印到 journal，不落仓库/文档）。
+# 匿名访客可看到公开状态页 /status 与 /monitor；-demo 另建固定只读成员
+# demo / rollcall-demo-viewer（viewer，写操作由服务端 403），用于 /admin 只读体验。
+# 管理员密码仍随机生成，只打印到 journal（不落仓库/文档）。
 #
 # 安装（详见 docs/operations.md「在线 Demo 托管」）：
 #   install -m 0644 rollcall-demo.service /etc/systemd/system/rollcall-demo.service

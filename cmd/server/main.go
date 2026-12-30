@@ -292,7 +292,10 @@ func main() {
 
 	if *demo {
 		seedDemo(st)
-		log.Printf("演示数据已载入")
+		if err := seedDemoViewer(usersPath); err != nil {
+			log.Fatalf("创建演示只读账号失败: %v", err)
+		}
+		log.Printf("演示数据已载入（只读体验账号 %s / 密码见 Demo 文档）", demoViewerUsername)
 	}
 
 	ensureDefaultRules(st)
