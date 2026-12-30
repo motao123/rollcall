@@ -25,7 +25,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: ossf/scorecard-action@v2.4.0
+      # v2.4.4 起改用 ghcr.io/ossf/scorecard-action（v2.4.0 的 gcr.io 镜像
+      # 因匿名拉取策略变更会直接失败）；v2.6.0 为当前稳定版，输入兼容。
+      - uses: ossf/scorecard-action@v2.6.0
         with:
           results_file: results.sarif
           results_format: sarif

@@ -59,9 +59,6 @@ var galleryAllowedFiles = map[string]int{
 	galleryReadmeName:      64 << 10,
 }
 
-// galleryOrder 固定文件写入/摘要顺序，保证安装结果可复现。
-var galleryOrder = []string{themepack.ManifestName, themepack.CSSName, themepack.JSName, galleryReadmeName}
-
 type galleryTheme struct {
 	Name        string            `json:"name"`
 	Title       string            `json:"title"`

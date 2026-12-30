@@ -239,7 +239,7 @@ func parseZFSStateText(text string) (string, bool) {
 			}
 		}
 		sawKey = true
-		rest = strings.TrimLeft(rest, " \t:=:")
+		rest = strings.TrimLeft(rest, " \t:=")
 		for _, tok := range strings.Fields(rest) {
 			if allASCIIDigits(tok) { // "state 4 ONLINE" 里的长度/计数字段
 				continue

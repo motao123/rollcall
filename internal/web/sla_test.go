@@ -102,19 +102,6 @@ func slaApprox(t *testing.T, name string, got, want, eps float64) {
 	}
 }
 
-func slaJSONInt(t *testing.T, m map[string]any, key string) int64 {
-	t.Helper()
-	v, ok := m[key]
-	if !ok {
-		t.Fatalf("JSON 缺少字段 %q", key)
-	}
-	f, ok := v.(float64)
-	if !ok {
-		t.Fatalf("JSON 字段 %q 不是数字: %T %v", key, v, v)
-	}
-	return int64(f)
-}
-
 func slaStateMap(t *testing.T, dir string) map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, "state.json"))
