@@ -25,6 +25,7 @@
   - MCP 工具被令牌路径白名单拒绝时，内部 401 不计入调用方 IP 的只读鉴权失败限速（避免 AI 反复试错误封同一 IP 的正常只读 API）；内部成功读取也不清零外部失败计数。
   - 边界：未实现令牌级来源 IP 白名单（仅沿用 LastUsedIP/审计与反向代理限制建议）；未做 SSE/session、Origin/CORS；限速为单实例内存态。
 - **路线图与首发准备**：新增 [`ROADMAP.md`](ROADMAP.md)（公开路线、ICP、决策闸门与明确不做）；内部首发物料不随仓库发布。
+- **README 呈现升级（参考 Uptime Kuma / Beszel / Gatus / Healthchecks / Nezha / Komari / Netdata）**：中英文首屏改为品牌标识 + 一句话定位 + 徽章 + 在线 Demo + 可点击主截图；快速开始收敛为 Docker / Linux 一键安装两条主路径，其余安装方式折叠；新增「与常见方案怎么选」表（修正竞品多用户/SSO 等口径并标注资料日期）、适合/不适合说明、平台支持矩阵、安全与可验证发布、社区入口；英文 README 去除逐版本流水账（约 38.8KB → 26.4KB）并与中文结构对齐；新增 `docs/assets/rollcall-mark.svg`。
 - **文档与构建细节**：主题文档补 `search/install` 说明；发版清单与功能手册同步 32 二进制 / 32 行 SHA / 41 资产口径；`deploy/rollcall.env.example` 与 `rollcall.toml.example` 补 `ROLLCALL_MCP_HTTP` / `mcp-http`、SQLite 与 `probe-interval` 默认值；旧版一键安装脚本文档说明见 README/manual。
 - **生产验证（2026-12-30，部署于 v1.78.0 之后）**：
   - 控制端由 v1.78.0 升级到 v1.79.0（保留 `/opt/rollcall/rollcall-server.v1.78.0.bak`）；`/readyz` 返回 `{"ready":true,"version":"v1.79.0"}`，服务 active，控制端本机 Agent 升至 v1.79.0（`caps=containers,psi`，`psi` / `diskio` / `cpuMaxCore` 正常上报）；本轮仅改控制端，其余节点 Agent 未统一滚动升级，既有采集不受影响。
