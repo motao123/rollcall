@@ -13,6 +13,7 @@
 - **生产验证（2026-12-30）**：
   - 控制端由 v1.79.0 升级到 v1.79.1（保留 `/opt/rollcall/rollcall-server.v1.79.0.bak`）；`/readyz` 返回 `{"ready":true,"version":"v1.79.1"}`；控制端本机 Agent 同步升至 v1.79.1；`verify_v1791.py` 25 项只读检查全部通过、`errors=[]`。
   - 生产 Caddy 站点块已备份为 `/etc/caddy/Caddyfile.bak-v180` 并应用 `/admin` 路由；Demo 重启后 `/readyz` 为 v1.79.1。公网验证：`/` 302 到 `/monitor`；`/admin` 200；`demo` / `rollcall-demo-viewer` 登录 200、`GET /api/overview` 200、`POST /api/admin/nodes` 与 `GET /api/admin/nodes` 均 403；`/monitor` 200；匿名管理接口 401。
+- **发布**：tag `v1.79.1`（`fd7ddf9`）；GitHub Release 非草稿/非预发布，共 41 个资产（32 二进制 + `SHA256SUMS` + 8 个服务端 `.sig`）；CI 与本地 32 个二进制 + `SHA256SUMS` digest 逐一一致；`.sig` 已补传并验证。tag CI 全绿（含 macOS 真实采集）；main CI 在 macOS job 仅 PR/tag 运行后全绿。
 
 ### v1.79.0（2026-12-30，信任修复与接入：事实口径校准、Windows Agent、服务端一键安装、远程只读 MCP）
 
