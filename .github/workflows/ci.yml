@@ -193,6 +193,11 @@ jobs:
   # 真实 macOS / FreeBSD 运行验证（v1.73.1）：纯逻辑单测用构造字节覆盖解析边界，
   # 这里在真实内核上执行采集（sysctl / statfs ABI）并运行交叉编译出的 Agent。
   macos-agent:
+    # GitHub 托管 macOS runner 排队/容量抖动会让“排队中被取消”的 job
+    # 把整条 main 流水线染红（代码与 Linux/Windows/FreeBSD 全绿）。因此：
+    # - PR 与 tag 仍运行并作为 release 门禁（tag 发布必须等 macOS 成功）；
+    # - 直接 push main 跳过（tag 时会重新验证），避免无意义的红叉。
+    if: github.event_name == 'pull_request' || github.ref_type == 'tag'
     runs-on: macos-latest
     # GitHub 托管 macOS runner 排队较久，而 timeout-minutes 从作业开始排队就计时：
     # 15 分钟曾两次在拿到 runner 之前被自动取消（步骤数为 0），放宽到 40 分钟。

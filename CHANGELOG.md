@@ -9,6 +9,7 @@
 - **公开 Demo 管理台入口**：生产 Caddy 的 `demo.163.227.192.54.nip.io` 站点块新增 `@admin path /admin /admin/` → `rewrite * /` → `reverse_proxy 127.0.0.1:19081`，访问 `/admin` 即加载只读管理台登录页；`/` 仍 302 到 `/monitor`，公开状态页与 `/monitor` 保持不变。
 - **文档**：README / README_EN 顶部 Demo 区增加「只读管理台体验」入口与账号说明；`docs/operations.md` §12 更新隔离边界、Caddy 示例、验证与自查；`docs/manual.md` 预览 UI 与版本记录；`docs/architecture.md` §30；`deploy/rollcall-demo.service` 注释。
 - **测试**：新增 `cmd/server/demo_viewer_test.go`（团队文件、viewer 角色、口令校验与最小长度）；本地真实进程验证 viewer 登录 200、只读接口 200、写接口与管理员接口 403。
+- **CI 稳定性**：真实 macOS 采集 job 改为仅在 PR 与 tag 运行（tag 仍作为 release 门禁）；直接 push main 不再因 GitHub 托管 macOS runner 排队被平台取消而把整条流水线染红。真实 macOS 验证仍在 PR/tag 与发布前完成。
 - **生产验证（2026-12-30）**：
   - 控制端由 v1.79.0 升级到 v1.79.1（保留 `/opt/rollcall/rollcall-server.v1.79.0.bak`）；`/readyz` 返回 `{"ready":true,"version":"v1.79.1"}`；控制端本机 Agent 同步升至 v1.79.1；`verify_v1791.py` 25 项只读检查全部通过、`errors=[]`。
   - 生产 Caddy 站点块已备份为 `/etc/caddy/Caddyfile.bak-v180` 并应用 `/admin` 路由；Demo 重启后 `/readyz` 为 v1.79.1。公网验证：`/` 302 到 `/monitor`；`/admin` 200；`demo` / `rollcall-demo-viewer` 登录 200、`GET /api/overview` 200、`POST /api/admin/nodes` 与 `GET /api/admin/nodes` 均 403；`/monitor` 200；匿名管理接口 401。
