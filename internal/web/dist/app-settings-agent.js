@@ -87,9 +87,15 @@ export function showImportResult(r) {
   const skipped = r.skipped || [];
   const cmds = created.map((c) => `# ${c.name}
 ${c.command}`).join('\n');
+  const winCmds = created.map((c) => `# ${c.name}\n${c.windowsCommand || ''}`).filter((x) => x.split('\n').length > 1).join('\n');
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
   dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:720px\">\n    <div class=\"modal-title\">批量导入结果</div>\n    <p class=\"modal-sub\">已创建 <b>")}${created.length}${tr("</b> 个节点")}${skipped.length ? `${tr("，跳过 <b>")}${skipped.length}${tr("</b> 行")}` : ''}${tr("。\n      把下面的命令逐条贴到对应服务器的 root shell（每台一条，已含该节点自己的令牌）。</p>\n    ")}${created.length ? `<pre class="code" data-s="max-height:240px;overflow:auto">${esc(cmds)}${tr("</pre>\n      <div class=\"form-actions\" data-s=\"justify-content:flex-start\">\n        <button class=\"btn tiny\" id=\"copyImportCmds\" type=\"button\">复制全部命令</button>\n      </div>")}` : ''}
+    ${winCmds ? `<p class="modal-sub" data-s="margin:10px 0 4px">${esc(tr("Windows（PowerShell 5.1+，管理员）"))}</p>
+      <pre class="code" data-s="max-height:200px;overflow:auto">${esc(winCmds)}</pre>
+      <div class="form-actions" data-s="justify-content:flex-start">
+        <button class="btn tiny" id="copyImportWinCmds" type="button">${esc(tr("复制 Windows 命令"))}</button>
+      </div>` : ''}
     ${skipped.length ? `${tr("<p class=\"modal-sub\" data-s=\"color:var(--warn)\">跳过的行：<br>")}${skipped
       .map((x) => `${tr("第 ")}${x.index + 1}${tr(" 行 ")}${esc(x.name || tr("(空)"))} — ${esc(x.reason)}`).join('<br>')}</p>` : ''}${tr("\n    <div class=\"form-actions\"><button class=\"btn primary\" id=\"importDone\" type=\"button\">完成</button></div>\n  </div>")}`;
   document.body.appendChild(dlg);
@@ -103,6 +109,13 @@ ${c.command}`).join('\n');
       toast(tr("已复制 ") + created.length + tr(" 条命令"));
     };
   }
+  const wcb = dlg.querySelector('#copyImportWinCmds');
+  if (wcb) {
+    wcb.onclick = async () => {
+      await navigator.clipboard.writeText(winCmds);
+      toast(tr("已复制 Windows 接入命令"));
+    };
+  }
 }
 
 export function showAgentConfig(node) {
@@ -112,6 +125,7 @@ export function showAgentConfig(node) {
   const insecure = server.startsWith('http://') && !isLoopbackHost(host);
   // 明文 HTTP 下安装脚本要求显式 --allow-insecure，否则拒绝以 root 执行下载的二进制。
   const oneCmd = `curl -fsSL ${server}/agent/install.sh | sh -s -- ${insecure ? '--allow-insecure ' : ''}${server} ${node.id} ${node.token}`;
+  let winCmd = '';
   const cfg = JSON.stringify({
     server,
     nodeId: node.id,
@@ -123,7 +137,12 @@ export function showAgentConfig(node) {
 
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:640px\">\n    <div class=\"modal-title\">节点接入 · ")}${esc(node.name || node.id)}${tr("</div>\n    <p class=\"modal-sub\">在目标服务器的 root shell 里执行这一行，Agent 会自动下载、注册为 systemd 服务并开始上报：</p>\n    <div class=\"onecmd\">\n      <pre class=\"code\" id=\"oneCmdText\">")}${esc(oneCmd)}${tr("</pre>\n      <button class=\"btn primary\" id=\"copyCmd\" type=\"button\">复制命令</button>\n    </div>\n    <p class=\"modal-sub\" id=\"agentDirCheck\" hidden></p>\n    <p class=\"modal-sub\" id=\"tlsPinLine\" hidden></p>\n    <p class=\"modal-sub\" data-s=\"margin-top:10px\">脚本会自动识别架构（amd64/arm64）；明文 HTTP 场景需显式加 --allow-insecure（上方命令已按当前地址自动补上）才会继续安装。约 30 秒后面板即可看到该节点。</p>\n    ")}${insecure ? tr("<p class=\"modal-sub\" data-s=\"color:var(--warn)\">注意：控制端当前是明文 HTTP，节点令牌会在链路上明文传输。长期使用建议上 TLS 或保持隧道。</p>") : ''}${tr("\n    <details data-s=\"margin-top:12px\">\n      <summary class=\"modal-sub\" data-s=\"cursor:pointer\">手动安装（备选）</summary>\n      <pre class=\"code\" data-s=\"margin-top:8px\">")}${esc(manual)}</pre>
+  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:640px\">\n    <div class=\"modal-title\">节点接入 · ")}${esc(node.name || node.id)}${tr("</div>\n    <p class=\"modal-sub\">在目标服务器的 root shell 里执行这一行，Agent 会自动下载、注册为 systemd 服务并开始上报：</p>\n    <div class=\"onecmd\">\n      <pre class=\"code\" id=\"oneCmdText\">")}${esc(oneCmd)}${tr("</pre>\n      <button class=\"btn primary\" id=\"copyCmd\" type=\"button\">复制命令</button>\n    </div>\n    <p class=\"modal-sub\" id=\"agentDirCheck\" hidden></p>\n    <p class=\"modal-sub\" id=\"tlsPinLine\" hidden></p>\n    <p class=\"modal-sub\" data-s=\"margin-top:10px\">脚本会自动识别架构（amd64/arm64）；明文 HTTP 场景需显式加 --allow-insecure（上方命令已按当前地址自动补上）才会继续安装。约 30 秒后面板即可看到该节点。</p>\n    ")}<div class="field" data-s="margin-top:12px">
+      <span class="field-label">${esc(tr("Windows（PowerShell 5.1+，管理员）"))}</span>
+      <pre class="code" id="winCmdText" data-s="max-height:120px;overflow:auto;word-break:break-all">${esc(tr("正在生成 Windows 接入命令…"))}</pre>
+      <button class="btn" id="copyWinCmd" type="button">${esc(tr("复制 Windows 命令"))}</button>
+    </div>
+    ${insecure ? tr("<p class=\"modal-sub\" data-s=\"color:var(--warn)\">注意：控制端当前是明文 HTTP，节点令牌会在链路上明文传输。长期使用建议上 TLS 或保持隧道。</p>") : ''}${tr("\n    <details data-s=\"margin-top:12px\">\n      <summary class=\"modal-sub\" data-s=\"cursor:pointer\">手动安装（备选）</summary>\n      <pre class=\"code\" data-s=\"margin-top:8px\">")}${esc(manual)}</pre>
       <pre class="code" id="manualCfg">${esc(cfg)}${tr("</pre>\n    </details>\n    <p class=\"modal-sub\" data-s=\"color:var(--warn)\">令牌等同于该节点的上报凭据：轮换后旧令牌立即失效，需同步更新 agent.json 并重启 Agent。</p>\n    <div class=\"form-actions\">\n      <button class=\"btn danger\" id=\"rotateTok\" type=\"button\">轮换令牌</button>\n      <button class=\"btn primary\" id=\"dlgOk\">完成</button>\n    </div>\n  </div>")}`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
@@ -177,6 +196,32 @@ export function showAgentConfig(node) {
       toast(tr("已选中命令文本，请 Ctrl+C 复制"));
     }
   };
+  const winBtn = dlg.querySelector('#copyWinCmd');
+  if (winBtn) {
+    winBtn.onclick = async (ev) => {
+      if (!winCmd) { toast(tr("Windows 接入命令尚未生成"), 'err'); return; }
+      try {
+        await navigator.clipboard.writeText(winCmd);
+        ev.target.textContent = tr("已复制 Windows 接入命令");
+        setTimeout(() => { ev.target.textContent = tr("复制 Windows 命令"); }, 1800);
+      } catch (e) {
+        const range = document.createRange();
+        range.selectNodeContents(dlg.querySelector('#winCmdText'));
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        toast(tr("已选中命令文本，请 Ctrl+C 复制"));
+      }
+    };
+  }
+  adminApi('/api/admin/nodes/' + encodeURIComponent(node.id) + '/install-command?os=windows')
+    .then((r) => {
+      winCmd = (r && r.command) || '';
+      const pre = dlg.querySelector('#winCmdText');
+      if (pre) pre.textContent = winCmd || tr("获取 Windows 接入命令失败");
+    })
+    .catch(() => {
+      const pre = dlg.querySelector('#winCmdText');
+      if (pre) pre.textContent = tr("获取 Windows 接入命令失败");
+    });
   dlg.querySelector('#rotateTok').onclick = async (ev) => {
     if (!(await modalConfirm(tr("轮换节点令牌"),
       tr("确认轮换该节点的令牌？旧令牌会立即失效，现有 Agent 将停止上报，直到更新配置。"),

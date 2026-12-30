@@ -33,6 +33,8 @@ func appBundle(t *testing.T) string {
 		"dist/app-admin-theme.js",
 		"dist/app-statuspage.js",
 		"dist/app-audit.js",
+		"dist/app-gitops.js",
+		"dist/app-sla.js",
 		"dist/app.js",
 	}
 	var b strings.Builder
@@ -70,6 +72,7 @@ func TestAdminBundleIsNativeESM(t *testing.T) {
 		"dist/app-settings-agent.js", "dist/app-settings-panels.js",
 		"dist/app-webhooks.js",
 		"dist/app-statuspage.js", "dist/app-audit.js", "dist/app.js",
+		"dist/app-gitops.js", "dist/app-sla.js",
 	} {
 		b, err := assets.ReadFile(n)
 		if err != nil {

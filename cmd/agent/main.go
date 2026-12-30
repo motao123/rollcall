@@ -7,8 +7,10 @@
 //   - 只读 /proc、/etc/os-release 与 statfs → 不触碰用户数据
 //
 // 自更新是唯一会修改自身二进制的功能，且必须在本机配置中显式开启：
-// 只拉取 Ed25519 签名清单、校验 SHA-256，替换自身后用 syscall.Exec 重启，
-// 不经过 shell，也不执行清单以外的任何程序。
+// 只拉取 Ed25519 签名清单、校验 SHA-256 与可执行格式（Linux ELF / Windows PE），
+// Linux 用 syscall.Exec 原地重启，Windows 由同目录的内部 helper 在旧进程退出后
+// 替换 exe 并拉起新版本（启动失败时用 .prev 回滚）。全程不经过 shell、不 import
+// os/exec，也不执行清单以外的任何程序。
 //
 // 验证方式见 internal/collect/collect_linux.go 顶部注释与 README 第一节。
 // 要点：用 `go list -deps ./cmd/agent` 看依赖、用**未剥离**二进制的
@@ -153,11 +155,19 @@ func nicSetFingerprint(nics []model.NICInfo) string {
 }
 
 func main() {
+	// 内部更新 helper 模式：必须在 flag.Parse 之前处理。它只由本机
+	// ApplyAndRestart 以内部参数拉起（不出现在 -h 里），不读配置、不联网、
+	// 只操作自身所在目录的 Agent exe（见 internal/selfupdate/helper_windows.go）。
+	if selfupdate.IsHelperInvocation(os.Args) {
+		os.Exit(selfupdate.RunHelper(os.Args))
+	}
+
 	cfgPath := flag.String("config", "./agent.json", "配置文件路径")
 	once := flag.Bool("once", false, "只采集并上报一次（用于验证连通性）")
 	allowInsecure := flag.Bool("allow-insecure", false, "允许用明文 HTTP 连接非本机服务端（节点令牌会明文传输）")
-	rollback := flag.Bool("rollback", false, "恢复 .prev 备份的上一版本并重启（手动回滚）")
+	rollback := flag.Bool("rollback", false, "恢复 .prev 备份的上一版本并重启（手动回滚，Linux / Windows）")
 	updateNow := flag.Bool("update-now", false, "立即检查并安装更新后退出（需在配置中启用 update）")
+	logFile := flag.String("log-file", "", "把日志追加写入该文件（Windows 计划任务/无控制台运行时建议指定）")
 	showVersion := flag.Bool("version", false, "打印版本后退出")
 	flag.Parse()
 
@@ -165,10 +175,19 @@ func main() {
 		fmt.Printf("rollcall-agent %s\n", version.Version)
 		return
 	}
+	if *logFile != "" {
+		f, err := os.OpenFile(*logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			log.Fatalf("打开日志文件失败: %v", err)
+		}
+		defer f.Close()
+		// 同时写 stderr 与文件；stderr 不可用（计划任务/无控制台）时不能拖累文件。
+		log.SetOutput(teeWriter{os.Stderr, f})
+	}
 	if !collect.Supported() {
 		log.Printf("⚠ 当前平台 %s 暂无真实采集实现，采集指标将全部为 0；支持 Linux / Windows / macOS / FreeBSD", runtime.GOOS)
-	} else if runtime.GOOS != "linux" {
-		log.Printf("当前平台 %s：核心指标采集已启用（自更新与 -rollback 仅 Linux 可用）", runtime.GOOS)
+	} else if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		log.Printf("当前平台 %s：核心指标采集已启用（自更新与 -rollback 仅 Linux / Windows 可用）", runtime.GOOS)
 	}
 
 	exePath, exeErr := os.Executable()
@@ -176,8 +195,54 @@ func main() {
 		log.Printf("⚠ 无法定位可执行文件，自更新与回滚不可用: %v", exeErr)
 		exePath = ""
 	}
-	if runtime.GOOS == "linux" && exePath != "" {
+	// 自更新/回滚支持矩阵：Linux 与 Windows；macOS / FreeBSD 保持手动替换。
+	updateSupported := runtime.GOOS == "linux" || runtime.GOOS == "windows"
+
+	// 单实例保护（仅 Windows 常驻模式；-once / -update-now / -rollback 各自处理）。
+	// 必须在 HandleStartup 之前取得：开机时计划任务若与 helper 拉起的新实例撞车，
+	// 后启动的那份要在计数启动次数/清理标记之前就退出，不能把「重复启动」算成
+	// 新版本启动失败。回滚 reexec 前会显式释放，让恢复后的进程能取得互斥量。
+	var releaseInstance func()
+	if runtime.GOOS == "windows" && exePath != "" && !*once && !*updateNow && !*rollback {
+		release, existed, err := acquireInstance(exePath)
+		if err != nil {
+			log.Printf("⚠ 单实例检查不可用（可能存在重复实例风险）: %v", err)
+		} else if existed {
+			log.Printf("已有 Agent 实例在运行（%s），本次启动退出", exePath)
+			return
+		} else {
+			releaseInstance = release
+			defer func() {
+				if releaseInstance != nil {
+					releaseInstance()
+				}
+			}()
+		}
+	}
+
+	if updateSupported && exePath != "" {
 		if *rollback {
+			if runtime.GOOS == "windows" {
+				// 先确认没有正在运行的实例：否则 .prev 换入后新进程会被单实例
+				// 互斥量挡住，而旧进程仍在跑旧映像，留下一个「看似回滚了」的假象。
+				release, existed, err := acquireInstance(exePath)
+				if err != nil {
+					log.Fatalf("回滚前检查运行实例失败: %v", err)
+				}
+				if existed {
+					log.Fatal("检测到 Agent 正在运行：请先停止计划任务/现有进程（Stop-ScheduledTask -TaskName RollcallAgent），再执行 -rollback")
+				}
+				if err := selfupdate.ManualRollback(exePath, version.Version); err != nil {
+					release()
+					log.Fatalf("回滚失败: %v", err)
+				}
+				log.Printf("已恢复上一版本，重新启动…")
+				release() // 释放互斥量，让恢复后的新进程能取得它
+				if err := reexec(exePath, stripFlag(os.Args, "-rollback")); err != nil {
+					log.Fatalf("重启失败: %v", err)
+				}
+				return
+			}
 			if err := selfupdate.ManualRollback(exePath, version.Version); err != nil {
 				log.Fatalf("回滚失败: %v", err)
 			}
@@ -193,13 +258,23 @@ func main() {
 		}
 		if rolledBack {
 			log.Printf("新版本连续 %d 次启动未稳定，已回滚到上一版本", selfupdate.MaxStartupAttempts)
+			// 释放单实例互斥量，恢复后的旧版本进程才能取得它。
+			if releaseInstance != nil {
+				releaseInstance()
+				releaseInstance = nil
+			}
 			if err := reexec(exePath, os.Args); err != nil {
 				log.Fatalf("重启失败: %v", err)
 			}
 			return
 		}
+		if runtime.GOOS == "windows" {
+			// 清理上一轮更新/回滚留下的 .failed-*、旧 helper 副本等；
+			// .prev 与 .update-pending 保留（手动回滚与失败版本冷却依赖它们）。
+			selfupdate.CleanupStaleFiles(exePath)
+		}
 	} else if *rollback {
-		log.Fatal("-rollback 仅支持 Linux")
+		log.Fatal("-rollback 仅支持 Linux / Windows，且需要可定位的可执行文件")
 	}
 
 	cfg, err := loadConfig(*cfgPath)
@@ -217,8 +292,8 @@ func main() {
 
 	var updater *selfupdate.Updater
 	if cfg.Update.Enabled {
-		if runtime.GOOS != "linux" || exePath == "" {
-			log.Fatal("自更新仅支持 Linux 且需要可定位的可执行文件（macOS / FreeBSD 请手动替换二进制）")
+		if !updateSupported || exePath == "" {
+			log.Fatal("自更新仅支持 Linux / Windows 且需要可定位的可执行文件（macOS / FreeBSD 请手动替换二进制）")
 		}
 		updater, err = selfupdate.New(cfg.Update.ManifestURL, cfg.Update.PublicKey, *allowInsecure)
 		if err != nil {
@@ -249,17 +324,33 @@ func main() {
 		if err != nil {
 			return false, err
 		}
-		if err := selfupdate.Apply(exePath, path, m.Version); err != nil {
+		if err := selfupdate.ApplyAndRestart(exePath, path, m.Version, os.Args); err != nil {
 			_ = os.Remove(path)
 			return false, err
 		}
-		log.Printf("已安装 Agent %s，上一版本备份为 %s", m.Version, selfupdate.BackupPath(exePath))
+		if runtime.GOOS == "windows" {
+			log.Printf("已下载并校验 Agent %s，正在切换到新版本（上一版本备份为 %s）", m.Version, selfupdate.BackupPath(exePath))
+		} else {
+			log.Printf("已安装 Agent %s，上一版本备份为 %s", m.Version, selfupdate.BackupPath(exePath))
+		}
 		return true, nil
 	}
 
 	if *updateNow {
 		if updater == nil {
 			log.Fatal("-update-now 需要在配置中启用 update")
+		}
+		if runtime.GOOS == "windows" && exePath != "" {
+			// 与常驻实例互斥：运行中的实例正持有 exe，-update-now 退出后 helper
+			// 换入新版本会与旧实例的映像/重启逻辑打架。要求先停计划任务。
+			release, existed, err := acquireInstance(exePath)
+			if err != nil {
+				log.Fatalf("检查运行实例失败: %v", err)
+			}
+			if existed {
+				log.Fatal("检测到 Agent 正在运行：请先停止计划任务（Stop-ScheduledTask -TaskName RollcallAgent）或等待自动更新，再执行 -update-now")
+			}
+			defer release()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		updated, err := checkAndApply(ctx)
@@ -573,6 +664,19 @@ func flagKey(arg string) string {
 		s = s[:i]
 	}
 	return s
+}
+
+// teeWriter 把日志同时写到 stderr 与 -log-file 指定的文件。
+// 计划任务/无控制台启动时 stderr 句柄可能不可用：写 stderr 失败不能拖累文件，
+// 因此只有文件写入失败才向上返回错误。
+type teeWriter struct {
+	stderr io.Writer
+	file   io.Writer
+}
+
+func (t teeWriter) Write(p []byte) (int, error) {
+	_, _ = t.stderr.Write(p)
+	return t.file.Write(p)
 }
 
 func pct(used, total uint64) float64 {

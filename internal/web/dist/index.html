@@ -57,6 +57,10 @@
       <span>告警</span>
       <span class="nav-count" id="navAlertCount" hidden>0</span>
     </a>
+    <a class="nav-item nav-more-target" data-route="sla" href="#/sla" aria-label="可用率报表">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>
+      <span>可用率报表</span>
+    </a>
 
     <div class="nav-label">资产管理</div>
     <a class="nav-item" data-route="assets" href="#/assets" aria-label="台账">
@@ -69,6 +73,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
       <span>状态页</span>
     </a>
+    <a class="nav-item nav-more-target" data-route="gitops" href="#/gitops" aria-label="声明式配置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h2M16 4h2a2 2 0 012 2v12a2 2 0 01-2 2h-2"/><path d="M9 9l-2 3 2 3M15 9l2 3-2 3"/></svg>
+      <span>声明式配置</span>
+    </a>
     <a class="nav-item nav-more-target" data-route="audit" href="#/audit" aria-label="审计">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l1 2h3a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h3l1-2z"/><path d="M8 11h8M8 15h5"/></svg>
       <span>审计</span>
@@ -77,8 +85,8 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1A1.7 1.7 0 007 19.4a1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H1a2 2 0 110-4h.1A1.7 1.7 0 002.6 9a1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H7a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
       <span>设置</span>
     </a>
-    <!-- 移动端底部栏：低频三项（状态页/审计/设置）收进「更多」浮层，
-         375px 宽度下每项不再被压到 41px。桌面端此按钮隐藏、三项照常显示。 -->
+    <!-- 移动端底部栏：低频项（可用率报表/状态页/声明式配置/审计/设置）收进「更多」浮层，
+         375px 宽度下每项不再被压到 41px。桌面端此按钮隐藏、这些项照常显示。 -->
     <button type="button" class="nav-item nav-more-btn" id="navMoreBtn" aria-haspopup="true"
       aria-expanded="false" aria-controls="navMoreMenu" aria-label="更多页面">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
@@ -151,7 +159,9 @@
 
 <!-- 移动端「更多」浮层：仅 ≤720px 且点开时显示（样式在 style.css 的移动端段） -->
 <div class="nav-more-menu" id="navMoreMenu" role="menu" aria-label="更多页面" hidden>
+  <a class="nav-more-item" role="menuitem" data-more-route="sla" href="#/sla">可用率报表</a>
   <a class="nav-more-item" role="menuitem" data-more-route="statuspage" href="#/statuspage">状态页</a>
+  <a class="nav-more-item" role="menuitem" data-more-route="gitops" href="#/gitops">声明式配置</a>
   <a class="nav-more-item" role="menuitem" data-more-route="audit" href="#/audit">审计</a>
   <a class="nav-more-item" role="menuitem" data-more-route="settings" href="#/settings">设置</a>
 </div>

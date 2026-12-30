@@ -313,6 +313,10 @@ func TestEveryReadonlyLegacyRouteHasV1Counterpart(t *testing.T) {
 		"/api/assets":           "/api/v1/assets",
 		"/api/renewals":         "/api/v1/renewals",
 		"/api/compare":          "/api/v1/compare",
+		// SLA：v1 对应实现提供同一 JSON 报表；CSV/HTML 是同一报表的导出表示。
+		"/api/sla":      "/api/v1/sla",
+		"/api/sla.csv":  "/api/v1/sla",
+		"/api/sla.html": "/api/v1/sla",
 	}
 	for legacy, v1 := range pairs {
 		if lv, ok := routes[legacy]; !ok || lv != authReadonly {

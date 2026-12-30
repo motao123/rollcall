@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/sanitize"
@@ -192,16 +193,34 @@ func kvUint(path, key string) (uint64, bool) {
 	return 0, false
 }
 
-// containerMeta 是 Docker 容器配置里面板需要的两项。
+// containerMeta 是 Docker 容器配置里面板与生命周期差分需要的字段。
+// StartedAt/RestartCount 来自 State：旧版 Agent 不上报（零值），服务端据此
+// 只做能力内可判定的生命周期判断。
+//
+// modNS/size 是 config.v2.json 的 stat 指纹（不序列化、仅进程内缓存用）：
+// 容器名/镜像在容器 ID 存活期内不变，但 State（启动时间、重启次数）会随
+// 重启变化，所以缓存不能永久命中，文件变化时必须重读。
 type containerMeta struct {
-	Name  string
-	Image string
+	Name         string
+	Image        string
+	StartedAt    int64 // Unix 秒；0 表示未知（旧 Agent 或从未启动）
+	RestartCount int
+	modNS        int64
+	size         int64
 }
 
-// readContainerMeta 读取 Docker 的容器配置（config.v2.json）取名称与镜像。
+// maxContainerStartedAt 是 StartedAt 的合理上限（9999-12-31T23:59:59Z）。
+// 超出视为损坏读数，按未知处理；Docker 未启动的容器会写 0001-01-01，
+// 解析出的 Unix 秒为负数，同样按未知（0）处理。
+const maxContainerStartedAt = 253402300799
+
+// readContainerMeta 读取 Docker 的容器配置（config.v2.json）取名称、镜像与
+// 生命周期基线（State.StartedAt / State.RestartCount）。StartedAt 是
+// RFC3339Nano，转成 Unix 秒；解析失败或非法值按 0（未知）处理。
 // 读不到（权限不足/非 Docker 运行时/文件损坏）返回空值，调用方回退到短 ID。
-// 只解析需要的字段，且由 containerTracker 缓存：该文件可能很大（含完整环境变量
-// 与挂载配置），没必要每次采集都整份读取。
+// 只解析需要的字段，且由 containerTracker 按文件指纹缓存：该文件可能很大
+// （含完整环境变量与挂载配置），没必要每次采集都整份读取；但文件被 Docker
+// 改写（容器重启/状态变化）时必须重读，否则会漏报重启。
 func readContainerMeta(dir, id string) containerMeta {
 	b, err := os.ReadFile(filepath.Join(dir, id, "config.v2.json"))
 	if err != nil {
@@ -212,14 +231,59 @@ func readContainerMeta(dir, id string) containerMeta {
 		Config struct {
 			Image string `json:"Image"`
 		} `json:"Config"`
+		State struct {
+			StartedAt    string `json:"StartedAt"`
+			RestartCount int    `json:"RestartCount"`
+		} `json:"State"`
 	}
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return containerMeta{}
 	}
-	return containerMeta{
+	m := containerMeta{
 		Name:  sanitize.Text(strings.TrimPrefix(cfg.Name, "/"), containerNameMax),
 		Image: sanitize.Text(cfg.Config.Image, containerImageMax),
 	}
+	if ts, ok := parseContainerStartedAt(cfg.State.StartedAt); ok {
+		m.StartedAt = ts
+	}
+	if rc := cfg.State.RestartCount; rc > 0 {
+		// 异常大值同样按损坏读数截断，避免进入告警文案/差值计算时失真。
+		const maxRestartCount = 1 << 30
+		if rc > maxRestartCount {
+			rc = maxRestartCount
+		}
+		m.RestartCount = rc
+	}
+	return m
+}
+
+// parseContainerStartedAt 解析 Docker 的 State.StartedAt（RFC3339Nano）为 Unix 秒。
+// 空串、格式错误、零值时间（0001-01-01）与超出合理范围的时间都返回 ok=false。
+func parseContainerStartedAt(s string) (int64, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return 0, false
+	}
+	sec := t.Unix()
+	if sec <= 0 || sec > maxContainerStartedAt {
+		return 0, false
+	}
+	return sec, true
+}
+
+// containerConfigStamp 返回 config.v2.json 的修改时间（纳秒）与大小。
+// ok=false 表示文件当前不可读：调用方应沿用已有缓存（Docker 重写文件或
+// 权限瞬时变化时，不把容器名退化回短 ID，也不把旧基线当成新变化）。
+func containerConfigStamp(dockerRoot, id string) (modNS, size int64, ok bool) {
+	fi, err := os.Stat(filepath.Join(dockerRoot, id, "config.v2.json"))
+	if err != nil || fi.IsDir() {
+		return 0, 0, false
+	}
+	return fi.ModTime().UnixNano(), fi.Size(), true
 }
 
 // containerCPUState 是上一次采样用于计算 CPU% 的累计用量与采样时刻。
@@ -238,11 +302,22 @@ type containerTracker struct {
 }
 
 // sample 采集一次容器摘要（最多 maxContainers 个，按内存倒序）。
+// 与 sampleWithTotal 等价但丢弃总数，保留给只关心列表的调用方/测试。
+func (t *containerTracker) sample(root, dockerRoot string, nowNS int64) []model.ContainerInfo {
+	out, _ := t.sampleWithTotal(root, dockerRoot, nowNS)
+	return out
+}
+
+// sampleWithTotal 采集一次容器摘要（最多 maxContainers 个，按内存倒序）以及
+// 截断前实际采集到的运行容器总数 ContainerTotal。
+//
+// 总数用于服务端生命周期差分：只有总数下降才判定「容器消失」，从而避免把
+// 「内存排名跌出前 12」误报为容器消失；旧 Agent 不上报该字段（零值）。
 //
 // CPU% 用两次采集间的 usage_usec 增量除以墙钟间隔得到：100 = 占满 1 个核，
 // 与 docker stats 同口径（可超过 100%）。首次采集没有基线 → 0；
 // 计数器回退（容器重建/热迁移）那一轮同样按 0 计，不产出负值或天文数字。
-func (t *containerTracker) sample(root, dockerRoot string, nowNS int64) []model.ContainerInfo {
+func (t *containerTracker) sampleWithTotal(root, dockerRoot string, nowNS int64) ([]model.ContainerInfo, int) {
 	groups := findContainerCgroups(root)
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -250,7 +325,7 @@ func (t *containerTracker) sample(root, dockerRoot string, nowNS int64) []model.
 		// 容器全部退出后清空基线与缓存，避免长期运行时 map 随容器重建无限增长。
 		t.prev = nil
 		t.meta = nil
-		return nil
+		return nil, 0
 	}
 	if t.prev == nil {
 		t.prev = map[string]containerCPUState{}
@@ -281,13 +356,29 @@ func (t *containerTracker) sample(root, dockerRoot string, nowNS int64) []model.
 			}
 		}
 		next[g.id] = containerCPUState{usageUsec: s.usageUsec, atNS: nowNS}
-		m, cached := t.meta[g.id]
-		if !cached {
-			m = readContainerMeta(dockerRoot, g.id)
+		// 元数据与生命周期字段一起缓存，但按 config.v2.json 的 stat 指纹
+		// 失效：容器重启会改写 State（StartedAt/RestartCount），永久缓存
+		// 会漏掉重启。若文件在两次采样之间不可读，沿用旧缓存，下一轮再试。
+		cachedMeta, cached := t.meta[g.id]
+		m := cachedMeta
+		needRead := !cached
+		if cached {
+			if mod, size, ok := containerConfigStamp(dockerRoot, g.id); ok && (mod != cachedMeta.modNS || size != cachedMeta.size) {
+				needRead = true
+			}
+		}
+		if needRead {
+			fresh := readContainerMeta(dockerRoot, g.id)
 			// 只缓存成功读到的元数据：首次失败（Docker 正在启动/权限暂缺）
 			// 下一轮还会重试，不会永久退化成短 ID。
-			if m.Name != "" || m.Image != "" {
+			if fresh.Name != "" || fresh.Image != "" {
+				if mod, size, ok := containerConfigStamp(dockerRoot, g.id); ok {
+					fresh.modNS, fresh.size = mod, size
+				}
+				m = fresh
 				t.meta[g.id] = m
+			} else if !cached {
+				m = fresh
 			}
 		}
 		name := m.Name
@@ -295,14 +386,16 @@ func (t *containerTracker) sample(root, dockerRoot string, nowNS int64) []model.
 			name = short
 		}
 		out = append(out, model.ContainerInfo{
-			ID:       short,
-			Name:     name,
-			Image:    m.Image,
-			CPUPct:   pct,
-			MemUsed:  s.memUsed,
-			MemLimit: s.memLimit,
-			Pids:     s.pids,
-			OOMKills: s.oomKills,
+			ID:           short,
+			Name:         name,
+			Image:        m.Image,
+			CPUPct:       pct,
+			MemUsed:      s.memUsed,
+			MemLimit:     s.memLimit,
+			Pids:         s.pids,
+			OOMKills:     s.oomKills,
+			StartedAt:    m.StartedAt,
+			RestartCount: m.RestartCount,
 		})
 	}
 	t.prev = next
@@ -324,8 +417,10 @@ func (t *containerTracker) sample(root, dockerRoot string, nowNS int64) []model.
 		}
 		return out[i].Name < out[j].Name
 	})
+	// total 必须在截断前统计：它代表实际运行容器数，列表只是按内存倒序的前 12。
+	total := len(out)
 	if len(out) > maxContainers {
 		out = out[:maxContainers]
 	}
-	return out
+	return out, total
 }

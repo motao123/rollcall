@@ -331,6 +331,17 @@ func (s *Store) ImportConfig(raw []byte) error {
 			delete(s.svcRes, id)
 		}
 	}
+	// 容器生命周期基线与事件属于运行态派生数据，不在配置备份内；恢复后
+	// 整体清空，由下一次上报重建基线，避免恢复含同 ID 节点时旧快照/事件
+	// 复活造成误报或漏报。
+	s.lifecycle = map[string]*model.ContainerLifecycle{}
+	// 服务 SLA 小时汇总也不在配置备份内：移除导入后已不存在的服务，
+	// 防止后续复用同一服务 ID 时继承旧 SLA 历史；仍存在的服务保留本机汇总。
+	for id := range s.svcSLA {
+		if _, ok := services[id]; !ok {
+			delete(s.svcSLA, id)
+		}
+	}
 	now := time.Now().Unix()
 	for _, a := range s.alerts {
 		if a.ResolvedAt != 0 {

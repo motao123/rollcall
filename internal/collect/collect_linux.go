@@ -319,13 +319,24 @@ func (c *Collector) Collect() model.Metrics {
 		m.Temps = temps
 	}
 
+	// 风扇转速（hwmon，只读 sysfs）与 ZFS 池健康/容量（/proc/spl/kstat/zfs +
+	// /proc/mounts + statfs，不调用 zpool 等外部命令）。没有风扇、未使用 ZFS
+	// 或读不到时字段整体缺席；两者各自容错，任何读失败都不阻断主采集。
+	if fans := readFans(); len(fans) > 0 {
+		m.Fans = fans
+	}
+	if pools := readZFSPools(); len(pools) > 0 {
+		m.ZFSPools = pools
+	}
+
 	// 磁盘 IO 累计扇区数与多挂载点
 	m.DiskReadBytes, m.DiskWriteBytes = readDiskIO()
 	m.Mounts = readMounts()
 
 	// Docker 容器摘要（cgroup v2 + Docker 元数据，只读；非 cgroup v2 或没有
-	// 容器时为空，字段整体缺席）。
-	m.Containers = c.containers.sample(cgroupRootDir, dockerContainersRoot, nowNS())
+	// 容器时为空，字段整体缺席）。ContainerTotal 是截断为前 12 之前的实际
+	// 运行容器总数，供服务端生命周期差分区分「容器消失」与「跌出前 12」。
+	m.Containers, m.ContainerTotal = c.containers.sampleWithTotal(cgroupRootDir, dockerContainersRoot, nowNS())
 
 	// 磁盘健康（SMART / NVMe，只读 ioctl，不调用外部命令；虚拟盘或权限不足时为空）。
 	m.Disks = readSMARTDisks()
@@ -494,6 +505,16 @@ func DetectCaps() []string {
 	// 文件不存在才意味着这台机器根本没法采集压力指标。
 	if _, err := os.Stat(procPressureDir + "/cpu"); err == nil {
 		caps = append(caps, "psi")
+	}
+	// fans：至少一个可读且有效的 hwmon 风扇转速（文件存在但恒 0 / 不可读不算，
+	// 与 Collect 丢弃无效读数的口径一致：读不到就不宣称能力）。
+	if fansCapable() {
+		caps = append(caps, "fans")
+	}
+	// zfs：至少一个 ZFS 池的 state 文件可读且状态可识别。仅挂载、读不到
+	// state 的池既不出现在 ZFS 列表里，也不宣称能力，避免误报池故障。
+	if zfsCapable() {
+		caps = append(caps, "zfs")
 	}
 	return caps
 }

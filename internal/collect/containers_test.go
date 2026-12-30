@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/motao123/rollcall/internal/model"
 )
@@ -47,6 +48,14 @@ func writeContainerMeta(t *testing.T, dockerRoot, id, name, image string) {
 	t.Helper()
 	writeFixtureFile(t, filepath.Join(dockerRoot, id, "config.v2.json"),
 		`{"Name":"`+name+`","Config":{"Image":"`+image+`"}}`)
+}
+
+// writeContainerMetaState 写入带 Docker State（StartedAt/RestartCount）的 config.v2.json。
+func writeContainerMetaState(t *testing.T, dockerRoot, id, name, image, startedAt string, restartCount int) {
+	t.Helper()
+	writeFixtureFile(t, filepath.Join(dockerRoot, id, "config.v2.json"),
+		`{"Name":"`+name+`","Config":{"Image":"`+image+`"},"State":{"StartedAt":"`+startedAt+
+			`","RestartCount":`+strconv.Itoa(restartCount)+`}}`)
 }
 
 func TestIsContainerID(t *testing.T) {
@@ -178,6 +187,143 @@ func TestReadContainerMeta(t *testing.T) {
 	writeFixtureFile(t, filepath.Join(root, ctID3, "config.v2.json"), "{not json")
 	if m := readContainerMeta(root, ctID3); m.Name != "" || m.Image != "" {
 		t.Errorf("坏 JSON 应返回空元数据: %+v", m)
+	}
+}
+
+// TestReadContainerMetaLifecycle 覆盖 Docker State.StartedAt（RFC3339Nano，转 Unix 秒）
+// 与 State.RestartCount 的解析与异常值处理；旧配置缺 State 时保持零值。
+func TestReadContainerMetaLifecycle(t *testing.T) {
+	root := t.TempDir()
+	writeContainerMetaState(t, root, ctID1, "/web", "nginx:1.27", "2026-12-30T12:34:56.123456789Z", 3)
+	m := readContainerMeta(root, ctID1)
+	want := time.Date(2026, 12, 30, 12, 34, 56, 0, time.UTC).Unix()
+	if m.StartedAt != want {
+		t.Errorf("StartedAt 应解析为 %d，实际 %d", want, m.StartedAt)
+	}
+	if m.RestartCount != 3 {
+		t.Errorf("RestartCount 应为 3，实际 %d", m.RestartCount)
+	}
+
+	// 带时区偏移的 RFC3339 同样可解析；小数秒被截到秒（Unix 秒口径）。
+	writeContainerMetaState(t, root, ctID2, "/api", "app:v1", "2026-12-30T20:00:00.999999999+08:00", 1)
+	m2 := readContainerMeta(root, ctID2)
+	if want2 := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC).Unix(); m2.StartedAt != want2 {
+		t.Errorf("带偏移的 StartedAt 应解析为 %d，实际 %d", want2, m2.StartedAt)
+	}
+	if m2.RestartCount != 1 {
+		t.Errorf("RestartCount 应为 1，实际 %d", m2.RestartCount)
+	}
+
+	// Docker 未启动的容器写零值时间；负的 RestartCount 与无法解析的时间都按 0（未知）。
+	for i, tc := range []struct {
+		startedAt string
+		restarts  int
+	}{
+		{"0001-01-01T00:00:00Z", 0},
+		{"not-a-time", 2},
+		{"", -5},
+		{"0001-01-01T00:00:00Z", -1},
+	} {
+		id := fmt.Sprintf("%064x", 900+i)
+		writeContainerMetaState(t, root, id, "/bad", "img", tc.startedAt, tc.restarts)
+		got := readContainerMeta(root, id)
+		if got.StartedAt != 0 {
+			t.Errorf("case %d: 非法 StartedAt %q 应为 0，实际 %d", i, tc.startedAt, got.StartedAt)
+		}
+		wantRC := tc.restarts
+		if wantRC < 0 {
+			wantRC = 0
+		}
+		if got.RestartCount != wantRC {
+			t.Errorf("case %d: RestartCount 应为 %d，实际 %d", i, wantRC, got.RestartCount)
+		}
+	}
+
+	// 旧格式配置（无 State）与缺文件：StartedAt/RestartCount 为零值。
+	writeContainerMeta(t, root, ctID3, "/old", "nginx:1.20")
+	if got := readContainerMeta(root, ctID3); got.StartedAt != 0 || got.RestartCount != 0 {
+		t.Errorf("旧配置缺 State 应为零值: %+v", got)
+	}
+}
+
+// TestContainerTrackerLifecycleAndTotal 覆盖：总数在截断前统计、State 随 config 改写
+// 刷新（不能因元数据缓存永久命中而漏报重启），以及容器全部退出后总数回到 0。
+func TestContainerTrackerLifecycleAndTotal(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFile(t, filepath.Join(root, "cgroup.controllers"), "cpu memory\n")
+	dockerRoot := t.TempDir()
+	base := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	for i := 1; i <= 14; i++ {
+		id := fmt.Sprintf("%012x", i) // 12 位短 ID，保持各容器 ID 前缀互不相同
+		writeContainerCgroup(t, filepath.Join(root, "docker", id),
+			uint64(i)*1_000_000, uint64(i)*1024*1024, 0, 1, 0, "max\n")
+		writeContainerMetaState(t, dockerRoot, id, fmt.Sprintf("/c%02d", i), "img:latest",
+			base.Add(time.Duration(i)*time.Minute).Format(time.RFC3339Nano), 0)
+	}
+	var tr containerTracker
+	t0 := int64(1_000_000_000_000)
+	got, total := tr.sampleWithTotal(root, dockerRoot, t0)
+	if len(got) != maxContainers {
+		t.Fatalf("列表应截断为 %d 个，实际 %d", maxContainers, len(got))
+	}
+	if total != 14 {
+		t.Fatalf("ContainerTotal 应为截断前的 14，实际 %d", total)
+	}
+	// 内存倒序：第 14 个容器排第一，它带 StartedAt；列表截断保留内存最大的 12 个（3..14）。
+	if got[0].Name != "c14" || got[0].StartedAt != base.Add(14*time.Minute).Unix() {
+		t.Fatalf("首项应为 c14 且带 StartedAt，实际 %+v", got[0])
+	}
+	for _, c := range got {
+		if c.StartedAt <= 0 {
+			t.Errorf("新 Agent 容器应带上 StartedAt: %+v", c)
+		}
+	}
+
+	// 改写 c14 的 State：StartedAt 前移 1 小时（重启）、RestartCount 增到 2。
+	// 同时让 c13 的 RestartCount 增加（StartedAt 不变）：两种重启信号都要能刷新。
+	id14, id13 := fmt.Sprintf("%012x", 14), fmt.Sprintf("%012x", 13)
+	cfg14 := filepath.Join(dockerRoot, id14, "config.v2.json")
+	writeContainerMetaState(t, dockerRoot, id14, "/c14", "img:latest",
+		base.Add(-time.Hour).Format(time.RFC3339Nano), 2)
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(cfg14, future, future); err != nil {
+		t.Fatal(err)
+	}
+	writeContainerMetaState(t, dockerRoot, id13, "/c13", "img:latest",
+		base.Add(13*time.Minute).Format(time.RFC3339Nano), 1)
+	got2, total2 := tr.sampleWithTotal(root, dockerRoot, t0+int64(10*time.Second))
+	if total2 != 14 {
+		t.Fatalf("ContainerTotal 应保持 14，实际 %d", total2)
+	}
+	byID := map[string]model.ContainerInfo{}
+	for _, c := range got2 {
+		byID[c.ID] = c
+	}
+	c14 := byID[id14]
+	if c14.RestartCount != 2 || c14.StartedAt != base.Add(-time.Hour).Unix() {
+		t.Errorf("config 改写后 c14 的 StartedAt/RestartCount 应刷新，实际 %+v", c14)
+	}
+	c13 := byID[id13]
+	if c13.RestartCount != 1 {
+		t.Errorf("c13 的 RestartCount 应刷新为 1，实际 %+v", c13)
+	}
+
+	// 旧 Agent 配置（无 State）：零值，但仍计入总数。
+	r2 := t.TempDir()
+	writeFixtureFile(t, filepath.Join(r2, "cgroup.controllers"), "cpu memory\n")
+	d2 := t.TempDir()
+	writeContainerCgroup(t, filepath.Join(r2, "docker", ctID1), 1, 1024, 0, 1, 0, "max\n")
+	writeContainerMeta(t, d2, ctID1, "/legacy", "old:1")
+	var tr2 containerTracker
+	lst, tot := tr2.sampleWithTotal(r2, d2, t0)
+	if tot != 1 || len(lst) != 1 || lst[0].StartedAt != 0 || lst[0].RestartCount != 0 {
+		t.Fatalf("旧配置应零值且计入总数: total=%d list=%+v", tot, lst)
+	}
+
+	// 全部退出：列表与总数都为 0。
+	_ = os.RemoveAll(filepath.Join(r2, "docker"))
+	if lst, tot := tr2.sampleWithTotal(r2, d2, t0+1); len(lst) != 0 || tot != 0 {
+		t.Fatalf("无容器时总数应为 0，实际 total=%d list=%+v", tot, lst)
 	}
 }
 

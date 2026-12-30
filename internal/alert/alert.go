@@ -14,6 +14,7 @@ import (
 	"github.com/motao123/rollcall/internal/heartbeat"
 	"github.com/motao123/rollcall/internal/model"
 	"github.com/motao123/rollcall/internal/notify"
+	"github.com/motao123/rollcall/internal/sanitize"
 	"github.com/motao123/rollcall/internal/store"
 )
 
@@ -765,7 +766,7 @@ func (e *Engine) Evaluate() {
 				NodeName:  n.Name,
 				Severity:  rule.Severity,
 				Value:     val,
-				Message:   describe(rule, n.Name, val),
+				Message:   e.describeAlert(rule, n, val, now),
 				StartedAt: first,
 				// 仅供引擎内部判断（离线合并），不出现在 API 里。
 				Metric: rule.Metric,
@@ -1120,6 +1121,16 @@ func (e *Engine) check(rule *model.AlertRule, n *model.Node, now int64) (float64
 		return 0, false // 已离线时不重复触发指标类告警
 	}
 
+	// 容器生命周期 / 主机重启：指标值是「最近 ContainerEventWindow 内的事件数」。
+	// 事件由 store 在 Agent 上报时按节点差分产生；窗口外的旧事件不计入，因此
+	// 事件过期后计数归零、告警自动恢复。无需阈值：只要窗口内有该类事件即触发，
+	// 事件数写入告警 Value 供展示；规则 Duration 仍按引擎既有语义追加持续时间。
+	if model.IsContainerEventType(rule.Metric) {
+		events := e.containerEventsForMetric(nodeID, rule.Metric, now)
+		total := containerEventTotal(events)
+		return float64(total), total > 0
+	}
+
 	var v float64
 	switch rule.Metric {
 	case "cpu":
@@ -1442,9 +1453,183 @@ func metricName(m string) string {
 	return m
 }
 
+// isContainerEventMetric 判断规则是否为容器生命周期/主机重启事件类指标。
+func isContainerEventMetric(m string) bool { return model.IsContainerEventType(m) }
+
+// containerEventsForMetric 返回节点在事件有效窗口内、指定类型的事件（升序）。
+func (e *Engine) containerEventsForMetric(nodeID, metric string, now int64) []model.ContainerEvent {
+	all := e.st.ContainerEvents(nodeID, now-model.ContainerEventWindow)
+	var out []model.ContainerEvent
+	for _, ev := range all {
+		if ev.Type == metric {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+// describeAlert 生成节点类告警的消息：事件类指标需要从窗口内事件构造摘要，
+// 其余指标沿用 describe。
+func (e *Engine) describeAlert(rule *model.AlertRule, n *model.Node, v float64, now int64) string {
+	if isContainerEventMetric(rule.Metric) {
+		return e.describeContainerEvent(rule, n, now)
+	}
+	return describe(rule, n.Name, v)
+}
+
+// eventWindowLabel 是事件窗口的中文可读长度（当前 15 分钟）。
+func eventWindowLabel() string {
+	return humanDur(model.ContainerEventWindow)
+}
+
+// containerEventWeight 是单条事件计入指标值的权重：聚合的「容器消失」事件
+// 代表 Count 个容器，其余事件（含可指认的消失）每条计 1。
+func containerEventWeight(ev *model.ContainerEvent) int {
+	if ev.Count > 1 {
+		return ev.Count
+	}
+	return 1
+}
+
+// containerEventTotal 返回事件集合按权重合计的容器/事件数（即告警指标值）。
+func containerEventTotal(events []model.ContainerEvent) int {
+	total := 0
+	for i := range events {
+		total += containerEventWeight(&events[i])
+	}
+	return total
+}
+
+// alertContainerName 取事件里的容器显示名：优先名称，其次 ID（都做清洗与截断，
+// 容器名来自 Agent 上报，进入通知/面板前必须有界）。空事件返回空串。
+func alertContainerName(ev *model.ContainerEvent) string {
+	name := ev.Name
+	if name == "" {
+		name = ev.ContainerID
+	}
+	if name == "" {
+		return ""
+	}
+	return sanitize.Text(name, 32)
+}
+
+// collectAlertNames 从事件中提取去重后的容器显示名，最多保留 maxAlertEventNames
+// 个，并返回匿名（无名称/ID）事件数与是否截断。
+func collectAlertNames(events []model.ContainerEvent) (names []string, anonymous int, truncated bool) {
+	seen := make(map[string]bool, len(events))
+	for i := range events {
+		name := alertContainerName(&events[i])
+		if name == "" {
+			anonymous += containerEventWeight(&events[i])
+			continue
+		}
+		if seen[name] {
+			continue
+		}
+		if len(names) >= maxAlertEventNames {
+			truncated = true
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	return names, anonymous, truncated
+}
+
+func joinAlertNames(names []string) string {
+	return strings.Join(names, "、")
+}
+
+// describeContainerEvent 构造容器生命周期/主机重启告警文案。
+//
+// 文案只用窗口内的同类事件（与指标值同源），带节点名、容器名与累计值，并
+// 明确标注事件窗口；容器名最多展示 3 个，其余用「等 / 另有 N 个」概括，避免
+// 一次批量消失/重启把通知撑爆。内部用固定句式，英文由 notify.LocalizeMessage
+// 按同句式改写。
+func (e *Engine) describeContainerEvent(rule *model.AlertRule, n *model.Node, now int64) string {
+	events := e.containerEventsForMetric(n.ID, rule.Metric, now)
+	total := containerEventTotal(events)
+	win := eventWindowLabel()
+	node := n.Name
+	switch rule.Metric {
+	case model.ContainerEventHostReboot:
+		if total == 1 {
+			if events[0].Uptime > 0 {
+				return fmt.Sprintf("%s 发生重启（运行时长重置，当前运行 %s；最近 %s 1 次事件）",
+					node, humanDur(int64(events[0].Uptime)), win)
+			}
+			return fmt.Sprintf("%s 发生重启（运行时长重置；最近 %s 1 次事件）", node, win)
+		}
+		if total > 1 {
+			return fmt.Sprintf("%s 发生重启（运行时长重置；最近 %s %d 次事件）", node, win, total)
+		}
+		return fmt.Sprintf("%s 发生重启（运行时长重置）", node)
+
+	case model.ContainerEventMissing:
+		names, anonymous, truncated := collectAlertNames(events)
+		shown := joinAlertNames(names)
+		if truncated {
+			shown += " 等"
+		}
+		if total == 1 && anonymous == 0 && len(names) == 1 {
+			return fmt.Sprintf("%s：容器 %s 消失（最近 %s 1 次事件）", node, names[0], win)
+		}
+		if anonymous == 0 {
+			return fmt.Sprintf("%s：检测到 %d 个容器消失：%s（最近 %s）", node, total, shown, win)
+		}
+		if len(names) == 0 {
+			return fmt.Sprintf("%s：检测到 %d 个容器消失（未在内存前 12 列表中，最近 %s）", node, total, win)
+		}
+		return fmt.Sprintf("%s：检测到 %d 个容器消失：%s（另有 %d 个未在列表中，最近 %s）",
+			node, total, shown, anonymous, win)
+
+	case model.ContainerEventRestart:
+		if total == 1 {
+			name := alertContainerName(&events[0])
+			if name == "" {
+				name = "未知容器"
+			}
+			if events[0].RestartCount > 0 {
+				return fmt.Sprintf("%s：容器 %s 重启（累计重启 %d 次；最近 %s 1 次事件）",
+					node, name, events[0].RestartCount, win)
+			}
+			return fmt.Sprintf("%s：容器 %s 重启（最近 %s 1 次事件）", node, name, win)
+		}
+		names, _, truncated := collectAlertNames(events)
+		shown := joinAlertNames(names)
+		if truncated {
+			shown += " 等"
+		}
+		return fmt.Sprintf("%s：检测到 %d 次容器重启：%s（最近 %s）", node, total, shown, win)
+
+	case model.ContainerEventOOM:
+		if total == 1 {
+			name := alertContainerName(&events[0])
+			if name == "" {
+				name = "未知容器"
+			}
+			if events[0].OOMKills > 0 {
+				return fmt.Sprintf("%s：容器 %s 发生 OOM（累计 OOM %d 次；最近 %s 1 次事件）",
+					node, name, events[0].OOMKills, win)
+			}
+			return fmt.Sprintf("%s：容器 %s 发生 OOM（最近 %s 1 次事件）", node, name, win)
+		}
+		names, _, truncated := collectAlertNames(events)
+		shown := joinAlertNames(names)
+		if truncated {
+			shown += " 等"
+		}
+		return fmt.Sprintf("%s：检测到 %d 次容器 OOM：%s（最近 %s）", node, total, shown, win)
+	}
+	return fmt.Sprintf("%s %s %d 次事件（最近 %s）", node, rule.Metric, total, win)
+}
+
+// maxAlertEventNames 是单条告警消息里最多列出的容器名数量。
+const maxAlertEventNames = 3
+
 // DefaultRules 返回一套开箱即用的默认规则。
 func DefaultRules() []*model.AlertRule {
-	return []*model.AlertRule{
+	rules := []*model.AlertRule{
 		{ID: "r_offline", Name: "节点失联", Metric: "offline", Op: "gt", Threshold: 1, Duration: 180, Severity: "critical", Enabled: true},
 		{ID: "r_cpu", Name: "CPU 持续高负载", Metric: "cpu", Op: "gt", Threshold: 90, Duration: 300, Severity: "warn", Enabled: true},
 		{ID: "r_mem", Name: "内存使用率过高", Metric: "mem", Op: "gt", Threshold: 90, Duration: 300, Severity: "warn", Enabled: true},
@@ -1465,6 +1650,21 @@ func DefaultRules() []*model.AlertRule {
 		{ID: "r_self_save", Name: "控制面状态快照落盘停滞", Metric: "self_save_age", Op: "gt", Threshold: 300, Duration: 0, Severity: "critical", Enabled: true},
 		{ID: "r_self_backup", Name: "控制面自动备份失败", Metric: "self_backup_failed", Op: "gt", Threshold: 0, Duration: 0, Severity: "critical", Enabled: true},
 		{ID: "r_self_notify", Name: "通知队列失败积压", Metric: "self_notify_failed", Op: "gt", Threshold: 0, Duration: 0, Severity: "warn", Enabled: true},
+	}
+	return append(rules, ContainerLifecycleRules()...)
+}
+
+// ContainerLifecycleRules 返回容器生命周期 / 主机重启的 4 条默认规则。
+//
+// 单独导出供启动播种按独立标记补齐旧安装（与 DefaultRules 同源）：
+// 事件类指标的窗口固定 15 分钟，规则 Duration 默认 0（立即触发），如需
+// 「事件计数持续存在才告警」可调大 Duration；事件过期后计数归零自动恢复。
+func ContainerLifecycleRules() []*model.AlertRule {
+	return []*model.AlertRule{
+		{ID: "r_container_missing", Name: "容器消失", Metric: model.ContainerEventMissing, Op: "gt", Threshold: 1, Duration: 0, Severity: "critical", Enabled: true},
+		{ID: "r_container_restart", Name: "容器重启", Metric: model.ContainerEventRestart, Op: "gt", Threshold: 1, Duration: 0, Severity: "warn", Enabled: true},
+		{ID: "r_container_oom", Name: "容器发生 OOM", Metric: model.ContainerEventOOM, Op: "gt", Threshold: 1, Duration: 0, Severity: "critical", Enabled: true},
+		{ID: "r_host_reboot", Name: "主机重启", Metric: model.ContainerEventHostReboot, Op: "gt", Threshold: 1, Duration: 0, Severity: "warn", Enabled: true},
 	}
 }
 

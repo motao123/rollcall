@@ -66,6 +66,9 @@ func (s *Server) adminRoutes() []route {
 		{"/api/admin/alerts/", authOperator, http.HandlerFunc(s.handleAdminAlertByID)},
 		{"/api/admin/restore", authAdmin, http.HandlerFunc(s.handleRestore)},
 		{"/api/admin/audit", authAdmin, http.HandlerFunc(s.handleAdminAudit)},
+		// 审计导出（CSV/JSONL）：独立具体路径，鉴权级别与 /api/admin/audit 相同（authAdmin）。
+		// 必须用精确 pattern，避免与 /api/admin/audit 的前缀混淆；导出本身写 audit.export 审计。
+		{"/api/admin/audit/export", authAdmin, http.HandlerFunc(s.handleAdminAuditExport)},
 		{"/api/admin/storage", authAdmin, http.HandlerFunc(s.handleAdminStorage)},
 		{"/api/admin/theme", authAdmin, http.HandlerFunc(s.handleAdminTheme)},
 		// 管理台主题预设 / 自定义色板（v1.73.0）：只接受面板会话（任意角色，authSelf）；

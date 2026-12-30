@@ -34,6 +34,13 @@ type updateState struct {
 func StatePath(exe string) string  { return exe + ".update-pending" }
 func BackupPath(exe string) string { return exe + ".prev" }
 
+// NewPath 是 Windows 上「已下载、待替换」的新版本暂存路径。
+//
+// Linux 可以直接 rename 覆盖正在运行的可执行文件（旧 inode 由进程继续持有），
+// Windows 不能覆盖运行中的 exe：Apply 先把新包放到 .new，等旧进程退出后
+// 由更新 helper 用 rename 原子换入。.new 与 exe 同目录，保证同卷 rename。
+func NewPath(exe string) string { return exe + ".new" }
+
 // stateMu 串行化启动标记的读-改-写。
 //
 // Apply 在更新 goroutine 里写标记，上报循环同时会调用 MarkStable；
@@ -190,7 +197,11 @@ func BlockedVersion(exe string) (string, bool) {
 	return st.Version, true
 }
 
-// Apply 备份当前可执行文件、写入启动标记并原子替换为新版本。
+// Apply 备份当前可执行文件、写入启动标记并把新版本就位。
+//   - Linux/macOS/FreeBSD：原子替换 exe（旧 inode 由当前进程继续持有）。
+//   - Windows：当前进程正占用 exe，无法覆盖；只把新包暂存为 <exe>.new，
+//     真正的替换由 ApplyAndRestart 启动的内部 helper 在旧进程退出后完成。
+//
 // downloaded 必须与 exe 同目录（Download 已保证）。
 func Apply(exe, downloaded, newVersion string) error {
 	stateMu.Lock()
@@ -218,7 +229,7 @@ func Apply(exe, downloaded, newVersion string) error {
 	if !nf.Mode().IsRegular() {
 		return fmt.Errorf("更新包不是普通文件: %s", downloaded)
 	}
-	if err := checkELF(downloaded); err != nil {
+	if err := checkExecutable(downloaded); err != nil {
 		return err
 	}
 	perm := fi.Mode().Perm()
@@ -242,25 +253,39 @@ func Apply(exe, downloaded, newVersion string) error {
 	}); err != nil {
 		return fmt.Errorf("写入更新标记失败: %w", err)
 	}
-	if err := os.Chmod(downloaded, perm); err != nil {
+	if err := installNewVersion(exe, downloaded, perm); err != nil {
 		// 启动标记已落盘但替换未完成：不清掉的话，下次启动会被判定为
 		// 「新版本启动未稳定」，触发一次没有意义的回滚。
 		_ = os.Remove(StatePath(exe))
-		return fmt.Errorf("设置新版本权限失败: %w", err)
-	}
-	// chmod 也是元数据写入：内容 fsync 之后再改权限，崩溃可能让文件
-	// 以旧模式（0600，无可执行位）回来。内核拒绝 exec 时 HandleStartup
-	// 根本没机会运行，启动计数与 .prev 回滚全部失效，只能人工救。
-	if err := syncFileMode(downloaded); err != nil {
-		_ = os.Remove(StatePath(exe))
 		return err
 	}
-	if err := os.Rename(downloaded, exe); err != nil {
-		_ = os.Remove(StatePath(exe))
-		return fmt.Errorf("替换可执行文件失败: %w", err)
-	}
-	syncDir(dir)
 	return nil
+}
+
+// ApplyAndRestart 在 Apply 的基础上准备「切换进程」：
+//   - Linux：Apply 已原子替换 exe，调用方随后 reexec（本函数不做额外动作）。
+//   - Windows：Apply 只把新包暂存为 .new；本函数校验重启参数、复制出内部
+//     helper 进程并让它等待当前进程退出。helper 负责替换 exe 并以 restartArgs
+//     重启新版本。当前进程必须随后退出（cmd/agent 的 reexec 会识别并退出）。
+//
+// restartArgs 是完整 argv（元素 0 为程序名，通常是 os.Args）。
+func ApplyAndRestart(exe, downloaded, newVersion string, restartArgs []string) error {
+	if err := checkRestartArgsForPlatform(restartArgs); err != nil {
+		return err
+	}
+	if err := Apply(exe, downloaded, newVersion); err != nil {
+		return err
+	}
+	return prepareRestart(exe, restartArgs)
+}
+
+// checkExecutable 按目标平台选择预检：Windows 校验 PE，其它平台校验 ELF。
+// 两者都只解析文件头，不加载/执行更新包。
+func checkExecutable(path string) error {
+	if runtime.GOOS == "windows" {
+		return checkPE(path)
+	}
+	return checkELF(path)
 }
 
 // ManualRollback 把 .prev 恢复为当前可执行文件，并记录失败版本冷却。
@@ -300,7 +325,7 @@ func restoreBackup(exe string) error {
 	if err != nil {
 		return fmt.Errorf("复制备份失败: %w", err)
 	}
-	if err := os.Rename(tmp, exe); err != nil {
+	if err := replaceRunningExecutable(exe, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("恢复备份失败: %w", err)
 	}

@@ -17,6 +17,8 @@ import { viewSettings } from './app-settings-view.js';
 import { closeTopDialog, dialogStack, enhanceDialog, openDialog, trapDialogFocus, viewStatusPage } from './app-statuspage.js';
 import { viewAudit } from './app-audit.js';
 import { viewMyAccount } from './app-my.js';
+import { viewGitops } from './app-gitops.js';
+import { viewSLA } from './app-sla.js';
 
 // SSE 长连接的 EventSource 实例（原在 app-settings.js；ES 模块导入绑定只读，故归位到入口模块）
 let liveStream = null;
@@ -24,8 +26,8 @@ let liveStream = null;
 // 管理台 UI 巡检桥：tools/ui-check.mjs 通过它调用内部函数做断言，不参与业务逻辑。
 window.__rcTestHooks = Object.freeze({ setBusy, toast, openToastHistory });
 
-// 仅管理员 / 主账号可见的路由（状态页配置、审计日志、设置）；运维与只读角色隐藏入口并拒绝渲染。
-const ADMIN_ONLY_ROUTES = ['statuspage', 'audit', 'settings'];
+// 仅管理员 / 主账号可见的路由（状态页配置、合规与导出、审计日志、设置）；运维与只读角色隐藏入口并拒绝渲染。
+const ADMIN_ONLY_ROUTES = ['statuspage', 'gitops', 'audit', 'settings'];
 
 // applyRoleNav 按当前角色显隐导航项（侧栏与移动端「更多」浮层共用路由集合）。
 function applyRoleNav() {
@@ -43,9 +45,11 @@ const ROUTES = {
   nodes: { title: tr("节点"), sub: tr("全部受监控服务器"), fn: viewNodes, search: tr("搜索名称 / 服务商 / 地区…") },
   compare: { title: tr("节点对比"), sub: tr("跨节点指标对比与分组聚合"), fn: viewCompare, search: tr("搜索节点 / 分组…") },
   services: { title: tr("服务"), sub: tr("网站与端口可用性探测"), fn: viewServices, search: tr("搜索服务 / 目标…") },
+  sla: { title: tr("可用率报表"), sub: tr("月度/季度可用率、维护扣除与数据覆盖"), fn: viewSLA },
   alerts: { title: tr("告警"), sub: tr("规则触发与历史记录"), fn: viewAlerts, search: tr("搜索规则 / 节点 / 告警…") },
   assets: { title: tr("台账"), sub: tr("资产、到期与成本"), fn: viewAssets, search: tr("搜索资产 / 服务商 / 到期日…") },
   statuspage: { title: tr("状态页"), sub: tr("公开页 /status 的展示、维护窗口与事件"), fn: viewStatusPage },
+  gitops: { title: tr("声明式配置"), sub: tr("导出、预演并应用声明式 JSON 配置"), fn: viewGitops },
   audit: { title: tr("审计日志"), sub: tr("管理操作、登录与导出记录"), fn: viewAudit, search: tr("搜索操作人 / 路径 / IP…") },
   settings: { title: tr("设置"), sub: tr("节点、探测与通知配置"), fn: viewSettings },
   account: { title: tr("我的账号"), sub: tr("账号信息与两步验证"), fn: viewMyAccount, search: '' },
@@ -66,11 +70,11 @@ function setActiveNav(route) {
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  // 移动端：当前路由属于「更多」里的三项时，给「更多」按钮加激活态，
-  // 否则停在状态页/审计/设置时底部栏看不出自己在哪一档。
+  // 移动端：当前路由属于「更多」里的条目时，给「更多」按钮加激活态，
+  // 否则停在这些页面时底部栏看不出自己在哪一档。
   const moreBtn = document.getElementById('navMoreBtn');
   if (moreBtn) {
-    const inMore = route === 'statuspage' || route === 'audit' || route === 'settings';
+    const inMore = route === 'statuspage' || route === 'gitops' || route === 'audit' || route === 'settings' || route === 'sla';
     moreBtn.classList.toggle('active', inMore);
     if (inMore) moreBtn.setAttribute('aria-current', 'page');
     else moreBtn.removeAttribute('aria-current');

@@ -12,47 +12,55 @@ import (
 
 // ---------- 服务探测管理 API ----------
 
+// maxServiceBodyBytes 是新增/编辑服务请求体的上限。v1.81.0 起服务可携带
+// 断言数组与最多 10 步的多步流程（每步请求体 ≤4KB、请求头 ≤8KB、断言 ≤20 条、
+// 提取变量 ≤10 个）；按最坏 JSON 转义（控制字符 6 倍膨胀）估算合法配置上限
+// 约 850KB，旧的 16KB 上限会误伤合法配置，因此放宽到 1MB（仅管理员可写）。
+const maxServiceBodyBytes = 1 << 20
+
 func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, 200, s.st.Services())
 
 	case http.MethodPost:
-		body := http.MaxBytesReader(w, r.Body, 16<<10)
+		body := http.MaxBytesReader(w, r.Body, maxServiceBodyBytes)
 		// Enabled 用指针接收，以区分"未提供"（默认启用）与"显式 false"
 		var req struct {
-			ID               string            `json:"id"`
-			NodeID           string            `json:"nodeId"`
-			Name             string            `json:"name"`
-			Type             string            `json:"type"`
-			Target           string            `json:"target"`
-			Interval         int               `json:"interval"`
-			Enabled          *bool             `json:"enabled"`
-			Method           string            `json:"method"`
-			Headers          map[string]string `json:"headers"`
-			Body             string            `json:"body"`
-			AssertKeyword    string            `json:"assertKeyword"`
-			AssertJSONPath   string            `json:"assertJsonPath"`
-			AssertJSONEquals string            `json:"assertJsonEquals"`
-			AssertStatus     string            `json:"assertStatus"`
-			AssertMaxMs      int               `json:"assertMaxMs"`
-			Retries          int               `json:"retries"`
-			DNSRecord        string            `json:"dnsRecord"`
-			DNSExpect        string            `json:"dnsExpect"`
-			TCPSend          string            `json:"tcpSend"`
-			TCPExpect        string            `json:"tcpExpect"`
-			NTPMaxOffsetMs   int               `json:"ntpMaxOffsetMs"`
-			NoRedirects      bool              `json:"noRedirects"`
-			HostHeader       string            `json:"hostHeader"`
-			AssertHeader     string            `json:"assertHeader"`
-			TLSMinDays       int               `json:"tlsMinDays"`
-			TLSServerName    string            `json:"tlsServerName"`
-			IPVersion        string            `json:"ipVersion"`
-			TLSStartTLS      string            `json:"tlsStartTls"`
-			TLSMinVersion    string            `json:"tlsMinVersion"`
-			SNMPOID          string            `json:"snmpOid"`
-			SNMPCommunity    string            `json:"snmpCommunity"`
-			SNMPExpect       string            `json:"snmpExpect"`
+			ID               string                 `json:"id"`
+			NodeID           string                 `json:"nodeId"`
+			Name             string                 `json:"name"`
+			Type             string                 `json:"type"`
+			Target           string                 `json:"target"`
+			Interval         int                    `json:"interval"`
+			Enabled          *bool                  `json:"enabled"`
+			Method           string                 `json:"method"`
+			Headers          map[string]string      `json:"headers"`
+			Body             string                 `json:"body"`
+			AssertKeyword    string                 `json:"assertKeyword"`
+			AssertJSONPath   string                 `json:"assertJsonPath"`
+			AssertJSONEquals string                 `json:"assertJsonEquals"`
+			AssertStatus     string                 `json:"assertStatus"`
+			AssertMaxMs      int                    `json:"assertMaxMs"`
+			Retries          int                    `json:"retries"`
+			DNSRecord        string                 `json:"dnsRecord"`
+			DNSExpect        string                 `json:"dnsExpect"`
+			TCPSend          string                 `json:"tcpSend"`
+			TCPExpect        string                 `json:"tcpExpect"`
+			NTPMaxOffsetMs   int                    `json:"ntpMaxOffsetMs"`
+			NoRedirects      bool                   `json:"noRedirects"`
+			HostHeader       string                 `json:"hostHeader"`
+			AssertHeader     string                 `json:"assertHeader"`
+			TLSMinDays       int                    `json:"tlsMinDays"`
+			TLSServerName    string                 `json:"tlsServerName"`
+			IPVersion        string                 `json:"ipVersion"`
+			TLSStartTLS      string                 `json:"tlsStartTls"`
+			TLSMinVersion    string                 `json:"tlsMinVersion"`
+			SNMPOID          string                 `json:"snmpOid"`
+			SNMPCommunity    string                 `json:"snmpCommunity"`
+			SNMPExpect       string                 `json:"snmpExpect"`
+			Assertions       []model.ProbeAssertion `json:"assertions"`
+			Steps            []model.ServiceStep    `json:"steps"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -73,6 +81,7 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request) {
 			TLSMinDays: req.TLSMinDays, TLSServerName: req.TLSServerName,
 			IPVersion: req.IPVersion, TLSStartTLS: req.TLSStartTLS, TLSMinVersion: req.TLSMinVersion,
 			SNMPOID: req.SNMPOID, SNMPCommunity: req.SNMPCommunity, SNMPExpect: req.SNMPExpect,
+			Assertions: req.Assertions, Steps: req.Steps,
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled
@@ -133,6 +142,8 @@ func (s *Server) normalizeService(in *model.Service) string {
 		in.AssertKeyword, in.AssertJSONPath, in.AssertJSONEquals = "", "", ""
 		in.AssertStatus, in.AssertMaxMs = "", 0
 		in.NoRedirects, in.HostHeader, in.AssertHeader = false, "", ""
+		// v1.81.0：断言数组 v2 与多步流程仅属于 HTTP/HTTPS；切换类型时清空残留。
+		in.Assertions, in.Steps = nil, nil
 	} else {
 		in.Method = strings.ToUpper(strings.TrimSpace(in.Method))
 		if in.Method == "" {
@@ -154,6 +165,23 @@ func (s *Server) normalizeService(in *model.Service) string {
 		in.AssertStatus = strings.TrimSpace(in.AssertStatus)
 		in.HostHeader = strings.TrimSpace(in.HostHeader)
 		in.AssertHeader = strings.TrimSpace(in.AssertHeader)
+		// v1.81.0：断言 v2 与多步流程统一走 probe 的规范化/校验，入库即规范形态；
+		// 错误信息带「断言 #N」「第 N 步」定位，runner 未启用时也在这里拦截。
+		na, err := probe.NormalizeAssertions(in.Assertions)
+		if err != nil {
+			// 多步模式下顶层 assertions 不执行：与 probe.ValidateHTTPOptions
+			// 一致，不因残留/不完整的顶层断言行拒绝保存；合法时仍规范化。
+			if len(in.Steps) == 0 {
+				return err.Error()
+			}
+		} else {
+			in.Assertions = na
+		}
+		ns, err := probe.NormalizeSteps(in.Steps)
+		if err != nil {
+			return err.Error()
+		}
+		in.Steps = ns
 	}
 	if in.Type != "dns" {
 		in.DNSRecord, in.DNSExpect = "", ""
@@ -238,42 +266,44 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			fail(w, 404, "service not found")
 			return
 		}
-		body := http.MaxBytesReader(w, r.Body, 16<<10)
+		body := http.MaxBytesReader(w, r.Body, maxServiceBodyBytes)
 		// 新增的 HTTP 选项用指针接收：省略（或 null）表示保持原值，
 		// 旧客户端（例如只改启停状态的脚本）不会把已配置的请求头/断言清空；
 		// 显式传空串 / {} 才表示清除。
 		var req struct {
-			NodeID           string             `json:"nodeId"`
-			Name             string             `json:"name"`
-			Type             string             `json:"type"`
-			Target           string             `json:"target"`
-			Interval         int                `json:"interval"`
-			Enabled          *bool              `json:"enabled"`
-			Method           *string            `json:"method"`
-			Headers          *map[string]string `json:"headers"`
-			Body             *string            `json:"body"`
-			AssertKeyword    *string            `json:"assertKeyword"`
-			AssertJSONPath   *string            `json:"assertJsonPath"`
-			AssertJSONEquals *string            `json:"assertJsonEquals"`
-			AssertStatus     *string            `json:"assertStatus"`
-			AssertMaxMs      *int               `json:"assertMaxMs"`
-			Retries          *int               `json:"retries"`
-			DNSRecord        *string            `json:"dnsRecord"`
-			DNSExpect        *string            `json:"dnsExpect"`
-			TCPSend          *string            `json:"tcpSend"`
-			TCPExpect        *string            `json:"tcpExpect"`
-			NTPMaxOffsetMs   *int               `json:"ntpMaxOffsetMs"`
-			NoRedirects      *bool              `json:"noRedirects"`
-			HostHeader       *string            `json:"hostHeader"`
-			AssertHeader     *string            `json:"assertHeader"`
-			TLSMinDays       *int               `json:"tlsMinDays"`
-			TLSServerName    *string            `json:"tlsServerName"`
-			IPVersion        *string            `json:"ipVersion"`
-			TLSStartTLS      *string            `json:"tlsStartTls"`
-			TLSMinVersion    *string            `json:"tlsMinVersion"`
-			SNMPOID          *string            `json:"snmpOid"`
-			SNMPCommunity    *string            `json:"snmpCommunity"`
-			SNMPExpect       *string            `json:"snmpExpect"`
+			NodeID           string                  `json:"nodeId"`
+			Name             string                  `json:"name"`
+			Type             string                  `json:"type"`
+			Target           string                  `json:"target"`
+			Interval         int                     `json:"interval"`
+			Enabled          *bool                   `json:"enabled"`
+			Method           *string                 `json:"method"`
+			Headers          *map[string]string      `json:"headers"`
+			Body             *string                 `json:"body"`
+			AssertKeyword    *string                 `json:"assertKeyword"`
+			AssertJSONPath   *string                 `json:"assertJsonPath"`
+			AssertJSONEquals *string                 `json:"assertJsonEquals"`
+			AssertStatus     *string                 `json:"assertStatus"`
+			AssertMaxMs      *int                    `json:"assertMaxMs"`
+			Retries          *int                    `json:"retries"`
+			DNSRecord        *string                 `json:"dnsRecord"`
+			DNSExpect        *string                 `json:"dnsExpect"`
+			TCPSend          *string                 `json:"tcpSend"`
+			TCPExpect        *string                 `json:"tcpExpect"`
+			NTPMaxOffsetMs   *int                    `json:"ntpMaxOffsetMs"`
+			NoRedirects      *bool                   `json:"noRedirects"`
+			HostHeader       *string                 `json:"hostHeader"`
+			AssertHeader     *string                 `json:"assertHeader"`
+			TLSMinDays       *int                    `json:"tlsMinDays"`
+			TLSServerName    *string                 `json:"tlsServerName"`
+			IPVersion        *string                 `json:"ipVersion"`
+			TLSStartTLS      *string                 `json:"tlsStartTls"`
+			TLSMinVersion    *string                 `json:"tlsMinVersion"`
+			SNMPOID          *string                 `json:"snmpOid"`
+			SNMPCommunity    *string                 `json:"snmpCommunity"`
+			SNMPExpect       *string                 `json:"snmpExpect"`
+			Assertions       *[]model.ProbeAssertion `json:"assertions"`
+			Steps            *[]model.ServiceStep    `json:"steps"`
 		}
 		dec := json.NewDecoder(body)
 		dec.DisallowUnknownFields()
@@ -296,6 +326,8 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 			TLSMinDays: old.TLSMinDays, TLSServerName: old.TLSServerName,
 			IPVersion: old.IPVersion, TLSStartTLS: old.TLSStartTLS, TLSMinVersion: old.TLSMinVersion,
 			SNMPOID: old.SNMPOID, SNMPCommunity: old.SNMPCommunity, SNMPExpect: old.SNMPExpect,
+			// v1.81.0：与其它 HTTP 选项一致，省略或 null 保持原值，显式 [] 才清空。
+			Assertions: old.Assertions, Steps: old.Steps,
 		}
 		if req.Method != nil {
 			in.Method = *req.Method
@@ -371,6 +403,12 @@ func (s *Server) handleAdminServiceByID(w http.ResponseWriter, r *http.Request) 
 		}
 		if req.SNMPExpect != nil {
 			in.SNMPExpect = *req.SNMPExpect
+		}
+		if req.Assertions != nil {
+			in.Assertions = *req.Assertions
+		}
+		if req.Steps != nil {
+			in.Steps = *req.Steps
 		}
 		if req.Enabled != nil {
 			in.Enabled = *req.Enabled

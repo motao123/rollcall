@@ -148,12 +148,19 @@ func (r *Ring[T]) Last() (T, bool) {
 
 // Store 是全局状态容器。
 type Store struct {
-	mu       sync.RWMutex
-	nodes    map[string]*model.Node
-	hosts    map[string]model.HostInfo
-	series   map[string]*Ring[model.Metrics]
-	services map[string]*model.Service
-	svcRes   map[string]*Ring[model.ServiceSample]
+	mu     sync.RWMutex
+	nodes  map[string]*model.Node
+	hosts  map[string]model.HostInfo
+	series map[string]*Ring[model.Metrics]
+	// lifecycle 按节点保存容器生命周期基线、最近事件与上次 Uptime。
+	// 随快照持久化；删除节点/重建节点时清空（见 DeleteNode / UpsertNode）。
+	lifecycle map[string]*model.ContainerLifecycle
+	services  map[string]*model.Service
+	svcRes    map[string]*Ring[model.ServiceSample]
+	// svcSLA 是服务的小时级 SLA 汇总（服务ID -> UTC 日期 -> 24 小时 [ok,total]）。
+	// 与主快照一起持久化；服务删除/节点级联删除时清理（见 DeleteService / DeleteNode），
+	// 旧快照没有该字段时按空汇总载入。实现见 sla.go。
+	svcSLA   map[string]map[string][24][2]int
 	rules    map[string]*model.AlertRule
 	alerts   []*model.Alert
 	settings map[string]string
@@ -269,8 +276,10 @@ func newStore(dataDir string) *Store {
 		nodes:         map[string]*model.Node{},
 		hosts:         map[string]model.HostInfo{},
 		series:        map[string]*Ring[model.Metrics]{},
+		lifecycle:     map[string]*model.ContainerLifecycle{},
 		services:      map[string]*model.Service{},
 		svcRes:        map[string]*Ring[model.ServiceSample]{},
+		svcSLA:        map[string]map[string][24][2]int{},
 		rules:         map[string]*model.AlertRule{},
 		settings:      map[string]string{},
 		notifyJobs:    map[string]*model.NotifyJob{},
@@ -402,7 +411,15 @@ type snapshot struct {
 	APITokenHashes map[string]string `json:"apiTokenHashes,omitempty"`
 	Events         []model.Event     `json:"events,omitempty"`
 	ExpirySent     map[string]string `json:"expirySent,omitempty"`
-	SavedAt        int64             `json:"savedAt"`
+	// ContainerLifecycles 是 v1.81.0 新增的容器生命周期跟踪状态（每节点上次
+	// 容器快照、上次 Uptime 与最近事件）。旧快照没有该字段 → nil，按空状态
+	// 载入；旧程序读到新快照会忽略未知字段，因此不提升快照 schema 版本。
+	ContainerLifecycles map[string]*model.ContainerLifecycle `json:"containerLifecycles,omitempty"`
+	// ServiceSLA 是 v1.81.0 新增的服务小时级 SLA 汇总（与容器生命周期同样
+	// 保持可选/omitempty，旧快照缺字段时按空汇总载入，旧程序会忽略未知字段）。
+	// 形状：服务ID -> "YYYY-MM-DD"(UTC) -> [24][2]int（[0]=成功数，[1]=总样本数）。
+	ServiceSLA map[string]map[string][24][2]int `json:"serviceSla,omitempty"`
+	SavedAt    int64                            `json:"savedAt"`
 }
 
 func (s *Store) load() error {
@@ -497,6 +514,9 @@ func (s *Store) load() error {
 		}
 		s.svcRes[k] = r
 	}
+	// SLA 小时汇总只保留仍存在的服务；日期与计数在加载时清洗、按保留期裁剪。
+	// 旧快照没有 serviceSla 字段时 snap.ServiceSLA 为 nil → 得到空 map。
+	s.svcSLA = loadServiceSLA(snap.ServiceSLA, s.services)
 	for k, v := range snap.Rules {
 		if v == nil {
 			continue
@@ -549,6 +569,17 @@ func (s *Store) load() error {
 			s.expirySent[k] = v
 		}
 	}
+	// 生命周期状态只保留仍存在的节点：快照里若残留已删节点的状态（旧版本
+	// 或手工编辑），不恢复，避免内存与导出里出现幽灵事件。
+	for k, lc := range snap.ContainerLifecycles {
+		if _, exists := s.nodes[k]; !exists {
+			continue
+		}
+		if cp := loadLifecycle(lc); cp != nil {
+			s.lifecycle[k] = cp
+		}
+	}
+	s.enforceLifecycleBoundsLocked()
 	if snap.Settings != nil {
 		s.settings = snap.Settings
 	}
@@ -589,19 +620,21 @@ func (s *Store) Save() (err error) {
 		Alerts:        make([]*model.Alert, 0, len(s.alerts)),
 		// ★ Series 刻意留空：历史点走 data/series/<id>.json.gz 分片，
 		// 只有读取旧版本快照时才需要这个字段（见 load）。
-		SvcRes:         make(map[string][]model.ServiceSample, len(s.svcRes)),
-		Tokens:         make(map[string]string, len(s.nodes)),
-		Settings:       make(map[string]string, len(s.settings)),
-		NotifyJobs:     make([]*model.NotifyJob, 0, len(s.notifyJobs)),
-		NotifyStats:    s.notifyStats,
-		NotifySilent:   make(map[string]*model.Silence, len(s.notifySilent)),
-		Traffic:        make(map[string]*model.TrafficCycle, len(s.traffic)),
-		Renewals:       make([]*model.Renewal, 0, len(s.renewals)),
-		APITokens:      make(map[string]*model.APIToken, len(s.apiTokens)),
-		APITokenHashes: make(map[string]string, len(s.apiTokens)),
-		Events:         append([]model.Event(nil), s.events...),
-		ExpirySent:     make(map[string]string, len(s.expirySent)),
-		SavedAt:        time.Now().Unix(),
+		SvcRes:              make(map[string][]model.ServiceSample, len(s.svcRes)),
+		Tokens:              make(map[string]string, len(s.nodes)),
+		Settings:            make(map[string]string, len(s.settings)),
+		NotifyJobs:          make([]*model.NotifyJob, 0, len(s.notifyJobs)),
+		NotifyStats:         s.notifyStats,
+		NotifySilent:        make(map[string]*model.Silence, len(s.notifySilent)),
+		Traffic:             make(map[string]*model.TrafficCycle, len(s.traffic)),
+		Renewals:            make([]*model.Renewal, 0, len(s.renewals)),
+		APITokens:           make(map[string]*model.APIToken, len(s.apiTokens)),
+		APITokenHashes:      make(map[string]string, len(s.apiTokens)),
+		Events:              append([]model.Event(nil), s.events...),
+		ExpirySent:          make(map[string]string, len(s.expirySent)),
+		ContainerLifecycles: make(map[string]*model.ContainerLifecycle, len(s.lifecycle)),
+		ServiceSLA:          cloneServiceSLA(s.svcSLA),
+		SavedAt:             time.Now().Unix(),
 	}
 	// 以下均为值类型或纯值字段结构体，解引用即得到独立副本
 	for k, n := range s.nodes {
@@ -662,6 +695,11 @@ func (s *Store) Save() (err error) {
 	}
 	for k, v := range s.expirySent {
 		snap.ExpirySent[k] = v
+	}
+	for k, lc := range s.lifecycle {
+		if cp := cloneLifecycle(lc); cp != nil {
+			snap.ContainerLifecycles[k] = cp
+		}
 	}
 	for k, r := range s.svcRes {
 		snap.SvcRes[k] = r.Slice()
@@ -896,6 +934,9 @@ func (s *Store) UpsertNode(n *model.Node) {
 	// 重新创建同 ID 节点时撤销墓碑，否则新节点永远收不到上报。
 	delete(s.dropped, n.ID)
 	if _, ok := s.nodes[n.ID]; !ok {
+		// 新建（或删除后重建）的节点从空生命周期基线开始：不能拿删除前的
+		// 容器快照做差分，否则重建后的第一次上报会误报消失/重启/OOM。
+		delete(s.lifecycle, n.ID)
 		if s.series[n.ID] == nil {
 			s.series[n.ID] = NewRing(RingSize)
 		}
@@ -919,6 +960,7 @@ func (s *Store) UpsertNodes(nodes []*model.Node) {
 	for _, n := range nodes {
 		delete(s.dropped, n.ID)
 		if _, ok := s.nodes[n.ID]; !ok {
+			delete(s.lifecycle, n.ID)
 			if s.series[n.ID] == nil {
 				s.series[n.ID] = NewRing(RingSize)
 			}
@@ -963,6 +1005,7 @@ func (s *Store) DeleteNode(id string) bool {
 	delete(s.nodes, id)
 	delete(s.series, id)
 	delete(s.hosts, id)
+	delete(s.lifecycle, id)
 	delete(s.traffic, id)
 	delete(s.expirySent, id)
 	delete(s.seriesSeq, id)
@@ -977,6 +1020,7 @@ func (s *Store) DeleteNode(id string) bool {
 		if sv.NodeID == id {
 			delete(s.services, sid)
 			delete(s.svcRes, sid)
+			delete(s.svcSLA, sid)
 		}
 	}
 	// 墓碑：拦住删除瞬间仍在途的那次上报（见 AddMetrics）。
@@ -1145,6 +1189,12 @@ func (s *Store) AddMetrics(nodeID string, host model.HostInfo, m model.Metrics, 
 	// 并标记周期不完整。可变参数是为兼容历史回填/demo 播种等无指纹的调用方。
 	if len(nicSet) > 0 && nicSet[0] != "" {
 		s.handleNICSetLocked(nodeID, nicSet[0])
+	}
+	// 容器生命周期差分：必须在同一秒去重提前返回之前执行，否则同一秒内的
+	// 两次上报（第二次可能已发生容器消失/重启）会被漏掉。仅跟踪已登记节点：
+	// 历史回填/demo 播种等未知节点不产生生命周期事件与状态。
+	if n := s.nodes[nodeID]; n != nil {
+		s.applyContainerLifecycleLocked(nodeID, n.Name, m)
 	}
 	r := s.series[nodeID]
 	if r == nil {
@@ -1758,6 +1808,8 @@ func (s *Store) AddServiceResult(sr model.ServiceResult) {
 		s.svcRes[sr.ServiceID] = r
 	}
 	r.Add(model.ServiceSample{TS: sr.TS, LatencyMs: sr.LatencyMs, OK: sr.OK, CertDays: sr.CertDays, DomainDays: sr.DomainDays})
+	// 小时级 SLA 汇总：OK/失败都计数，日期/小时按 sr.TS 的 UTC 换算。
+	s.recordServiceSLALocked(sr.ServiceID, sr.TS, sr.OK)
 }
 
 func b2i(b bool) int {
@@ -2249,6 +2301,7 @@ func (s *Store) DeleteService(id string) bool {
 	}
 	delete(s.services, id)
 	delete(s.svcRes, id)
+	delete(s.svcSLA, id)
 	now := time.Now().Unix()
 	// 顺带收集本次被关闭的告警 ID：NotifyJob 没有 ServiceID 字段，
 	// 只能通过 AlertID 反查它属于哪个服务。

@@ -71,6 +71,33 @@ var localizeRules = []struct {
 	{regexp.MustCompile(`^(.+) 任务失败：(.+)（退出码 (\d+)），耗时 (.+)$`), `${1} task failed: ${2} (exit code ${3}), duration ${4}`},
 	{regexp.MustCompile(`^(.+) 任务失败：(.+)，耗时 (.+)$`), `${1} task failed: ${2}, duration ${3}`},
 
+	// 容器生命周期 / 主机重启（v1.81.0）。句式与 alert.describeContainerEvent
+	// 严格对应；先长后短（带「等 / 另有」的句式必须先于普通列表句式），
+	// 窗口长度 "N 分钟" 与运行时长 "N 秒" 由后续通用词表替换成 min / s。
+	// 默认规则名（标题/Rule 字段）单独整词映射，避免与告警正文句式混淆。
+	{regexp.MustCompile(`^容器消失$`), `Container disappeared`},
+	{regexp.MustCompile(`^容器重启$`), `Container restarted`},
+	{regexp.MustCompile(`^容器发生 OOM$`), `Container OOM`},
+	{regexp.MustCompile(`^主机重启$`), `Host reboot`},
+	{regexp.MustCompile(`^(.+)：容器 (.+?) 消失（最近 ([0-9]+ 分钟) 1 次事件）$`), `${1}: container ${2} disappeared (1 event in the last ${3})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 个容器消失：(.+?) 等（另有 (\d+) 个未在列表中，最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container(s) disappeared: ${3} and others (${4} more not in the tracked list, last ${5})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 个容器消失：(.+?)（另有 (\d+) 个未在列表中，最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container(s) disappeared: ${3} (${4} more not in the tracked list, last ${5})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 个容器消失：(.+?) 等（最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container(s) disappeared: ${3} and others (last ${4})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 个容器消失：(.+?)（最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container(s) disappeared: ${3} (last ${4})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 个容器消失（未在内存前 12 列表中，最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container(s) disappeared (not in the top 12 by memory, last ${3})`},
+	{regexp.MustCompile(`^(.+)：容器 (.+?) 重启（累计重启 (\d+) 次；最近 ([0-9]+ 分钟) 1 次事件）$`), `${1}: container ${2} restarted (${3} restarts in total; 1 event in the last ${4})`},
+	{regexp.MustCompile(`^(.+)：容器 (.+?) 重启（最近 ([0-9]+ 分钟) 1 次事件）$`), `${1}: container ${2} restarted (1 event in the last ${3})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 次容器重启：(.+?) 等（最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container restart(s): ${3} and others (last ${4})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 次容器重启：(.+?)（最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container restart(s): ${3} (last ${4})`},
+	{regexp.MustCompile(`^(.+)：容器 (.+?) 发生 OOM（累计 OOM (\d+) 次；最近 ([0-9]+ 分钟) 1 次事件）$`), `${1}: container ${2} hit OOM (${3} OOM kills in total; 1 event in the last ${4})`},
+	{regexp.MustCompile(`^(.+)：容器 (.+?) 发生 OOM（最近 ([0-9]+ 分钟) 1 次事件）$`), `${1}: container ${2} hit OOM (1 event in the last ${3})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 次容器 OOM：(.+?) 等（最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container OOM event(s): ${3} and others (last ${4})`},
+	{regexp.MustCompile(`^(.+)：检测到 (\d+) 次容器 OOM：(.+?)（最近 ([0-9]+ 分钟)）$`), `${1}: ${2} container OOM event(s): ${3} (last ${4})`},
+	{regexp.MustCompile(`^(.+) 发生重启（运行时长重置，当前运行 (.+?)；最近 ([0-9]+ 分钟) 1 次事件）$`), `${1} rebooted (uptime reset, currently up ${2}; 1 event in the last ${3})`},
+	{regexp.MustCompile(`^(.+) 发生重启（运行时长重置；最近 ([0-9]+ 分钟) 1 次事件）$`), `${1} rebooted (uptime reset; 1 event in the last ${2})`},
+	{regexp.MustCompile(`^(.+) 发生重启（运行时长重置；最近 ([0-9]+ 分钟) (\d+) 次事件）$`), `${1} rebooted (uptime reset; ${3} events in the last ${2})`},
+	{regexp.MustCompile(`^(.+) 发生重启（运行时长重置）$`), `${1} rebooted (uptime reset)`},
+
 	// 阈值类
 	{regexp.MustCompile(`^(.+) 使用率 ([\d.]+)%，(超过|低于)阈值 ([\d.]+)%$`), `${1} usage ${2}%, ${3} threshold ${4}%`},
 	{regexp.MustCompile(`^(.+) CPU steal ([\d.]+)%，(超过|低于)阈值 ([\d.]+)%（宿主机偷走的时间片）$`), `${1} CPU steal ${2}%, ${3} threshold ${4}% (time stolen by host)`},

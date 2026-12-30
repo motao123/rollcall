@@ -65,6 +65,8 @@ func (s *Server) publicRoutes(static http.Handler) []route {
 		{"/api/status/stream", authPublic, s.publicGate(http.HandlerFunc(s.handleStream))},
 		// 一条命令接入：脚本与二进制都公开（脚本不含密钥，token 由调用方传参）
 		{"/agent/install.sh", authPublic, http.HandlerFunc(s.handleAgentInstall)},
+		// Windows 一键接入（PowerShell 5.1+）：脚本同样是公开的静态内容，参数由调用方传入。
+		{"/agent/install.ps1", authPublic, http.HandlerFunc(s.handleAgentInstallPS)},
 		{"/agent/download", authPublic, http.HandlerFunc(s.handleAgentDownload)},
 		{"/agent/download.sha256", authPublic, http.HandlerFunc(s.handleAgentChecksum)},
 		// 证书指纹：公开（只是公钥证书的摘要，不泄露私钥）。

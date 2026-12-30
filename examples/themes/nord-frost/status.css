@@ -1,0 +1,53 @@
+/* 北境霜蓝（nord-frost）— Rollcall 公开状态页官方主题包
+ * 纯 CSS：只覆盖设计令牌（--rc-*）与两处页面细节，不含任何脚本。
+ */
+html[data-theme-pack="nord-frost"] {
+  --rc-bg: #f1f4f9;
+  --rc-panel: #ffffff;
+  --rc-panel-2: #e7ecf4;
+  --rc-line: #d7dee9;
+  --rc-line-2: #c1cbd9;
+  --rc-fg: #232a35;
+  --rc-fg-2: #46536a;
+  --rc-fg-3: #5f6c82;
+  --rc-accent: #3b6a94;
+  --rc-accent-2: #2f5a82;
+  --rc-accent-soft: rgba(59, 106, 148, 0.1);
+  --rc-ok: #2c7a4b;
+  --rc-ok-soft: rgba(44, 122, 75, 0.1);
+  --rc-warn: #93560f;
+  --rc-warn-soft: rgba(147, 86, 15, 0.1);
+  --rc-crit: #b23a45;
+  --rc-crit-soft: rgba(178, 58, 69, 0.1);
+  --rc-radius: 12px;
+  --rc-radius-sm: 8px;
+}
+
+html[data-theme-pack="nord-frost"][data-theme="dark"] {
+  --rc-bg: #222831;
+  --rc-panel: #2e3440;
+  --rc-panel-2: #363d4c;
+  --rc-line: #434c5e;
+  --rc-line-2: #4f596e;
+  --rc-fg: #eceff4;
+  --rc-fg-2: #c2ccd9;
+  --rc-fg-3: #93a0b3;
+  --rc-accent: #88c0d0;
+  --rc-accent-2: #9dd0de;
+  --rc-accent-soft: rgba(136, 192, 208, 0.15);
+  --rc-ok: #8fcf9f;
+  --rc-ok-soft: rgba(143, 207, 159, 0.14);
+  --rc-warn: #e6c27a;
+  --rc-warn-soft: rgba(230, 194, 122, 0.14);
+  --rc-crit: #f08a92;
+  --rc-crit-soft: rgba(240, 138, 146, 0.14);
+}
+
+/* 顶栏改用描边色收口，主视觉卡片加一条霜蓝顶线 */
+html[data-theme-pack="nord-frost"] .topbar {
+  border-bottom: 1px solid var(--rc-line-2);
+}
+
+html[data-theme-pack="nord-frost"] .hero-card {
+  border-top: 2px solid var(--rc-accent);
+}

@@ -1,0 +1,53 @@
+/* 东京夜航（tokyo-night）— Rollcall 公开状态页官方主题包
+ * 纯 CSS：深靛蓝夜色 + 霓虹蓝紫强调色，并提供对应的浅色日间色板；只覆盖令牌与细节。
+ */
+html[data-theme-pack="tokyo-night"] {
+  --rc-bg: #edf0f7;
+  --rc-panel: #ffffff;
+  --rc-panel-2: #e5e9f3;
+  --rc-line: #d5dbe9;
+  --rc-line-2: #bfc7db;
+  --rc-fg: #1a1b26;
+  --rc-fg-2: #454a61;
+  --rc-fg-3: #5d6480;
+  --rc-accent: #3760bf;
+  --rc-accent-2: #2e54ab;
+  --rc-accent-soft: rgba(55, 96, 191, 0.1);
+  --rc-ok: #38764a;
+  --rc-ok-soft: rgba(56, 118, 74, 0.1);
+  --rc-warn: #995700;
+  --rc-warn-soft: rgba(153, 87, 0, 0.1);
+  --rc-crit: #bf2f50;
+  --rc-crit-soft: rgba(191, 47, 80, 0.1);
+  --rc-radius: 12px;
+  --rc-radius-sm: 8px;
+}
+
+html[data-theme-pack="tokyo-night"][data-theme="dark"] {
+  --rc-bg: #16161e;
+  --rc-panel: #1f2335;
+  --rc-panel-2: #292e42;
+  --rc-line: #3b4261;
+  --rc-line-2: #4a5378;
+  --rc-fg: #c8d0f5;
+  --rc-fg-2: #a9b1d6;
+  --rc-fg-3: #8a95bd;
+  --rc-accent: #7aa2f7;
+  --rc-accent-2: #9ab5ff;
+  --rc-accent-soft: rgba(122, 162, 247, 0.16);
+  --rc-ok: #9ece6a;
+  --rc-ok-soft: rgba(158, 206, 106, 0.14);
+  --rc-warn: #e0af68;
+  --rc-warn-soft: rgba(224, 175, 104, 0.14);
+  --rc-crit: #f7768e;
+  --rc-crit-soft: rgba(247, 118, 142, 0.14);
+}
+
+/* 顶栏用强调色淡线收口，卡片描边略提亮 */
+html[data-theme-pack="tokyo-night"] .topbar {
+  border-bottom: 1px solid var(--rc-accent-soft);
+}
+
+html[data-theme-pack="tokyo-night"] .node-card {
+  border-color: var(--rc-line-2);
+}

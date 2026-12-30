@@ -67,7 +67,10 @@ func main() {
 	allowPrivateOffsite := flag.Bool("allow-private-offsite", envBool("ROLLCALL_ALLOW_PRIVATE_OFFSITE", false), "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用；可用 ROLLCALL_ALLOW_PRIVATE_OFFSITE）")
 	updateCheckFlag := flag.Bool("update-check", envBool("ROLLCALL_UPDATE_CHECK", false), "在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼；可用 ROLLCALL_UPDATE_CHECK）")
 	mcpHTTP := flag.Bool("mcp-http", envBool("ROLLCALL_MCP_HTTP", false), "开启只读 MCP HTTP 端点 POST /mcp（仅接受无 admin 作用域的 read API 令牌；默认关闭；可用 ROLLCALL_MCP_HTTP）")
-	agentDir := flag.String("agent-dir", envStr("ROLLCALL_AGENT_DIR", ""), "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」；可用 ROLLCALL_AGENT_DIR）")
+	mcpRateLimit := flag.Int("mcp-rate-limit", envInt("ROLLCALL_MCP_RATE_LIMIT", 120), "MCP HTTP 每令牌每分钟调用上限（0–10000；0=关闭限速并记录 warning；默认 120；可用 ROLLCALL_MCP_RATE_LIMIT）")
+	mcpCORSOrigins := flag.String("mcp-cors-origins", envStr("ROLLCALL_MCP_CORS_ORIGINS", ""), "MCP HTTP 的 CORS 精确 origin 白名单（逗号分隔，如 https://app.example.com；默认空=不发送 CORS 头；拒绝 *、路径与凭据；最多 20 条；可用 ROLLCALL_MCP_CORS_ORIGINS）")
+	mcpSSE := flag.Bool("mcp-sse", envBool("ROLLCALL_MCP_SSE", false), "开启 MCP Streamable HTTP 的可选 SSE 兼容子集与会话（默认关闭；需同时开启 -mcp-http；可用 ROLLCALL_MCP_SSE）")
+	agentDir := flag.String("agent-dir", envStr("ROLLCALL_AGENT_DIR", ""), "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch> 与 rollcall-agent-windows-amd64.exe，启用「一条命令接入」；可用 ROLLCALL_AGENT_DIR）")
 	backupDir := flag.String("backup-dir", envStr("ROLLCALL_BACKUP_DIR", ""), "自动备份目录（默认 <data>/backups；需同时配置备份密码才启用；可用 ROLLCALL_BACKUP_DIR）")
 	backupEvery := flag.Duration("backup-interval", envDuration("ROLLCALL_BACKUP_INTERVAL", 24*time.Hour), "自动备份间隔（1m–30d；可用 ROLLCALL_BACKUP_INTERVAL）")
 	backupKeep := flag.Int("backup-keep", envInt("ROLLCALL_BACKUP_KEEP", 14), "自动备份保留份数（1–365；可用 ROLLCALL_BACKUP_KEEP）")
@@ -99,6 +102,18 @@ func main() {
 	if *showVersion {
 		fmt.Printf("rollcall-server %s\n", version.Version)
 		return
+	}
+	// MCP 安全增强（P2）：限速范围与 CORS 白名单在启动时校验，配置错误直接拒绝启动，
+	// 避免「悄悄回退默认值」让运维误以为已生效。CORS 白名单解析同时用于启动日志。
+	if *mcpRateLimit < 0 || *mcpRateLimit > 10000 {
+		log.Fatalf("-mcp-rate-limit 必须在 0–10000 之间（0 表示关闭限速）")
+	}
+	mcpOrigins, err := web.ParseMCPOrigins(*mcpCORSOrigins)
+	if err != nil {
+		log.Fatalf("-mcp-cors-origins 无效: %v", err)
+	}
+	if *mcpSSE && !*mcpHTTP {
+		log.Printf("⚠ -mcp-sse 已开启但 -mcp-http 未开启：/mcp 仍返回 404，SSE 不会生效")
 	}
 	// 时区必须最先确定：日报/免打扰/流量周期/到期提醒都按 time.Local 计算。
 	// 服务器（尤其容器）默认 UTC 时，"每天 9 点"会在另一个时刻触发，
@@ -541,9 +556,28 @@ func main() {
 		DataDir: *dataDir, SaveInterval: *saveInterval, AutoBackup: autoBackup,
 		Heartbeats: hb, Vantages: vtg, UpdateCheck: newUpdateChecker(*updateCheckFlag),
 		CertPin: certPin, Webhooks: wh, OIDCAllowPrivate: *allowPrivateNotify, MCPHTTP: *mcpHTTP,
+		MCPRateLimit: mcpRateLimit, MCPCORSOrigins: *mcpCORSOrigins, MCPSSE: *mcpSSE,
 	})
+	if err := ws.MCPConfigErr(); err != nil {
+		log.Fatalf("MCP 配置无效: %v", err)
+	}
 	if *mcpHTTP {
-		log.Printf("只读 MCP HTTP 端点已启用: POST /mcp（仅接受无 admin 作用域的 read API 令牌，每令牌 120 次/分钟）")
+		rateDesc := fmt.Sprintf("每令牌 %d 次/分钟", *mcpRateLimit)
+		if *mcpRateLimit == 0 {
+			rateDesc = "限速已关闭（0 次/分钟）"
+		}
+		sseDesc := "SSE/session 关闭（仅无状态 JSON POST）"
+		if *mcpSSE {
+			sseDesc = "SSE/session 已开启（POST JSON 兼容；GET/DELETE 需有效会话；会话 TTL 30 分钟、上限 1024）"
+		}
+		corsDesc := "CORS 关闭（不发送任何 CORS 头）"
+		if len(mcpOrigins) > 0 {
+			corsDesc = fmt.Sprintf("CORS 白名单 %d 条（无通配符/凭据）", len(mcpOrigins))
+		}
+		log.Printf("只读 MCP HTTP 端点已启用: POST /mcp（仅接受无 admin 作用域的 read API 令牌；%s；%s；%s）", rateDesc, sseDesc, corsDesc)
+		if *mcpRateLimit == 0 {
+			log.Printf("⚠ MCP 限速已关闭（-mcp-rate-limit=0）：该 read 令牌的 MCP 调用不受频率限制，仅建议在完全可信的环境使用")
+		}
 	}
 	if err := ws.NotifyErr(); err != nil {
 		log.Printf("⚠ 已保存的通知配置无法解析，通知已停用: %v", err)
@@ -700,6 +734,11 @@ func ensureDefaultRules(st *store.Store) {
 	// r_hb_failed。前缀限定 heartbeat_failed，只补这一条，不会复活用户已删除
 	// 的 r_heartbeat，也不会覆盖已有同 ID 规则；标记写入后不再重复补齐。
 	seed("heartbeatFailedRulesInitialized", "heartbeat_failed")
+	// 容器生命周期与主机重启规则（r_container_missing / r_container_restart /
+	// r_container_oom / r_host_reboot）独立播种：老版本升级后自动补齐 4 条；
+	// 标记写入后用户删除/停用不再复活。
+	seed("containerLifecycleRulesInitialized", "container_")
+	seed("hostRebootRulesInitialized", "host_reboot")
 	if !seeded {
 		return
 	}

@@ -107,6 +107,16 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 				Hint: "按每条心跳项自己的「间隔 + 宽限」判定；不作用于节点或服务，无心跳项时不触发"},
 			{Value: "heartbeat_failed", Label: "心跳任务失败", Unit: "", Op: "gt", NoVal: true,
 				Hint: "任务以非零退出码、命中失败关键字或显式 /fail 上报失败时触发；阈值无需填写，持续时长表示失败后额外延迟（0 立即）；不作用于节点或服务，无心跳项时不触发"},
+			// 容器生命周期 / 主机重启（v1.81.0）：按节点评估，可定向节点/分组；
+			// 值为最近 15 分钟事件窗口内的计数，事件过期后归零并自动恢复，无需阈值。
+			{Value: "container_missing", Label: "容器消失", Unit: "个", Op: "gt", NoVal: true,
+				Hint: "最近 15 分钟内消失的容器数（按节点评估，可定向节点/分组）；仅在运行总数下降时判定，容器较多时只报数量不点名；空列表视为重置不误报；事件过期自动恢复，无需填写阈值"},
+			{Value: "container_restart", Label: "容器重启", Unit: "次", Op: "gt", NoVal: true,
+				Hint: "最近 15 分钟内重启的容器次数（同一容器启动时间更新或累计重启次数增加）；按节点评估，可定向节点/分组；事件过期自动恢复，无需填写阈值"},
+			{Value: "container_oom", Label: "容器发生 OOM", Unit: "次", Op: "gt", NoVal: true,
+				Hint: "最近 15 分钟内 OOM kill 次数增加的容器数（旧 Agent 也上报累计 OOM，可触发）；按节点评估，可定向节点/分组；事件过期自动恢复，无需填写阈值"},
+			{Value: "host_reboot", Label: "主机重启", Unit: "次", Op: "gt", NoVal: true,
+				Hint: "最近 15 分钟内主机运行时长（Uptime）回退超过 60 秒的次数；首次上报或旧 Agent 缺 Uptime 不误报；按节点评估，可定向节点/分组；过期自动恢复，无需填写阈值"},
 			{Value: "latency", Label: "服务延迟", Unit: "ms", Op: "gt", Min: 1, Max: 600000, Step: 10,
 				Hint: "作用于服务探测；常用阈值 1000–3000"},
 			{Value: "loss", Label: "服务丢包率", Unit: "%", Op: "gt", Min: 1, Max: 100, Step: 1,
@@ -532,9 +542,16 @@ func isHeartbeatRuleMetric(m string) bool {
 	return m == "heartbeat_missed" || m == "heartbeat_failed"
 }
 
-// isNoThresholdMetric 判断无需阈值的指标：offline / service_down / 心跳类。
+// isContainerLifecycleRuleMetric 判断是否容器生命周期/主机重启事件类指标：
+// 按节点评估（可定向节点/分组），值为最近事件窗口内的计数，无需阈值。
+func isContainerLifecycleRuleMetric(m string) bool {
+	return m == model.ContainerEventMissing || m == model.ContainerEventRestart ||
+		m == model.ContainerEventOOM || m == model.ContainerEventHostReboot
+}
+
+// isNoThresholdMetric 判断无需阈值的指标：offline / service_down / 心跳类 / 容器生命周期类。
 func isNoThresholdMetric(m string) bool {
-	return m == "offline" || m == "service_down" || isHeartbeatRuleMetric(m)
+	return m == "offline" || m == "service_down" || isHeartbeatRuleMetric(m) || isContainerLifecycleRuleMetric(m)
 }
 
 // isScopelessMetric 判断是否不按节点/服务作用域评估的指标（心跳）。
@@ -546,6 +563,7 @@ func validMetric(m string) bool {
 		"tcp_conn", "procs", "traffic_quota", "temp", "steal", "iowait", "conntrack", "disk_health",
 		"inode", "raid_degraded", "psi_cpu", "psi_mem", "psi_io", "disk_io", "disk_await", "cpu_core",
 		"service_down", "latency", "loss", "jitter", "cert_days", "domain_days", "heartbeat_missed", "heartbeat_failed",
+		"container_missing", "container_restart", "container_oom", "host_reboot",
 		"pred_disk_days", "pred_traffic_days",
 		"self_disk_free", "self_save_age", "self_backup_failed", "self_notify_failed":
 		return true
@@ -602,13 +620,16 @@ func thresholdRange(metric string) (float64, float64) {
 		return 0, 0
 	case "heartbeat_missed", "heartbeat_failed":
 		return 0, 0
+	case "container_missing", "container_restart", "container_oom", "host_reboot":
+		return 0, 0
 	}
 	return 0, 0
 }
 
-// normalizeOp 归一化比较符：offline 固定 gt；证书剩余天数默认 lt；其余默认 gt。
+// normalizeOp 归一化比较符：offline / service_down / 心跳 / 容器生命周期固定 gt；
+// 证书剩余天数默认 lt；其余默认 gt。
 func normalizeOp(op, metric string) string {
-	if metric == "offline" || metric == "service_down" || isHeartbeatRuleMetric(metric) {
+	if metric == "offline" || metric == "service_down" || isHeartbeatRuleMetric(metric) || isContainerLifecycleRuleMetric(metric) {
 		return "gt"
 	}
 	if op == "lt" || op == "gt" {

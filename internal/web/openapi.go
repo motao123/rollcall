@@ -190,6 +190,13 @@ func v1OpenAPI() map[string]any {
 				"singles":   map[string]any{"type": "integer", "description": "只有单条探测的主机数（不进入 groups）"},
 				"ungrouped": map[string]any{"type": "integer", "description": "无法解析出主机名的探测数"},
 			})),
+			// SLA 报表（只读）：与 legacy /api/sla 同构；CSV/HTML 导出见 /api/sla.csv、/api/sla.html。
+			"/api/v1/sla": oaObjGet("月度/季度 SLA 可用率报表（节点 + 服务；UTC；含维护扣除与数据覆盖）", []map[string]any{
+				oaParam("period", "query", "string", "month（默认）| quarter"),
+				oaParam("date", "query", "string", "YYYY-MM（月）或 YYYY-Q1..Q4（季）；缺省为当前 UTC 月/季"),
+			}, map[string]any{"$ref": "#/components/schemas/SLAReport"}, map[string]any{
+				"400": map[string]any{"description": "period 或 date 非法（严格校验）"},
+			}),
 			"/api/v1/nodes/{id}": oaObjGet("单节点当前态（与 /api/nodes/{id} 同构）", []map[string]any{
 				oaPathParam("id", "string", "节点 ID"),
 			}, oaSchemaOf(map[string]any{
@@ -412,6 +419,31 @@ func v1OpenAPI() map[string]any {
 						"total":   map[string]any{"type": "integer"}, "enabled": map[string]any{"type": "integer"},
 						"probed": map[string]any{"type": "integer"}, "failing": map[string]any{"type": "integer"},
 						"services": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+					},
+				},
+				"SLAReport": map[string]any{
+					"type": "object",
+					"required": []string{
+						"period", "date", "timezone", "state", "from", "to", "periodStart", "periodEnd",
+						"dataThrough", "now", "generatedAt", "nodes", "services", "summary",
+					},
+					"properties": map[string]any{
+						"period":              map[string]any{"type": "string", "enum": []string{"month", "quarter"}},
+						"date":                map[string]any{"type": "string", "description": "YYYY-MM 或 YYYY-Qn"},
+						"timezone":            map[string]any{"type": "string", "description": "固定 UTC"},
+						"state":               map[string]any{"type": "string", "enum": []string{"completed", "in_progress", "future"}},
+						"from":                map[string]any{"type": "integer", "description": "统计窗口起点（UTC Unix 秒）"},
+						"to":                  map[string]any{"type": "integer", "description": "统计窗口终点（已结束周期=周期结束；进行中=now；未来周期=from）"},
+						"periodStart":         map[string]any{"type": "integer"},
+						"periodEnd":           map[string]any{"type": "integer", "description": "周期结束（左闭右开，UTC）"},
+						"dataThrough":         map[string]any{"type": "integer", "description": "min(periodEnd, now)"},
+						"now":                 map[string]any{"type": "integer"},
+						"generatedAt":         map[string]any{"type": "integer"},
+						"nodeCoverageNote":    map[string]any{"type": "string"},
+						"serviceCoverageNote": map[string]any{"type": "string"},
+						"nodes":               map[string]any{"type": "array", "items": map[string]any{"type": "object", "description": "节点明细：id/name/status/availability/hasData/observedHours/expectedHours/maintenanceHours/maintenanceSeconds/downtimeSeconds/observedBuckets/coveragePct/coverageStart/effectiveStart/effectiveEnd/...（availability 无数据时为 null）"}},
+						"services":            map[string]any{"type": "array", "items": map[string]any{"type": "object", "description": "服务明细：id/name/nodeId/enabled/availability/hasData/observedSamples/okSamples/maintenanceDeducted/estimatedDowntimeSeconds/observedHours/expectedHours/coveragePct/...（availability 无数据时为 null）"}},
+						"summary":             map[string]any{"type": "object", "description": "汇总：计数、加权/简单平均可用率、totalExpected/evaluated/observed/available/downtime/maintenance 秒数等"},
 					},
 				},
 			},

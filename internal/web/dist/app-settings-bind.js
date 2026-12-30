@@ -6,7 +6,7 @@ import { tr } from './app-i18n.js';
 import { $, $$, esc, setBusy, state } from './app-core.js';
 import { adminApi, formData, setServerTheme, showAccountDialog, showPasswordDialog, showRawToken, showTOTPDisableDialog, showTOTPSetupDialog, toast } from './app-admin.js';
 import { openServiceDialog, testServiceNow } from './app-views-services.js';
-import { modalConfirm, openNotifyJobsDialog, openUpgradeBatchDialog, showNodeEdit, splitTags } from './app-statuspage.js';
+import { modalConfirm, openDialog, openNotifyJobsDialog, openUpgradeBatchDialog, showNodeEdit, splitTags } from './app-statuspage.js';
 import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, applyThemeVars, doLogout, showPasskeyRegisterDialog, showPasskeyRevokeDialog } from './app.js';
 
 import { viewSettings } from './app-settings-view.js';
@@ -325,6 +325,89 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
       viewSettings();
     } catch (err) { toast(tr("应用失败：") + err.message, 'err'); }
   };
+
+  /* ---- 官方主题画廊：在线预览 / 安装 / 安装并应用 / 应用 / 重新安装 ----
+   * 安装走 POST /api/admin/theme-packs {install, apply?, force?}；预览页为同源
+   * iframe（GET ?preview=<name>&mode=light|dark），只加载经服务端校验的 CSS。 */
+  const openThemePreview = (name, title) => {
+    const safeName = String(name || '');
+    const src = (mode) => '/api/admin/theme-packs?preview=' + encodeURIComponent(safeName) + '&mode=' + mode;
+    const frame = (mode, label) => `<div data-s="min-width:0">
+      <div class="field-label" data-s="margin-bottom:4px">${label}</div>
+      <iframe title="${esc((title || safeName) + ' · ' + label)}" sandbox src="${esc(src(mode))}" data-s="display:block;width:100%;height:460px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)"></iframe>
+    </div>`;
+    const d = openDialog(`${tr("主题预览")} · ${title || safeName}`, `
+      <p class="modal-sub">${tr("在线预览仅加载主题样式（不执行主题脚本），展示简化的公开状态页组件；实际效果以公开状态页为准。")}</p>
+      <div data-s="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+        ${frame('light', tr("浅色"))}
+        ${frame('dark', tr("深色"))}
+      </div>
+      <p class="field-hint" data-s="margin:10px 0 0">${tr("主题脚本与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。")}</p>
+      <div class="form-actions">
+        <button class="btn primary" type="button" data-close>${tr("关闭")}</button>
+      </div>`);
+    // 双栏预览需要更宽的弹窗（默认 620px 放得下但偏挤）；仅本次弹窗内联加宽。
+    const modal = d.querySelector('.modal');
+    if (modal) {
+      modal.style.maxWidth = '980px';
+      modal.style.width = 'min(980px, calc(100vw - 32px))';
+    }
+  };
+
+  const themeGallery = $('#themeGallery');
+  if (themeGallery) {
+    const installTheme = async (btn, name, apply, force) => {
+      setBusy(btn, true);
+      try {
+        const body = force ? { install: name, force: true, apply: !!apply } : { install: name, apply: !!apply };
+        const r = await adminApi('/api/admin/theme-packs', { method: 'POST', body: JSON.stringify(body) });
+        const title = (r && r.pack && r.pack.title) || name;
+        toast(apply ? tr("已安装并应用主题：") + title : tr("已安装主题：") + title);
+        viewSettings();
+      } catch (err) {
+        setBusy(btn, false);
+        if (err && err.status === 409 && !force) {
+          const ok = await modalConfirm(tr("覆盖安装主题"),
+            tr("目标位置已存在同名主题目录（可能是之前安装的版本或手工放置的文件）。覆盖会先完整替换该目录，再校验内置文件；是否继续？"),
+            { danger: true, okText: tr("覆盖安装") });
+          if (ok) { await installTheme(btn, name, apply, true); return; }
+          return;
+        }
+        toast(tr("安装失败：") + ((err && err.message) || ''), 'err');
+      }
+    };
+    $$('[data-theme-preview]', themeGallery).forEach((b) => {
+      b.onclick = () => openThemePreview(b.dataset.themePreview, b.dataset.themeTitle || '');
+    });
+    $$('[data-theme-install]', themeGallery).forEach((b) => {
+      b.onclick = () => installTheme(b, b.dataset.themeInstall, b.dataset.themeInstallApply === '1', false);
+    });
+    $$('[data-theme-apply]', themeGallery).forEach((b) => {
+      b.onclick = async () => {
+        const name = b.dataset.themeApply;
+        setBusy(b, true);
+        try {
+          await adminApi('/api/admin/theme-packs', { method: 'PUT', body: JSON.stringify({ name }) });
+          toast(tr("已应用主题包"));
+          viewSettings();
+        } catch (err) {
+          setBusy(b, false);
+          toast(tr("应用失败：") + err.message, 'err');
+        }
+      };
+    });
+    $$('[data-theme-reinstall]', themeGallery).forEach((b) => {
+      b.onclick = async () => {
+        const name = b.dataset.themeReinstall;
+        const title = b.dataset.themeTitle || name;
+        const ok = await modalConfirm(tr("重新安装主题"),
+          `${tr("将用内置官方文件覆盖已安装的主题「")}${title}${tr("」并重新校验；你在该主题目录里手工修改过的内容会被替换。是否继续？")}`,
+          { danger: true, okText: tr("重新安装") });
+        if (!ok) return;
+        await installTheme(b, name, false, true);
+      };
+    });
+  }
 
   const qJobsAllBtn = $('#qJobsAllBtn');
   if (qJobsAllBtn) qJobsAllBtn.onclick = () => openNotifyJobsDialog();

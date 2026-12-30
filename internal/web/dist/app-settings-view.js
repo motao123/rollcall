@@ -13,6 +13,58 @@ import { installInsecureFlag, timezoneLabel } from './app-settings-agent.js';
 import { bindRolesUI, bindSAMLUI, bindSSOUI, bindTeamUI } from './app-team.js';
 import { mountAdminThemePanel } from './app-admin-theme.js';
 
+/* ---------------- 官方主题画廊缩略图（内联 SVG，无外部图片依赖） ----------------
+   服务端只下发经校验的 #rgb/#rrggbb 色值与 Npx 圆角；这里再做一次白名单校验，
+   用主题色板画出「浅色 | 深色」两半状态页缩略图。未知值回退到内置令牌色。 */
+function themeSwatch(v, fallback) {
+  return (typeof v === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) ? v : fallback;
+}
+function themeThumb(palette, label) {
+  const l = (palette && palette.light) || {};
+  const d = (palette && palette.dark) || {};
+  const L = {
+    bg: themeSwatch(l.bg, '#f5f6f8'), panel: themeSwatch(l.panel, '#ffffff'), line: themeSwatch(l.line, '#e4e7ec'),
+    fg: themeSwatch(l.fg, '#111827'), fg2: themeSwatch(l.fg2, '#4b5563'), accent: themeSwatch(l.accent, '#2f5d8a'),
+    ok: themeSwatch(l.ok, '#15803d'), warn: themeSwatch(l.warn, '#b45309'), crit: themeSwatch(l.crit, '#b91c1c'),
+  };
+  const D = {
+    bg: themeSwatch(d.bg, '#0d1117'), panel: themeSwatch(d.panel, '#141a22'), line: themeSwatch(d.line, '#232c38'),
+    fg: themeSwatch(d.fg, '#e6edf3'), fg2: themeSwatch(d.fg2, '#9ba7b4'), accent: themeSwatch(d.accent, '#6ea8d8'),
+    ok: themeSwatch(d.ok, '#3fb950'), warn: themeSwatch(d.warn, '#d29922'), crit: themeSwatch(d.crit, '#f85149'),
+  };
+  const half = (p, shift) => `<g transform="translate(${shift},2)">
+      <rect x="0" y="0" width="116" height="116" rx="9" fill="${p.bg}"/>
+      <rect x="7" y="8" width="102" height="16" rx="5" fill="${p.panel}" stroke="${p.line}"/>
+      <circle cx="15" cy="16" r="4" fill="${p.accent}"/>
+      <rect x="23" y="13" width="34" height="3" rx="1.5" fill="${p.fg}"/>
+      <rect x="23" y="18" width="22" height="2.5" rx="1.25" fill="${p.fg2}"/>
+      <rect x="86" y="11" width="18" height="8" rx="4" fill="${p.accent}"/>
+      <rect x="7" y="30" width="102" height="30" rx="6" fill="${p.panel}" stroke="${p.line}"/>
+      <circle cx="18" cy="45" r="5" fill="${p.ok}"/>
+      <rect x="27" y="39" width="44" height="4" rx="2" fill="${p.fg}"/>
+      <rect x="27" y="47" width="30" height="3" rx="1.5" fill="${p.fg2}"/>
+      <rect x="80" y="40" width="22" height="12" rx="4" fill="${p.accent}"/>
+      <rect x="7" y="66" width="49" height="42" rx="5" fill="${p.panel}" stroke="${p.line}"/>
+      <circle cx="15" cy="75" r="3" fill="${p.ok}"/>
+      <rect x="21" y="72" width="24" height="3.5" rx="1.5" fill="${p.fg}"/>
+      <rect x="12" y="83" width="38" height="4" rx="2" fill="${p.line}"/>
+      <rect x="12" y="83" width="24" height="4" rx="2" fill="${p.accent}"/>
+      <rect x="12" y="92" width="38" height="4" rx="2" fill="${p.line}"/>
+      <rect x="12" y="92" width="30" height="4" rx="2" fill="${p.warn}"/>
+      <rect x="60" y="66" width="49" height="42" rx="5" fill="${p.panel}" stroke="${p.line}"/>
+      <circle cx="68" cy="75" r="3" fill="${p.warn}"/>
+      <rect x="74" y="72" width="24" height="3.5" rx="1.5" fill="${p.fg}"/>
+      <rect x="65" y="83" width="38" height="4" rx="2" fill="${p.line}"/>
+      <rect x="65" y="83" width="18" height="4" rx="2" fill="${p.crit}"/>
+      <rect x="65" y="92" width="38" height="4" rx="2" fill="${p.line}"/>
+      <rect x="65" y="92" width="28" height="4" rx="2" fill="${p.ok}"/>
+    </g>`;
+  return `<svg viewBox="0 0 240 120" width="100%" role="img" aria-label="${esc(label || '主题缩略图')}" data-s="display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)">
+    <rect width="240" height="120" rx="10" fill="${L.bg}"/>
+    ${half(L, 2)}${half(D, 122)}
+  </svg>`;
+}
+
 export async function viewSettings() {
   if (!state.authenticated) {
     // 与首屏登录共用同一个全屏登录层：验证通过后 render() 会回到当前路由
@@ -309,6 +361,44 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
   const rbOn = !!rbCfg.enabled && !!rbCfg.kind;
   const rbAuto = !!rb.autoBackup;
   const rbKindNow = rbCfg.kind || '';
+  /* 官方主题画廊：内置数据来自 GET /api/admin/theme-packs 的 gallery 字段。 */
+  const galleryList = Array.isArray(themePacks.gallery) ? themePacks.gallery : [];
+  const galleryWarning = themePacks.galleryWarning || '';
+  const galleryCards = galleryList.map((g) => {
+    const gname = String(g.name || '');
+    const gtitle = String(g.title || gname);
+    const gactive = !!g.active;
+    const ginstalled = !!g.installed;
+    const gupdate = !!g.updateAvailable;
+    const gbadges = [];
+    if (gactive) gbadges.push(`<span class="badge ok">${tr("使用中")}</span>`);
+    else if (ginstalled) gbadges.push(`<span class="badge info">${tr("已安装")}</span>`);
+    else gbadges.push(`<span class="badge mute">${tr("未安装")}</span>`);
+    if (gupdate) gbadges.push(`<span class="badge warn">${tr("有更新")}</span>`);
+    const gactions = [`<button class="btn tiny" type="button" data-theme-preview="${esc(gname)}" data-theme-title="${esc(gtitle)}">${tr("预览")}</button>`];
+    if (!ginstalled) {
+      gactions.push(`<button class="btn tiny primary" type="button" data-theme-install="${esc(gname)}" data-theme-install-apply="1">${tr("安装并应用")}</button>`);
+      gactions.push(`<button class="btn tiny" type="button" data-theme-install="${esc(gname)}" data-theme-install-apply="0">${tr("仅安装")}</button>`);
+    } else {
+      if (!gactive) gactions.push(`<button class="btn tiny primary" type="button" data-theme-apply="${esc(gname)}">${tr("应用")}</button>`);
+      gactions.push(`<button class="btn tiny" type="button" data-theme-reinstall="${esc(gname)}" data-theme-title="${esc(gtitle)}">${gupdate ? tr("更新") : tr("重新安装")}</button>`);
+    }
+    const gmeta = [g.version ? 'v' + g.version : '', g.author ? esc(g.author) : '', g.hasJs ? tr("含示例脚本") : ''].filter(Boolean).join(' · ');
+    return `<div class="panel panel-pad" data-s="padding:12px;display:flex;flex-direction:column;gap:9px;min-width:0" data-theme-card="${esc(gname)}">
+      ${themeThumb(g.palette, gtitle)}
+      <div data-s="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
+        <span class="strong" data-s="font-size:13px">${esc(gtitle)}</span>
+        <span class="badge mute mono" data-s="font-size:10.5px">${esc(gname)}</span>
+      </div>
+      <div data-s="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${gbadges.join('')}</div>
+      <div class="field-hint" data-s="flex:1;min-height:34px">${esc(g.description || '')}</div>
+      <div class="field-hint" data-s="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <span>${gmeta}</span>
+        ${g.installedVersion ? `<span>${tr("已安装版本")} v${esc(g.installedVersion)}</span>` : ''}
+      </div>
+      <div data-s="display:flex;gap:6px;flex-wrap:wrap">${gactions.join('')}</div>
+    </div>`;
+  }).join('');
   return `${tr("\n    <nav class=\"settings-tabs\" id=\"settingsTabs\" role=\"tablist\" aria-label=\"设置分类\">\n      <button type=\"button\" role=\"tab\" id=\"stab-health\" aria-controls=\"tp-health\" aria-selected=\"")}${tabId === 'health'}" tabindex="${tabId === 'health' ? 0 : -1}" class="settings-tab${tabId === 'health' ? ' active' : ''}${tr("\" data-tab=\"health\">实例状态</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-nodes\" aria-controls=\"tp-nodes\" aria-selected=\"")}${tabId === 'nodes'}" tabindex="${tabId === 'nodes' ? 0 : -1}" class="settings-tab${tabId === 'nodes' ? ' active' : ''}${tr("\" data-tab=\"nodes\">节点管理</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-monitor\" aria-controls=\"tp-monitor\" aria-selected=\"")}${tabId === 'monitor'}" tabindex="${tabId === 'monitor' ? 0 : -1}" class="settings-tab${tabId === 'monitor' ? ' active' : ''}${tr("\" data-tab=\"monitor\">监控告警</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-webhooks\" aria-controls=\"tp-webhooks\" aria-selected=\"")}${tabId === 'webhooks'}" tabindex="${tabId === 'webhooks' ? 0 : -1}" class="settings-tab${tabId === 'webhooks' ? ' active' : ''}${tr("\" data-tab=\"webhooks\">事件订阅</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-account\" aria-controls=\"tp-account\" aria-selected=\"")}${tabId === 'account'}" tabindex="${tabId === 'account' ? 0 : -1}" class="settings-tab${tabId === 'account' ? ' active' : ''}${tr("\" data-tab=\"account\">账号安全</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-appearance\" aria-controls=\"tp-appearance\" aria-selected=\"")}${tabId === 'appearance'}" tabindex="${tabId === 'appearance' ? 0 : -1}" class="settings-tab${tabId === 'appearance' ? ' active' : ''}${tr("\" data-tab=\"appearance\">外观主题</button>\n      <button type=\"button\" role=\"tab\" id=\"stab-storage\" aria-controls=\"tp-storage\" aria-selected=\"")}${tabId === 'storage'}" tabindex="${tabId === 'storage' ? 0 : -1}" class="settings-tab${tabId === 'storage' ? ' active' : ''}${tr("\" data-tab=\"storage\">存储备份</button>\n    </nav>\n    <div class=\"tab-page")}${tabId === 'health' ? ' active' : ''}${tr("\" data-tp=\"health\" id=\"tp-health\" role=\"tabpanel\" aria-labelledby=\"stab-health\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">实例健康</h2>\n        <span class=\"section-meta\">运行状态与快照成本 · 每 5 秒刷新</span>\n      </div>\n      <div class=\"panel panel-pad\" id=\"healthBody\">")}${healthBody(health)}</div>
       <div id="ucSlot"></div>
     </section>
@@ -433,6 +523,23 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           </label>
           ${checkbox(tr("紧凑布局"), 'themeCompact', !!themeCfg.compact)}${tr("\n          <div class=\"form-actions\">\n            <button class=\"btn\" type=\"button\" id=\"themePreview\">预览</button>\n            <button class=\"btn\" type=\"button\" id=\"themeReset\">恢复默认</button>\n            <button class=\"btn primary\" type=\"submit\">保存外观</button>\n          </div>\n        </form>\n        <p class=\"field-hint section-hint\">\n          强调色、圆角与紧凑密度对仪表盘和公开状态页生效；默认模式只是访客的初始值，右上角手动切换过则优先本机选择。\n        </p>\n      </div>\n      <div class=\"panel panel-pad\" data-s=\"margin-top:10px\">\n        <form id=\"themePackForm\" class=\"form-grid\">\n          ")}${selectField(tr("公开状态页主题包"), 'statusTheme', themePacks.active || '', packOpts)}${tr("\n          <div class=\"form-actions\">\n            <button class=\"btn\" type=\"button\" id=\"themePackRefresh\">重新扫描</button>\n            <button class=\"btn primary\" type=\"submit\">应用主题包</button>\n          </div>\n        </form>\n        <p class=\"field-hint section-hint\">\n          主题包放在 <code>")}${esc(themeDirHint)}${tr("</code>：每个目录一个 <code>theme.json</code>，\n          可含 <code>status.css</code> 与 <code>status.js</code>（至少一个），仅作用于公开状态页。\n          <strong>主题脚本与站点同源运行，安装主题等同授予管理员权限，只使用可信来源。</strong>\n        </p>\n        ")}${themePacks.warning ? `<p class="field-hint" data-s="color:var(--warn)">${esc(themePacks.warning)}</p>` : ''}
         ${badPacks.length ? `${tr("<p class=\"field-hint\" data-s=\"color:var(--warn)\">未通过校验：")}${badPacks.map((p) => esc(p.name) + '（' + esc(p.error) + '）').join('；')}</p>` : ''}
+      </div>
+      <div class="panel panel-pad" data-s="margin-top:10px" id="themeGalleryPanel">
+        <div class="section-head" data-s="margin-bottom:10px;align-items:flex-start">
+          <div>
+            <div class="sub-title">${tr("官方主题画廊")}</div>
+            <span class="field-hint">${tr("内置官方主题，离线可安装，无需访问外网；安装与预览只使用内置并校验过的文件。")}</span>
+          </div>
+          <span class="badge mute">${galleryList.length} ${tr("套官方主题")}</span>
+        </div>
+        ${galleryWarning ? `<p class="field-hint" data-s="color:var(--warn)">${esc(galleryWarning)}</p>` : ''}
+        ${galleryList.length
+          ? `<div data-s="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px" id="themeGallery">${galleryCards}</div>`
+          : `<div class="empty">${tr("没有可用的官方主题数据，请检查服务端版本。")}</div>`}
+        <p class="field-hint section-hint">
+          ${tr("官方主题以纯 CSS 为主，只覆盖设计令牌与少量细节；在线预览只加载样式，不执行主题脚本。")}
+          <strong>${tr("主题脚本与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。")}</strong>
+        </p>
       </div>
     </section>
 

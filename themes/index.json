@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-30",
   "themes": [
     {
       "name": "aurora-minimal",
@@ -15,6 +15,62 @@
         "status.css": "/* 极光极简（aurora-minimal）— Rollcall 公开状态页示例主题包\n * 只改设计令牌 + 两处细节，演示主题包结构；完整说明见 docs/themes.md。\n */\nhtml[data-theme-pack=\"aurora-minimal\"] {\n  --rc-accent: #35608f;\n  --rc-accent-2: #4a7cb0;\n  --rc-accent-soft: rgba(53, 96, 143, 0.1);\n  --rc-radius: 14px;\n  --rc-radius-sm: 9px;\n}\n\nhtml[data-theme-pack=\"aurora-minimal\"][data-theme=\"dark\"] {\n  --rc-accent: #7db3e0;\n  --rc-accent-2: #9cc6ea;\n  --rc-accent-soft: rgba(125, 179, 224, 0.14);\n}\n\n/* 顶栏底部换成强调色细线 */\nhtml[data-theme-pack=\"aurora-minimal\"] .topbar {\n  border-bottom: 1px solid var(--rc-accent-soft);\n}\n",
         "status.js": "/* 极光极简（aurora-minimal）— 示例主题脚本\n * 演示主题脚本的挂载方式：给 <html> 加标记并输出一条控制台提示。\n * 脚本与公开页同源运行（CSP 仍为 script-src 'self'），请只使用可信代码。\n */\n(function () {\n  'use strict';\n  document.documentElement.setAttribute('data-theme-pack-js', 'aurora-minimal');\n  if (window.console && console.info) console.info('[theme] aurora-minimal loaded');\n})();\n",
         "README.md": "# 极光极简（aurora-minimal）\n\nRollcall 公开状态页示例主题包：只用设计令牌（`--rc-*`）与两处细节改出冷色强调、更圆润的卡片风格。\n\n- 安装：把本目录复制到 `<数据目录>/themes/aurora-minimal/`\n- 选择：面板「设置 → 外观主题 → 公开状态页主题包」选「极光极简」并保存\n- 校验：`rollcall-theme validate .`（或 `rollcall-theme validate examples/themes/aurora-minimal`）\n- 开发说明见仓库 [docs/themes.md](../../docs/themes.md)\n\n> 主题脚本与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。\n"
+      }
+    },
+    {
+      "name": "dracula",
+      "title": "德古拉",
+      "description": "紫罗兰强调色与高对比夜色，浅色为柔和薰衣草版；圆角更饱满，状态色醒目而不刺眼",
+      "version": "1.0.0",
+      "author": "rollcall",
+      "homepage": "",
+      "sha256": "b389b316a761ae9bf724011664eab65879f31f9434a4590c29eab680e6fa2824",
+      "files": {
+        "theme.json": "{\n  \"name\": \"dracula\",\n  \"title\": \"德古拉\",\n  \"description\": \"紫罗兰强调色与高对比夜色，浅色为柔和薰衣草版；圆角更饱满，状态色醒目而不刺眼\",\n  \"version\": \"1.0.0\",\n  \"author\": \"rollcall\"\n}\n",
+        "status.css": "/* 德古拉（dracula）— Rollcall 公开状态页官方主题包\n * 纯 CSS：紫罗兰强调色 + 高对比夜色，浅色版为柔和薰衣草色板；只覆盖令牌与细节。\n */\nhtml[data-theme-pack=\"dracula\"] {\n  --rc-bg: #f6f3fc;\n  --rc-panel: #ffffff;\n  --rc-panel-2: #eee9f9;\n  --rc-line: #e0d8f0;\n  --rc-line-2: #cbc0e2;\n  --rc-fg: #282a36;\n  --rc-fg-2: #4b4e63;\n  --rc-fg-3: #5f637c;\n  --rc-accent: #5f3dc4;\n  --rc-accent-2: #5232b0;\n  --rc-accent-soft: rgba(95, 61, 196, 0.1);\n  --rc-ok: #2c7a4b;\n  --rc-ok-soft: rgba(44, 122, 75, 0.1);\n  --rc-warn: #93560f;\n  --rc-warn-soft: rgba(147, 86, 15, 0.1);\n  --rc-crit: #bf2a4a;\n  --rc-crit-soft: rgba(191, 42, 74, 0.1);\n  --rc-radius: 14px;\n  --rc-radius-sm: 9px;\n}\n\nhtml[data-theme-pack=\"dracula\"][data-theme=\"dark\"] {\n  --rc-bg: #1e1f29;\n  --rc-panel: #282a36;\n  --rc-panel-2: #343746;\n  --rc-line: #44475a;\n  --rc-line-2: #565a75;\n  --rc-fg: #f8f8f2;\n  --rc-fg-2: #c9cbd8;\n  --rc-fg-3: #9c9fba;\n  --rc-accent: #bd93f9;\n  --rc-accent-2: #d2b0ff;\n  --rc-accent-soft: rgba(189, 147, 249, 0.16);\n  --rc-ok: #7fe89a;\n  --rc-ok-soft: rgba(127, 232, 154, 0.14);\n  --rc-warn: #ffb86c;\n  --rc-warn-soft: rgba(255, 184, 108, 0.14);\n  --rc-crit: #ff6e84;\n  --rc-crit-soft: rgba(255, 110, 132, 0.14);\n}\n\n/* 顶栏用强调色淡线收口，主视觉卡片加一条紫罗兰顶线 */\nhtml[data-theme-pack=\"dracula\"] .topbar {\n  border-bottom: 1px solid var(--rc-accent-soft);\n}\n\nhtml[data-theme-pack=\"dracula\"] .hero-card {\n  border-top: 2px solid var(--rc-accent);\n}\n",
+        "README.md": "# 德古拉（dracula）\n\nRollcall 公开状态页官方主题包：紫罗兰强调色与高对比夜色，状态色醒目而不刺眼；浅色模式为柔和薰衣草色板，圆角更饱满；纯 CSS，不包含任何脚本。\n\n- 安装：在面板「设置 → 外观主题 → 官方主题画廊」点「安装并应用」，或把本目录复制到 `<数据目录>/themes/dracula/`\n- 选择：面板「设置 → 外观主题 → 公开状态页主题包」选「德古拉」并保存\n- 校验：`rollcall-theme validate examples/themes/dracula`\n- 开发说明见仓库 [docs/themes.md](../../../docs/themes.md)\n\n> 主题包仅作用于公开状态页；主题中的脚本（如有）与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。\n"
+      }
+    },
+    {
+      "name": "nord-frost",
+      "title": "北境霜蓝",
+      "description": "低饱和霜蓝与石板灰，冷冽克制的卡片与顶栏细节，浅色清爽、深色沉稳",
+      "version": "1.0.0",
+      "author": "rollcall",
+      "homepage": "",
+      "sha256": "a0fc6cfe37c98c5e888a4576f94e3b3e3c957b024be4198f6084dec4d9ec3320",
+      "files": {
+        "theme.json": "{\n  \"name\": \"nord-frost\",\n  \"title\": \"北境霜蓝\",\n  \"description\": \"低饱和霜蓝与石板灰，冷冽克制的卡片与顶栏细节，浅色清爽、深色沉稳\",\n  \"version\": \"1.0.0\",\n  \"author\": \"rollcall\"\n}\n",
+        "status.css": "/* 北境霜蓝（nord-frost）— Rollcall 公开状态页官方主题包\n * 纯 CSS：只覆盖设计令牌（--rc-*）与两处页面细节，不含任何脚本。\n */\nhtml[data-theme-pack=\"nord-frost\"] {\n  --rc-bg: #f1f4f9;\n  --rc-panel: #ffffff;\n  --rc-panel-2: #e7ecf4;\n  --rc-line: #d7dee9;\n  --rc-line-2: #c1cbd9;\n  --rc-fg: #232a35;\n  --rc-fg-2: #46536a;\n  --rc-fg-3: #5f6c82;\n  --rc-accent: #3b6a94;\n  --rc-accent-2: #2f5a82;\n  --rc-accent-soft: rgba(59, 106, 148, 0.1);\n  --rc-ok: #2c7a4b;\n  --rc-ok-soft: rgba(44, 122, 75, 0.1);\n  --rc-warn: #93560f;\n  --rc-warn-soft: rgba(147, 86, 15, 0.1);\n  --rc-crit: #b23a45;\n  --rc-crit-soft: rgba(178, 58, 69, 0.1);\n  --rc-radius: 12px;\n  --rc-radius-sm: 8px;\n}\n\nhtml[data-theme-pack=\"nord-frost\"][data-theme=\"dark\"] {\n  --rc-bg: #222831;\n  --rc-panel: #2e3440;\n  --rc-panel-2: #363d4c;\n  --rc-line: #434c5e;\n  --rc-line-2: #4f596e;\n  --rc-fg: #eceff4;\n  --rc-fg-2: #c2ccd9;\n  --rc-fg-3: #93a0b3;\n  --rc-accent: #88c0d0;\n  --rc-accent-2: #9dd0de;\n  --rc-accent-soft: rgba(136, 192, 208, 0.15);\n  --rc-ok: #8fcf9f;\n  --rc-ok-soft: rgba(143, 207, 159, 0.14);\n  --rc-warn: #e6c27a;\n  --rc-warn-soft: rgba(230, 194, 122, 0.14);\n  --rc-crit: #f08a92;\n  --rc-crit-soft: rgba(240, 138, 146, 0.14);\n}\n\n/* 顶栏改用描边色收口，主视觉卡片加一条霜蓝顶线 */\nhtml[data-theme-pack=\"nord-frost\"] .topbar {\n  border-bottom: 1px solid var(--rc-line-2);\n}\n\nhtml[data-theme-pack=\"nord-frost\"] .hero-card {\n  border-top: 2px solid var(--rc-accent);\n}\n",
+        "README.md": "# 北境霜蓝（nord-frost）\n\nRollcall 公开状态页官方主题包：低饱和的霜蓝强调色搭配石板灰中性色，浅色清爽、深色沉稳；纯 CSS，不包含任何脚本。\n\n- 安装：在面板「设置 → 外观主题 → 官方主题画廊」点「安装并应用」，或把本目录复制到 `<数据目录>/themes/nord-frost/`\n- 选择：面板「设置 → 外观主题 → 公开状态页主题包」选「北境霜蓝」并保存\n- 校验：`rollcall-theme validate examples/themes/nord-frost`\n- 开发说明见仓库 [docs/themes.md](../../../docs/themes.md)\n\n> 主题包仅作用于公开状态页；主题中的脚本（如有）与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。\n"
+      }
+    },
+    {
+      "name": "solarized-light",
+      "title": "暖砂日晒",
+      "description": "以 Solarized 的暖砂底色与深青文字为基调，搭配低疲劳的蓝绿强调色，浅深两套均护眼",
+      "version": "1.0.0",
+      "author": "rollcall",
+      "homepage": "",
+      "sha256": "cb094298a36130d7960b466e71664dbec39872e023bf6b68500ea73030ed46ce",
+      "files": {
+        "theme.json": "{\n  \"name\": \"solarized-light\",\n  \"title\": \"暖砂日晒\",\n  \"description\": \"以 Solarized 的暖砂底色与深青文字为基调，搭配低疲劳的蓝绿强调色，浅深两套均护眼\",\n  \"version\": \"1.0.0\",\n  \"author\": \"rollcall\"\n}\n",
+        "status.css": "/* 暖砂日晒（solarized-light）— Rollcall 公开状态页官方主题包\n * 纯 CSS：借鉴 Solarized 的暖砂 / 深青配色，只覆盖设计令牌（--rc-*）与顶栏细节。\n */\nhtml[data-theme-pack=\"solarized-light\"] {\n  --rc-bg: #fbf5e4;\n  --rc-panel: #fffdf6;\n  --rc-panel-2: #f4eedb;\n  --rc-line: #e4dcc5;\n  --rc-line-2: #d2c8ab;\n  --rc-fg: #0b3a44;\n  --rc-fg-2: #50676e;\n  --rc-fg-3: #5c7279;\n  --rc-accent: #1c6ea4;\n  --rc-accent-2: #155d8c;\n  --rc-accent-soft: rgba(28, 110, 164, 0.1);\n  --rc-ok: #4f7615;\n  --rc-ok-soft: rgba(79, 118, 21, 0.1);\n  --rc-warn: #8f5a00;\n  --rc-warn-soft: rgba(143, 90, 0, 0.1);\n  --rc-crit: #b02a1e;\n  --rc-crit-soft: rgba(176, 42, 30, 0.1);\n  --rc-radius: 10px;\n  --rc-radius-sm: 7px;\n}\n\nhtml[data-theme-pack=\"solarized-light\"][data-theme=\"dark\"] {\n  --rc-bg: #00252f;\n  --rc-panel: #073642;\n  --rc-panel-2: #0c414f;\n  --rc-line: #17505f;\n  --rc-line-2: #236272;\n  --rc-fg: #f0ead8;\n  --rc-fg-2: #b9c7c5;\n  --rc-fg-3: #8da3a8;\n  --rc-accent: #5bb8e8;\n  --rc-accent-2: #7fc9ef;\n  --rc-accent-soft: rgba(91, 184, 232, 0.16);\n  --rc-ok: #b4c95e;\n  --rc-ok-soft: rgba(180, 201, 94, 0.14);\n  --rc-warn: #e6b45c;\n  --rc-warn-soft: rgba(230, 180, 92, 0.14);\n  --rc-crit: #f08474;\n  --rc-crit-soft: rgba(240, 132, 116, 0.14);\n}\n\n/* 顶栏用强调色淡线收口，与暖砂底色衔接 */\nhtml[data-theme-pack=\"solarized-light\"] .topbar {\n  border-bottom: 1px solid var(--rc-accent-soft);\n}\n\nhtml[data-theme-pack=\"solarized-light\"] .hero-card {\n  border-top: 2px solid var(--rc-accent-soft);\n}\n",
+        "README.md": "# 暖砂日晒（solarized-light）\n\nRollcall 公开状态页官方主题包：借鉴 Solarized 的暖砂底色与深青文字，搭配低疲劳的蓝绿与土黄状态色，浅色护眼、深色沉稳；纯 CSS，不包含任何脚本。\n\n- 安装：在面板「设置 → 外观主题 → 官方主题画廊」点「安装并应用」，或把本目录复制到 `<数据目录>/themes/solarized-light/`\n- 选择：面板「设置 → 外观主题 → 公开状态页主题包」选「暖砂日晒」并保存\n- 校验：`rollcall-theme validate examples/themes/solarized-light`\n- 开发说明见仓库 [docs/themes.md](../../../docs/themes.md)\n\n> 主题包仅作用于公开状态页；主题中的脚本（如有）与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。\n"
+      }
+    },
+    {
+      "name": "tokyo-night",
+      "title": "东京夜航",
+      "description": "深靛蓝夜色与霓虹蓝紫强调色，浅色为清爽的日间版；状态色明亮但不过曝，夜间浏览更省眼",
+      "version": "1.0.0",
+      "author": "rollcall",
+      "homepage": "",
+      "sha256": "133cccca6622fd8d82507fe0a77693331c2fe78957ffbc86c4c33cbb71b233ce",
+      "files": {
+        "theme.json": "{\n  \"name\": \"tokyo-night\",\n  \"title\": \"东京夜航\",\n  \"description\": \"深靛蓝夜色与霓虹蓝紫强调色，浅色为清爽的日间版；状态色明亮但不过曝，夜间浏览更省眼\",\n  \"version\": \"1.0.0\",\n  \"author\": \"rollcall\"\n}\n",
+        "status.css": "/* 东京夜航（tokyo-night）— Rollcall 公开状态页官方主题包\n * 纯 CSS：深靛蓝夜色 + 霓虹蓝紫强调色，并提供对应的浅色日间色板；只覆盖令牌与细节。\n */\nhtml[data-theme-pack=\"tokyo-night\"] {\n  --rc-bg: #edf0f7;\n  --rc-panel: #ffffff;\n  --rc-panel-2: #e5e9f3;\n  --rc-line: #d5dbe9;\n  --rc-line-2: #bfc7db;\n  --rc-fg: #1a1b26;\n  --rc-fg-2: #454a61;\n  --rc-fg-3: #5d6480;\n  --rc-accent: #3760bf;\n  --rc-accent-2: #2e54ab;\n  --rc-accent-soft: rgba(55, 96, 191, 0.1);\n  --rc-ok: #38764a;\n  --rc-ok-soft: rgba(56, 118, 74, 0.1);\n  --rc-warn: #995700;\n  --rc-warn-soft: rgba(153, 87, 0, 0.1);\n  --rc-crit: #bf2f50;\n  --rc-crit-soft: rgba(191, 47, 80, 0.1);\n  --rc-radius: 12px;\n  --rc-radius-sm: 8px;\n}\n\nhtml[data-theme-pack=\"tokyo-night\"][data-theme=\"dark\"] {\n  --rc-bg: #16161e;\n  --rc-panel: #1f2335;\n  --rc-panel-2: #292e42;\n  --rc-line: #3b4261;\n  --rc-line-2: #4a5378;\n  --rc-fg: #c8d0f5;\n  --rc-fg-2: #a9b1d6;\n  --rc-fg-3: #8a95bd;\n  --rc-accent: #7aa2f7;\n  --rc-accent-2: #9ab5ff;\n  --rc-accent-soft: rgba(122, 162, 247, 0.16);\n  --rc-ok: #9ece6a;\n  --rc-ok-soft: rgba(158, 206, 106, 0.14);\n  --rc-warn: #e0af68;\n  --rc-warn-soft: rgba(224, 175, 104, 0.14);\n  --rc-crit: #f7768e;\n  --rc-crit-soft: rgba(247, 118, 142, 0.14);\n}\n\n/* 顶栏用强调色淡线收口，卡片描边略提亮 */\nhtml[data-theme-pack=\"tokyo-night\"] .topbar {\n  border-bottom: 1px solid var(--rc-accent-soft);\n}\n\nhtml[data-theme-pack=\"tokyo-night\"] .node-card {\n  border-color: var(--rc-line-2);\n}\n",
+        "README.md": "# 东京夜航（tokyo-night）\n\nRollcall 公开状态页官方主题包：深靛蓝夜色搭配霓虹蓝紫强调色，状态色明亮但不过曝；浅色模式为清爽的日间版，夜间浏览更省眼；纯 CSS，不包含任何脚本。\n\n- 安装：在面板「设置 → 外观主题 → 官方主题画廊」点「安装并应用」，或把本目录复制到 `<数据目录>/themes/tokyo-night/`\n- 选择：面板「设置 → 外观主题 → 公开状态页主题包」选「东京夜航」并保存\n- 校验：`rollcall-theme validate examples/themes/tokyo-night`\n- 开发说明见仓库 [docs/themes.md](../../../docs/themes.md)\n\n> 主题包仅作用于公开状态页；主题中的脚本（如有）与公开页同源运行，安装主题等同授予管理员权限，只使用可信来源。\n"
       }
     }
   ]

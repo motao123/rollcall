@@ -313,10 +313,11 @@ func TestApplyStartupRollback(t *testing.T) {
 func TestManualRollbackAndStable(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "agent")
-	v1 := fakeELF("v1")
+	// Windows 上 Apply 走 PE 预检 + .new 暂存；这里用与宿主平台匹配的最小可执行头。
+	v1 := fakeExecutable("v1")
 	_ = os.WriteFile(exe, v1, 0o755)
 	down := filepath.Join(dir, "new")
-	_ = os.WriteFile(down, fakeELF("v2"), 0o755)
+	_ = os.WriteFile(down, fakeExecutable("v2"), 0o755)
 	if err := Apply(exe, down, "v2.0.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +333,7 @@ func TestManualRollbackAndStable(t *testing.T) {
 
 	// 新版本成功上报后清除标记，不再自动回滚。
 	down2 := filepath.Join(dir, "new2")
-	_ = os.WriteFile(down2, fakeELF("v3"), 0o755)
+	_ = os.WriteFile(down2, fakeExecutable("v3"), 0o755)
 	if err := Apply(exe, down2, "3.0.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +355,7 @@ func TestManualRollbackAndStable(t *testing.T) {
 	// 更新包必须与可执行文件同目录。
 	other := t.TempDir()
 	cross := filepath.Join(other, "new")
-	_ = os.WriteFile(cross, fakeELF("v4"), 0o755)
+	_ = os.WriteFile(cross, fakeExecutable("v4"), 0o755)
 	if err := Apply(exe, cross, "4.0.0"); err == nil {
 		t.Fatal("跨目录更新包应拒绝")
 	}

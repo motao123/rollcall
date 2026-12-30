@@ -625,24 +625,48 @@ func (s *Server) handleAgentInstall(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, agentInstallScript, base)
 }
 
-// handleAgentDownload 下发对应架构的 Agent 二进制。
+// agentBinaryName 把 (os, arch) 映射到分发目录里的文件名。
+//
+// os 缺省/linux 保持原有行为（rollcall-agent-linux-<arch>）；os=windows 提供
+// rollcall-agent-windows-amd64.exe（与 Makefile/Release 产物同名）。旧调用方
+// 只传 ?arch=... 时完全不受影响。
+func agentBinaryName(osName, arch string) (name string, status int, msg string) {
+	if !validAgentArch(arch) {
+		return "", http.StatusBadRequest, "arch 必须是 amd64/arm64/arm/386"
+	}
+	switch osName {
+	case "", "linux":
+		return "rollcall-agent-linux-" + arch, 0, ""
+	case "windows":
+		// Makefile 只构建 Windows amd64（rollcall-agent-windows-amd64.exe）。
+		if arch != "amd64" {
+			return "", http.StatusBadRequest, "Windows Agent 目前仅提供 amd64"
+		}
+		return "rollcall-agent-windows-amd64.exe", 0, ""
+	default:
+		return "", http.StatusBadRequest, "os 必须是 linux 或 windows"
+	}
+}
+
+// handleAgentDownload 下发对应平台/架构的 Agent 二进制。
 // 目录由 -agent-dir 指定；未配置时明确报错，而不是给一个空文件。
+// 支持 ?arch=<arch>（Linux，默认）与 ?os=windows&arch=amd64。
 func (s *Server) handleAgentDownload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	arch := r.URL.Query().Get("arch")
-	if !validAgentArch(arch) {
-		fail(w, http.StatusBadRequest, "arch 必须是 amd64/arm64/arm/386")
+	name, status, msg := agentBinaryName(r.URL.Query().Get("os"), arch)
+	if status != 0 {
+		fail(w, status, msg)
 		return
 	}
 	if s.agentDir == "" {
 		fail(w, http.StatusNotFound, "服务端未启用 Agent 分发（启动参数 -agent-dir 未配置）")
 		return
 	}
-	// 白名单校验 arch 后再拼路径，杜绝 .. 之类的穿越。
-	name := "rollcall-agent-linux-" + arch
+	// 文件名来自白名单映射（不含用户输入），杜绝 .. 之类的穿越。
 	p := filepath.Join(s.agentDir, name)
 	f, err := os.Open(p)
 	if err != nil {
@@ -672,21 +696,23 @@ func validAgentArch(arch string) bool {
 
 // handleAgentChecksum 返回分发目录中 Agent 二进制的 SHA-256（小写十六进制）。
 // 安装脚本下载后校验，避免截断文件或代理错误页被当作 Agent 安装。
+// 与下载接口使用同一套 (os, arch) 映射：?arch=<arch>（Linux）或
+// ?os=windows&arch=amd64。
 func (s *Server) handleAgentChecksum(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	arch := r.URL.Query().Get("arch")
-	if !validAgentArch(arch) {
-		fail(w, http.StatusBadRequest, "arch 必须是 amd64/arm64/arm/386")
+	name, status, msg := agentBinaryName(r.URL.Query().Get("os"), arch)
+	if status != 0 {
+		fail(w, status, msg)
 		return
 	}
 	if s.agentDir == "" {
 		fail(w, http.StatusNotFound, "服务端未启用 Agent 分发（启动参数 -agent-dir 未配置）")
 		return
 	}
-	name := "rollcall-agent-linux-" + arch
 	full := filepath.Join(s.agentDir, name)
 	// 与下载接口一致：必须是常规文件。目录/设备/FIFO 会让 io.Copy 阻塞
 	// （FIFO 尤其：请求会一直挂住，占住连接直到超时）。

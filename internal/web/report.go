@@ -198,6 +198,12 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 	if len(m.Containers) > 12 {
 		m.Containers = m.Containers[:12]
 	}
+	// v1.81.0 生命周期字段同样来自 Agent：限制异常值进入详情/导出。
+	if m.ContainerTotal < 0 {
+		m.ContainerTotal = 0
+	} else if m.ContainerTotal > 100000 {
+		m.ContainerTotal = 100000
+	}
 	for i := range m.Containers {
 		ct := &m.Containers[i]
 		ct.ID = sanitizetext.Text(ct.ID, 32)
@@ -211,6 +217,18 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 		}
 		if ct.Pids < 0 {
 			ct.Pids = 0
+		}
+		// 时间戳只接受 Unix 秒合理区间（1970–2100），避免恶意上报把详情
+		// 页日期或生命周期差分基线推到极端值；小正数合法（测试/沙箱）。
+		if ct.StartedAt < 0 {
+			ct.StartedAt = 0
+		} else if ct.StartedAt > 4102444800 {
+			ct.StartedAt = 4102444800
+		}
+		if ct.RestartCount < 0 {
+			ct.RestartCount = 0
+		} else if ct.RestartCount > 1000000 {
+			ct.RestartCount = 1000000
 		}
 	}
 	// 磁盘健康（SMART）：Agent 自报值，条数、字符串与数值范围在入口收紧。
@@ -351,6 +369,64 @@ func sanitizeMetrics(m model.Metrics) model.Metrics {
 		}
 		d.Devices = devs
 		m.DiskIO = &d
+	}
+	// 风扇（hwmon）：条数、名称与转速在入口收紧。RPM 0 是合法下界；负值与
+	// >100000 按异常截断，避免坏数据把面板转速和后续告警拉爆。清洗后无名的
+	// 项没有展示价值，直接丢弃。
+	if len(m.Fans) > 12 {
+		m.Fans = m.Fans[:12]
+	}
+	fans := make([]model.FanInfo, 0, len(m.Fans))
+	for _, f := range m.Fans {
+		f.Name = sanitizetext.Text(f.Name, 96)
+		if f.Name == "" {
+			continue
+		}
+		if f.RPM < 0 {
+			f.RPM = 0
+		}
+		if f.RPM > 100000 {
+			f.RPM = 100000
+		}
+		fans = append(fans, f)
+	}
+	if len(fans) == 0 {
+		m.Fans = nil
+	} else {
+		m.Fans = fans
+	}
+	// ZFS 池：条数、池名/状态长度与容量上限在入口收紧。Healthy 不信任 Agent
+	// 自报值，按归一化后的 State 重新推导（只有 ONLINE 才算健康）；清洗后无名
+	// 的项丢弃。容量上限 1 PiB 与 Agent 侧一致，并保证 Used ≤ Total。
+	if len(m.ZFSPools) > 16 {
+		m.ZFSPools = m.ZFSPools[:16]
+	}
+	const maxZFSName = 64
+	const maxZFSState = 16
+	const maxZFSBytes = uint64(1) << 50
+	pools := make([]model.ZFSPoolInfo, 0, len(m.ZFSPools))
+	for _, p := range m.ZFSPools {
+		p.Name = sanitizetext.Text(p.Name, maxZFSName)
+		if p.Name == "" {
+			continue
+		}
+		p.State = sanitizetext.Text(strings.ToUpper(p.State), maxZFSState)
+		p.Healthy = p.State == "ONLINE"
+		if p.TotalBytes > maxZFSBytes {
+			p.TotalBytes = maxZFSBytes
+		}
+		if p.UsedBytes > maxZFSBytes {
+			p.UsedBytes = maxZFSBytes
+		}
+		if p.UsedBytes > p.TotalBytes {
+			p.UsedBytes = p.TotalBytes
+		}
+		pools = append(pools, p)
+	}
+	if len(pools) == 0 {
+		m.ZFSPools = nil
+	} else {
+		m.ZFSPools = pools
 	}
 	return m
 }

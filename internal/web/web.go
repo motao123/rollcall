@@ -111,9 +111,26 @@ type Server struct {
 	tokenFails *tokenFailLimiter
 
 	// mcpHTTP 控制是否开放只读 MCP HTTP 端点（-mcp-http）。
-	// false 时 /mcp 对任何请求返回 404；mcpLimiter 按令牌限制 MCP 调用频率。
-	mcpHTTP    bool
-	mcpLimiter *mcpRateLimiter
+	// false 时 /mcp 对任何请求返回 404；mcpLimiter 按令牌限制 MCP 调用频率
+	// （-mcp-rate-limit，0 表示关闭，此时为 nil）。
+	mcpHTTP      bool
+	mcpSSE       bool
+	mcpRateLimit int
+	mcpLimiter   *mcpRateLimiter
+	// mcpCORSOrigins / mcpCORS 是规范化后的精确 origin 白名单（空表示不启用 CORS）。
+	mcpCORSOrigins []string
+	mcpCORS        map[string]struct{}
+	// mcpSessions 是 SSE 模式下的有界会话表；未开启 SSE 时为 nil。
+	mcpSessions *mcpSessionStore
+	// mcpStreamMu/mcpStreams 统计当前打开的 GET SSE 保活流数量（全局上限 mcpMaxStreams）。
+	// 长连接会占用 goroutine 与文件描述符，必须有界；单 IP 还受鉴权守卫的在途名额限制。
+	mcpStreamMu sync.Mutex
+	mcpStreams  int
+	// mcpKeepalive 是 GET SSE 流的心跳间隔（测试可覆盖，默认 15s）。
+	mcpKeepalive time.Duration
+	// mcpConfigErr 是 MCP 启动配置的校验错误（限速范围、CORS 白名单等）。
+	// 非 nil 时 main 拒绝启动；为安全起见相关特性按关闭/默认值处理。
+	mcpConfigErr error
 
 	// dataDir 与 saveInterval 用于 /readyz 判断磁盘可写与快照是否新鲜。
 	dataDir      string
@@ -199,6 +216,15 @@ type Config struct {
 	UpdateCheck *updatecheck.Checker
 	// MCPHTTP 开启只读 MCP HTTP 端点 POST /mcp（默认关闭，-mcp-http / ROLLCALL_MCP_HTTP）。
 	MCPHTTP bool
+	// MCPRateLimit 是每令牌每分钟 MCP 调用上限（-mcp-rate-limit / ROLLCALL_MCP_RATE_LIMIT）。
+	// nil 表示使用默认 120；0 表示关闭限速（不建议，启动时记录 warning）。
+	MCPRateLimit *int
+	// MCPCORSOrigins 是逗号分隔的精确 origin 白名单（-mcp-cors-origins / ROLLCALL_MCP_CORS_ORIGINS）。
+	// 空字符串表示不启用 CORS（不发送任何 CORS 头，行为与旧版一致）。
+	MCPCORSOrigins string
+	// MCPSSE 开启 MCP Streamable HTTP 的可选 SSE 与会话兼容子集
+	// （-mcp-sse / ROLLCALL_MCP_SSE，默认关闭；需同时开启 MCPHTTP）。
+	MCPSSE bool
 }
 
 func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
@@ -227,12 +253,12 @@ func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
 		webhooks:       cfg.Webhooks,
 		vantages:       cfg.Vantages,
 		updateCheck:    cfg.UpdateCheck,
-		mcpHTTP:        cfg.MCPHTTP,
-		mcpLimiter:     newMCPRateLimiter(mcpRateLimit, mcpRateWindow, mcpRateMaxKeys),
 		oidcClient:     newOIDCHTTPClient(cfg.OIDCAllowPrivate),
 		events:         newEventHub(),
 		http:           newHTTPMetrics(),
 		startedAt:      time.Now()}
+	// MCP 相关启动配置（限速/CORS/SSE）统一在 initMCP 中校验与装配。
+	srv.initMCP(cfg)
 	// 对外地址：启动参数优先（便于容器里用环境变量写死），否则用面板里保存的。
 	srv.panelLink = strings.TrimSpace(cfg.PanelLink)
 	if srv.panelLink == "" {

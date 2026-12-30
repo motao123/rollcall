@@ -105,10 +105,20 @@ func ValidateHTTPOptions(sv model.Service) error {
 	hasOpts := strings.TrimSpace(sv.Method) != "" || len(sv.Headers) > 0 || sv.Body != "" ||
 		sv.AssertKeyword != "" || sv.AssertJSONPath != "" || sv.AssertJSONEquals != "" ||
 		sv.AssertStatus != "" || sv.AssertMaxMs != 0 ||
-		sv.NoRedirects || sv.HostHeader != "" || sv.AssertHeader != ""
+		sv.NoRedirects || sv.HostHeader != "" || sv.AssertHeader != "" ||
+		len(sv.Assertions) > 0 || len(sv.Steps) > 0
 	if typ != "http" && typ != "https" {
 		if hasOpts {
-			return errors.New("请求方法/请求头/请求体/响应断言仅支持 http/https 探测")
+			return errors.New("请求方法/请求头/请求体/响应断言/多步流程仅支持 http/https 探测")
+		}
+		return nil
+	}
+	// 多步模式下顶层单请求字段与顶层断言都不执行（只把 Target 当基址）；
+	// 不能因为它们与 steps 共存而拒绝保存/应用——例如旧服务是 HEAD +
+	// assertKeyword，直接加 steps 时不应被单请求的交叉约束挡住。
+	if len(sv.Steps) > 0 {
+		if _, err := NormalizeSteps(sv.Steps); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -179,6 +189,21 @@ func ValidateHTTPOptions(sv model.Service) error {
 		return err
 	}
 	if _, _, err := parseAssertHeaderSpec(sv.AssertHeader); err != nil {
+		return err
+	}
+	// v1.81.0：断言数组 v2 与 HTTP-only 多步流程（静态校验，不依赖 runner）。
+	na, err := NormalizeAssertions(sv.Assertions)
+	if err != nil {
+		return err
+	}
+	if method == http.MethodHead {
+		for _, a := range na {
+			if a.Type == "keyword" || a.Type == "json" {
+				return errors.New("HEAD 不返回响应体，不能配置 keyword / json 断言")
+			}
+		}
+	}
+	if _, err := NormalizeSteps(sv.Steps); err != nil {
 		return err
 	}
 	return nil
@@ -266,6 +291,17 @@ func (r *Runner) ValidateService(sv model.Service) error {
 		if err := r.policy.CheckURL(u); err != nil {
 			return err
 		}
+		// 多步流程的步骤 URL 同样在配置期做地址策略检查：字面量私网 IP 直接拒绝；
+		// 协议/主机会在运行时由变量决定时，留到执行时逐跳复核。
+		for i, st := range sv.Steps {
+			resolved, ok := stepURLForValidation(u, st.URL)
+			if !ok {
+				continue
+			}
+			if err := r.policy.CheckURL(resolved); err != nil {
+				return fmt.Errorf("%s：%s", stepErrorLabel(i, st.Name), err.Error())
+			}
+		}
 		return nil
 	case "tcp":
 		addr, err := parseTCPTarget(sv.Target)
@@ -340,6 +376,18 @@ func (r *Runner) Do(sv model.Service) model.ServiceResult {
 		res.OK = false
 		res.Detail = err.Error()
 		return res
+	}
+	// 校验通过后把断言/步骤规整为规范形态（默认 op、小写类型、去空白等），
+	// 运行期只处理规范形态；ValidateService 内也复用同一套规范化规则。
+	if len(sv.Assertions) > 0 {
+		if na, err := NormalizeAssertions(sv.Assertions); err == nil {
+			sv.Assertions = na
+		}
+	}
+	if len(sv.Steps) > 0 {
+		if ns, err := NormalizeSteps(sv.Steps); err == nil {
+			sv.Steps = ns
+		}
 	}
 	switch strings.ToLower(sv.Type) {
 	case "http", "https":
@@ -551,6 +599,12 @@ func (r *Runner) doDNS(sv model.Service, res *model.ServiceResult) {
 }
 
 func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
+	// 多步模式：Target 只作基址，顶层单请求配置（Method/Headers/Body/HostHeader/
+	// NoRedirects/旧断言字段/顶层 assertions）不参与执行，详见 steps.go。
+	if len(sv.Steps) > 0 {
+		r.runSteps(sv, res)
+		return
+	}
 	u, err := url.Parse(strings.TrimSpace(sv.Target))
 	if err != nil || u.Host == "" {
 		res.Detail = "bad url"
@@ -628,14 +682,29 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 	defer resp.Body.Close()
 
 	res.Status = resp.StatusCode
-	if spec := strings.TrimSpace(sv.AssertStatus); spec != "" {
+	statusSpec := strings.TrimSpace(sv.AssertStatus)
+	v2StatusErr := ""
+	if statusSpec != "" {
 		// 自定义状态码断言：按规格判定（如 200、200-299,301），重定向后的最终响应为准。
-		res.OK = statusMatches(spec, resp.StatusCode)
+		res.OK = statusMatches(statusSpec, resp.StatusCode)
+		// 旧 AssertStatus 与新断言数组同时生效：旧字段通过后，v2 status 断言仍需全部满足。
+		if res.OK && assertionsHaveStatus(sv.Assertions) {
+			if msg := evalV2StatusAssertions(sv.Assertions, &responseAssertCtx{status: resp.StatusCode, header: resp.Header}); msg != "" {
+				res.OK = false
+				v2StatusErr = msg
+			}
+		}
+	} else if assertionsHaveStatus(sv.Assertions) {
+		// 没有旧 AssertStatus 时，v2 status 断言接管状态门槛；全部 status 断言都要通过。
+		res.OK = true
+		if msg := evalV2StatusAssertions(sv.Assertions, &responseAssertCtx{status: resp.StatusCode, header: resp.Header}); msg != "" {
+			res.OK = false
+			v2StatusErr = msg
+		}
 	} else {
 		// 仅 2xx 视为健康；401/403 说明服务在线但需授权，也计入在线。
 		// 3xx 不再默认健康：跳转已在客户端逐跳校验，最终仍返回 3xx 视为异常。
-		res.OK = (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
-			resp.StatusCode == 401 || resp.StatusCode == 403
+		res.OK = defaultStatusHealthy(resp.StatusCode)
 	}
 
 	// 跨主机/跨协议跳转：最终响应不代表配置目标的健康状态，
@@ -649,9 +718,13 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 		}
 	}
 	if !res.OK {
-		res.Detail = "status " + strconv.Itoa(resp.StatusCode)
-		if spec := strings.TrimSpace(sv.AssertStatus); spec != "" {
-			res.Detail += "（期望 " + clipText(spec, 40) + "）"
+		if v2StatusErr != "" {
+			res.Detail = v2StatusErr
+		} else {
+			res.Detail = "status " + strconv.Itoa(resp.StatusCode)
+			if statusSpec != "" {
+				res.Detail += "（期望 " + clipText(statusSpec, 40) + "）"
+			}
 		}
 		if redirNote != "" {
 			res.Detail += "; " + redirNote
@@ -685,21 +758,37 @@ func (r *Runner) doHTTP(sv model.Service, res *model.ServiceResult) {
 
 	// 响应断言：只在状态码本身健康时评估（状态异常时已有更直接的原因）。
 	// 读响应体上限 64KB，避免被超大响应拖垮内存；只有配置了断言才读取。
-	if res.OK && (sv.AssertKeyword != "" || sv.AssertJSONPath != "") {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAssertBodyBytes+1))
-		truncated := len(raw) > maxAssertBodyBytes
-		if truncated {
-			raw = raw[:maxAssertBodyBytes]
+	// 旧字段（keyword / JSON / maxMs）先评估，保持既有失败原因与优先级；
+	// 随后按数组顺序评估 v2 断言中除 status 之外的项（status 已作为门槛先行判定）。
+	if res.OK {
+		needBody := sv.AssertKeyword != "" || sv.AssertJSONPath != "" || assertionsNeedBody(sv.Assertions)
+		var raw []byte
+		truncated := false
+		if needBody {
+			raw, _ = io.ReadAll(io.LimitReader(resp.Body, maxAssertBodyBytes+1))
+			truncated = len(raw) > maxAssertBodyBytes
+			if truncated {
+				raw = raw[:maxAssertBodyBytes]
+			}
 		}
-		if msg := evalHTTPAssertions(sv, raw, truncated); msg != "" {
+		if sv.AssertKeyword != "" || sv.AssertJSONPath != "" {
+			if msg := evalHTTPAssertions(sv, raw, truncated); msg != "" {
+				res.OK = false
+				res.Detail = msg
+			}
+		}
+		// 慢响应断言（旧字段）：仅在其余旧断言均通过时给出更明确的原因（超时上限 1–60000ms）。
+		if res.OK && sv.AssertMaxMs > 0 && res.LatencyMs > sv.AssertMaxMs {
 			res.OK = false
-			res.Detail = msg
+			res.Detail = fmt.Sprintf("响应过慢：%d ms 超过上限 %d ms", res.LatencyMs, sv.AssertMaxMs)
 		}
-	}
-	// 慢响应断言：仅在其余断言均通过时给出更明确的原因（超时上限 1–60000ms）。
-	if res.OK && sv.AssertMaxMs > 0 && res.LatencyMs > sv.AssertMaxMs {
-		res.OK = false
-		res.Detail = fmt.Sprintf("响应过慢：%d ms 超过上限 %d ms", res.LatencyMs, sv.AssertMaxMs)
+		if res.OK {
+			c := &responseAssertCtx{status: resp.StatusCode, latencyMs: res.LatencyMs, header: resp.Header, body: raw, truncated: truncated}
+			if msg := evalV2NonStatusAssertions(sv.Assertions, c); msg != "" {
+				res.OK = false
+				res.Detail = msg
+			}
+		}
 	}
 }
 

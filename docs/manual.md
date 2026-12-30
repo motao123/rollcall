@@ -85,7 +85,8 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   请求体（`POST` / `PUT` / `PATCH` / `DELETE`，≤4KB）；响应断言支持「包含关键字」与「JSON 点路径存在 / 等于期望值」
   （点分字段 + 数组下标，如 `data.ok` = `true`、`items.0.status` 存在），读取响应体上限 64KB。
   状态码健康但断言不满足时该次探测判为失败，`detail` 写明具体原因（关键字缺失 / 路径不存在 /
-  值不匹配 / 非合法 JSON 等），告警与「检测」提示可直接看到。`HEAD` 无响应体，不能配合断言
+  值不匹配 / 非合法 JSON 等），告警与「检测」提示可直接看到。`HEAD` 无响应体：禁用 `keyword` 与 `json`
+  断言（`status` / `maxMs` / `header` 仍可用；v1.81.0 校验会拒绝）
 - **断言与防抖增强（v1.74.0，对标 Gatus / Uptime Kuma）**：
   - **HTTP 状态码断言** `assertStatus`：自定义期望状态码，如 `200`、`200-299,301`（留空沿用 2xx / 401 / 403 默认语义）；
   - **慢响应断言** `assertMaxMs`：响应耗时超过阈值（1–60000ms）判为失败，详情写明实际耗时与上限；
@@ -139,7 +140,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   v1.76.0 新增 `psi_cpu` / `psi_mem` / `psi_io`（Linux PSI 压力：近 10 秒至少一个任务等待 CPU / 内存 / I/O 的时间占比，
   内核不支持 PSI 或无数据的节点不参与评估）、`disk_io`（所有整盘中的最高繁忙度 %）、`disk_await`（本轮有 IO 的磁盘最高平均等待 ms）、
   `cpu_core`（所有核心中的最高单核使用率 %，多核机器总 CPU 不高时单核跑满同样会卡）；
-  v1.77.0 新增 `domain_days` 域名剩余天数（仅 domain 探测，默认模板「域名临近过期」30 天 `lt`））
+  v1.77.0 新增 `domain_days` 域名剩余天数（仅 domain 探测，默认模板「域名临近过期」30 天 `lt`）；
+  v1.80.0 新增 `heartbeat_missed` / `heartbeat_failed`；v1.81.0 新增 `container_missing` / `container_restart` / `container_oom` /
+  `host_reboot`（容器/主机生命周期事件，15 分钟窗口、按节点 NoVal，见本节「9」））
 - 支持 `gt` / `lt` 比较与 **持续时长抑制**（避免抖动误报）
 - 三级严重度：`info` / `warn` / `critical`，可按阈值过滤
 - 告警自动恢复（指标回落即置为已恢复）
@@ -150,8 +153,8 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   使用率超过默认规则阈值（100%）即告警。口径随商家计费方式设置，切换后当前周期用量立即按新口径重算
 - 默认规则开箱即用：失联 3 分钟、CPU>90% 持续 5 分钟、内存>90%、磁盘>85%、
   服务探测失败、证书剩余不足 14 天、流量配额超限
-- **规则模板一键套用**：告警页「规则模板」内置上述 7 类预设（带阈值说明），
-  可单条创建或「一键补齐缺失」；模板用固定 ID，重复套用不会产生同名规则
+- **规则模板一键套用**：告警页「规则模板」内置 **20 条**默认规则模板（基础资源、服务/证书/域名、流量配额、心跳、趋势预测、控制面自检与 v1.81.0 容器生命周期/主机重启，带阈值说明），
+  可单条创建或「一键补齐缺失」；模板用固定 ID，重复套用不会产生同名规则。告警指标共 **42 个**（v1.81.0 新增 4 个容器/主机事件指标）
 - **规则可在界面增删改**：阈值、持续时间、级别、启停全部可调
   （`offline` 规则自动隐藏阈值输入框）；服务端做完整校验
   （metric 白名单、阈值区间 1–100、duration 0–86400、severity 白名单）
@@ -262,10 +265,11 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
 - **v1.79.0 接入与分发**：① Windows Agent 正式产物 `rollcall-agent-windows-amd64.exe`（核心指标 + SMART）进入 Release，仍需手工下载、校验、配置，不支持自更新/回滚与面板 `/agent/install.sh`；② 服务端一键安装脚本 `deploy/rollcall-install.sh`（Linux + systemd；SHA-256/ELF/`-version` 校验、健康检查、升级失败自动回滚；新布局 `/opt/rollcall/rollcall-server` + `/etc/rollcall/rollcall.env` + `/var/lib/rollcall`）；③ 可选远程只读 MCP `POST /mcp`（`-mcp-http`，默认关闭；仅无 admin 作用域的 `rct_` read 令牌；复用 11 个只读工具；每令牌 120 次/分钟；`mcp.call` 审计）。完整说明见「五、快速开始」「十二、HTTP API」与「九、已知限制」。
 - **v1.80.0 心跳任务监控与令牌来源限制**：① 心跳支持 `/start`、`/fail`、`/<exitcode>`、运行时长、最近 50 次上报日志、成功/失败关键字，新增 `heartbeat_failed` 默认规则与通知，旧令牌/旧数据兼容；② API 令牌新增可选 `ipAllowlist`（IPv4/IPv6 单 IP 或 CIDR，最多 20 条），REST 与只读 MCP 共用来源校验，拒绝不匹配请求且不更新 LastUsed；③ 告警规则界面隐藏心跳类规则的节点/分组定向并以可读条件展示。完整说明见「二、核心功能」「八、安全设计要点」「十二、HTTP API」与「九、已知限制」。
+- **v1.81.0 深度运维与安全增强**：① 探测升级为**断言 v2 + 多步流程**（`assertions` / `steps`，旧断言字段与新断言同时生效，变量提取与脱敏）；② **容器生命周期告警**（消失/重启/OOM/主机重启 4 类事件与默认规则）与**风扇/ZFS 传感器**采集；③ **SLA 可用率报表**（月/季、JSON/CSV/HTML 与 `/api/v1/sla`）；④ **GitOps 声明式配置**（export/plan/apply/prune，敏感字段 `${KEEP}`/`env:`）；⑤ **官方主题画廊**（5 套内置主题、SVG 缩略图、在线预览、离线一键安装）；⑥ **MCP 安全与传输增强**（`-mcp-rate-limit`、`-mcp-cors-origins`、`-mcp-sse` 会话与 SSE）和**审计导出** `/api/admin/audit/export`；⑦ **Windows 一键接入**（`/agent/install.ps1`、面板 Windows 命令）与 **Windows 签名自更新/回滚**（PE 校验、helper、计划任务）；⑧ 安全 CI 新增 **CodeQL / OpenSSF Scorecard / SBOM**（SBOM 为 CI 产物，Release 仍 41 资产）。完整说明见「二、核心功能」「八、安全设计要点」「九、已知限制」「十二、HTTP API」。
 - **v1.79.1 在线 Demo 只读体验**：`-demo` 额外创建固定 viewer 账号 `demo` / `rollcall-demo-viewer`，只读页面可浏览、所有写操作由服务端强制 403；管理员密码仍随机。在线 Demo 通过 `/admin` 进入只读管理台，`/` 仍跳 `/monitor`。
 - **v1.77.0 监控对象再扩展**：① 新增 **域名到期探测** `domain`（RDAP 查询到期时间与注册商，进入服务列表「证书 / 域名」列）与告警指标 `domain_days`（默认模板「域名临近过期」30 天）；② 新增 **SNMP v2c 探测**（零依赖 BER 编解码、GetRequest 查询 OID、期望值断言、Counter/Gauge/TimeTicks/Counter64 值格式化）；③ **TLS 最低版本** `tlsMinVersion`（1.2/1.3，握手阶段强制）并在 `detail` 记录协商协议与套件；④ **心跳 Cron 计划**（5 段 Cron，按「下一次计划时刻 + 宽限」判定漏报，管理台表单/列表展示）。
 - **v1.76.0 系统压力诊断与探测深化**：① Linux 采集新增 **PSI 压力指标**（`/proc/pressure/{cpu,memory,io}` 的 `some`/`full` avg10/60/300，能力头 `psi`）、**磁盘繁忙度与平均等待**（`/proc/diskstats` 差分：io_ticks 占墙钟、await、读写吞吐，最多 4 块整盘）与**单核峰值 CPU**（`/proc/stat` 各 `cpuN` 行差分取最大值），节点详情页展示；② 告警新增 6 个指标：`psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core`（无数据不参与评估）；③ 探测新增 **IP 协议族** `ipVersion`（`4` / `6` / 留空自动，HTTP 重定向链 / TCP / TLS / NTP / DNS / ICMP 统一约束）与 **TLS STARTTLS** `tlsStartTls`（smtp / imap / pop3，先协商再升级握手采集证书）；④ 通知新增 **WxPusher / PushDeer / Mattermost** 三个通道（共 21 个）；⑤ 只读 MCP 新增 `get_overview_trend` / `list_rules` / `list_renewals` / `get_compare` 四个工具（共 11 个）。
-- **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、主题注册表与 CLI（`rollcall-theme search/install`；当前仅收录示例主题 `aurora-minimal`，项目不运营集中托管市场）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
+- **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、主题注册表与 CLI（`rollcall-theme search/install`；v1.73.0 当时仅收录示例主题 `aurora-minimal`，v1.81.0 起为 5 套官方主题，项目不运营集中托管市场）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
 - **v1.75.0 拨测、采集与运维再扩展**：① 新增 **TLS 探测类型** `tls`——对任意 TLS 端口完成握手，采集证书剩余天数/颁发者/到期时间（进入现有 `cert_days` 告警与证书展示），支持 `tlsServerName`（SNI/校验主机名）与 `tlsMinDays`（剩余天数下限）；② HTTP 探测补充 `noRedirects`（不跟随 3xx，便于断言 301/302）、`hostHeader`（自定义 Host 头，不改变拨测目标）、`assertHeader`（响应头断言 `Name: value`，值留空仅要求存在）；③ Linux 采集新增 **inode 使用率**（根分区与挂载点）与 **mdadm 软 RAID 状态**（`/proc/mdstat`：`raids` 含阵列名/级别/状态/在线与应有盘数/降级标记），节点详情页展示；④ 告警新增 `inode` 与 `raid_degraded` 指标；⑤ 维护窗口支持**周期重复**（不重复/每天/每周/每月，按开始时间本地时区日历重复）；⑥ 新增 **shields.io endpoint 徽章** `/badge.json`（附加页 `/status/<slug>/badge.json`、自定义域名根 `/badge.json`）。
 - **v1.74.0 探测与采集深度增强**：① 探测引擎 v2——HTTP 方法扩展（PUT/PATCH/DELETE/OPTIONS）、状态码断言 `assertStatus`、慢响应断言 `assertMaxMs`、失败重试 `retries`（0–3，防抖）、DNS 记录类型 `dnsRecord` 与期望值 `dnsExpect`、TCP 发送/期望响应 `tcpSend`/`tcpExpect`、新增 **NTP 探测**（时钟偏移 + stratum + 最大偏移上限）；② Linux 采集新增 **TOP 5 进程**（PID/名称/CPU%/RSS，/proc 只读差分）与 **连接跟踪表用量**（`nf_conntrack_count/max`），节点详情页展示；③ 告警新增 `steal` / `iowait` / `conntrack` / `disk_health` 四类指标；④ 公开状态页新增 **Atom 订阅源** `/status/feed.xml`、`/status/<slug>/feed.xml`（自定义域名根 `/feed.xml`），遵循页面门禁、事件开关与历史天数，HTML 声明 alternate 自动发现，条目 ID 为内容哈希不暴露内部 ID。
 - **v1.73.1 修复与收尾**：① 管理台英文界面修复——`tr()` 改为 HTML 感知（`app-i18n-html.js` 切分片段，只翻译文本节点与 placeholder / title / aria-label 属性值，id / class / data-* 逐字节保留），修复 v1.73.0 中英文词典由整段模板合成导致 `id="restoreFile"` 被拆成 `id="restore File"`、英文模式下初始化早于词典声明触发 `ReferenceError` 的缺陷；词典重建为 2000 条纯文本 key（全部 tr() 文本 100% 覆盖，无中文残留），并加前端护栏锁定往返一致与覆盖率；② Windows Agent 新增 SMART/NVMe 磁盘健康（`IOCTL_STORAGE_QUERY_PROPERTY` / `SMART_RCV_DRIVE_DATA` 只读 ioctl，NVMe 普通权限可读，型号与温度/寿命/通电时长/媒体错误/健康摘要进入 `disks` 与 `smart` 能力头）；③ SQLite 后端发布预编译变体 `rollcall-server-sqlite-linux-<arch>`（`make sqlite` 可本机构建，另含 4 个签名），CI 新增 `-tags sqlite` 测试与 40 节点 × 2880 点（满 24h 原始环）规模回归；④ CI 新增真实 macOS（`macos-latest`）与 FreeBSD 虚拟机任务，执行 `TestCollectLiveBSD` 与 Agent 二进制 `-version`，release 任务以这两项为依赖；⑤ 新增 Windows 实机采集测试 `TestCollectLiveWindows`。
@@ -282,7 +286,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   负载近似、运行时长、进程数、TCP 连接数、64 位网卡累计收发字节（`GetIfTable2` / `MIB_IF_ROW2`，不再有 4GB 回绕）与
   最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）；v1.73.1 起通过 `smart_windows.go` 的只读 ioctl
   采集 NVMe SMART/Health Log（`IOCTL_STORAGE_QUERY_PROPERTY`，普通权限即可）与 ATA SMART READ DATA（需管理员/服务权限），
-  型号来自 `STORAGE_DEVICE_DESCRIPTOR`，读到时上报 `smart` 能力（`disks` 含温度/通电时长/寿命消耗/媒体错误/健康）。不执行外部命令、不监听端口；CPU 温度与自更新仍仅 Linux。
+  型号来自 `STORAGE_DEVICE_DESCRIPTOR`，读到时上报 `smart` 能力（`disks` 含温度/通电时长/寿命消耗/媒体错误/健康）。不执行外部命令、不监听端口；CPU 温度仅 Linux（自更新 v1.81.0 起支持 Windows）。
   v1.79.0 起 Release 提供预编译 `rollcall-agent-windows-amd64.exe`（Windows amd64；不签发行签名），但**只支持手工下载、校验、配置**：
   不支持 `/agent/install.sh` 一键接入、自更新/回滚或 Windows 服务安装器
 - **API v1 扩展与 OpenAPI**：`/api/v1/*` 已覆盖全部只读数据接口（告警 / 告警归档 / 节点台账 / 节点详情与序列 /
@@ -332,7 +336,8 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - 备份文件使用 PBKDF2-HMAC-SHA256（600,000 次迭代）派生密钥 + AES-256-GCM 加密；文件头（magic、迭代数、盐）作为附加认证数据参与 GCM 校验，密码错误或密文被篡改都会在解密时被拒绝
 - 导出响应附带 `filename`、`size` 与 `checksum`（密文 SHA-256 的前 8 字节，16 位十六进制），便于核对文件；它不是签名，完整性由 GCM 认证标签保证
 - 恢复时必须显式提交 `confirm` 与备份密码；v3 备份携带聚合历史时，配置与历史**整体替换**为备份时间点的状态；无聚合历史时导出不带 `HistoryGz`，恢复后历史保持本机现状。恢复后保留节点上报令牌，Agent 无需重新配置
-- **不在备份内**：原始 24h 环形缓冲（恢复后随上报在 24 小时内自愈）、主题包文件（`themes/`）、告警记录、通知队列、审计日志（`audit.jsonl`）、管理员与团队成员凭据（`admin-user.json` / `team-users.json`）、管理令牌、API 令牌（`rct_`）与 `session.key`；这些需随整目录备份单独保护
+- **不在备份内**：原始 24h 环形缓冲（恢复后随上报在 24 小时内自愈）、主题包文件（`themes/`）、告警记录、通知队列、审计日志（`audit.jsonl`）、管理员与团队成员凭据（`admin-user.json` / `team-users.json`）、管理令牌、API 令牌（`rct_`）、`session.key`，以及 v1.81.0 的运行态派生数据 **`containerLifecycles`（容器生命周期基线与事件）与 `serviceSla`（服务小时级 SLA 汇总）**；这些需随整目录备份单独保护
+- **v1.81.0 配置备份恢复语义（P1-2）**：恢复（`ImportConfig`）时**整体清空**容器生命周期基线与事件，由下一次上报重建（避免恢复含同 ID 节点时旧状态复活误报）；服务 SLA 汇总**移除导入后已不存在服务的记录**（避免复用服务 ID 继承旧历史）、**保留仍存在服务的本机汇总**；SLA 历史**不回填**，备份中新出现/重建的服务及换机恢复从新样本开始；整目录/`state.json` 冷恢复按快照时间点还原这两个可选字段
 - v2 及更早的备份仍可导入，只覆盖配置（历史保持还原目标现状）；备份中的历史 schema 高于当前服务端时整份拒绝，不会出现半还原状态
 
 ### 4.3 异地备份（WebDAV / S3 兼容，v1.53.0）
@@ -698,7 +703,7 @@ curl -sS -X POST http://127.0.0.1:19080/api/admin/oidc/test -H "X-Admin-Token: $
 - 只输出**聚合状态**：不包含节点名、IP 与数量明细；逐台隐藏的节点不计入统计。
 - 标签与文案全部经过 XML 转义；`uptime` 与公开页口径一致，只统计「有数据」的节点（待接入节点不拉低平均值）。
 
-### 6. 外观主题（受限沙箱）
+### 6. 外观主题（受限沙箱）与官方主题画廊
 
 - 设置页可配置明暗模式、浅色/深色强调色、圆角（0–24px）与紧凑密度
 - 服务端只接受固定字段（`mode` / `accent` / `accentDark` / `radius` / `compact`），
@@ -726,19 +731,299 @@ curl -sS -X POST http://127.0.0.1:19080/api/admin/oidc/test -H "X-Admin-Token: $
 - **开发与校验 CLI**：Release 附带 `rollcall-theme-linux-<arch>`（也可 `go run ./cmd/theme`）：
   `rollcall-theme init <name>` 生成骨架（`theme.json` / `status.css` / `status.js` / `README.md`，生成后立即用服务端同款校验自检并回滚失败产物）、
   `rollcall-theme validate [-json] <dir>` 本地校验、`rollcall-theme list [-data <dir>]` 列出已安装主题；
-  校验复用 `internal/themepack`，本地通过即服务端通过。示例主题见 `examples/themes/aurora-minimal/`，
-  完整规范、令牌清单、分发与排障见 **[docs/themes.md](themes.md)**
+  校验复用 `internal/themepack`，本地通过即服务端通过。官方主题共 5 套：`aurora-minimal`（极光极简，保留示例 JS）、
+  `nord-frost`（北境霜蓝）、`solarized-light`（暖砂日晒）、`tokyo-night`（东京夜航）、`dracula`（德古拉，后 4 套为纯 CSS），
+  源码在 `examples/themes/`；完整规范、令牌清单、注册表同步、画廊/预览/安装 API、分发与排障见 **[docs/themes.md](themes.md)**
+
+#### 官方主题画廊、在线预览与离线一键安装（v1.81.0）
+
+- 设置 → 外观主题 → **官方主题画廊**：展示 5 套内置官方主题（名称/标题/描述/版本/作者/已安装状态/是否有更新），
+  每套用 CSS 色板生成内联 **SVG 缩略图**；可打开**预览弹窗**分别看浅色/深色效果，并按需「安装并应用」「仅安装」「重新安装」或覆盖确认。
+- 数据来自服务端**嵌入副本** `internal/web/theme_gallery.json`，与仓库 `themes/index.json`、`examples/themes/*` 由测试锁定同步；
+  离线可用，无需访问外网。同步流程：`examples/themes/` → `node tools/theme-registry.mjs` → `themes/index.json` → 复制为 `internal/web/theme_gallery.json` → 测试。
+- 复用 `/api/admin/theme-packs`（`authAdmin`，未新增路由）：
+  - `GET` 返回已安装主题包 + `gallery` + `galleryUpdatedAt` + `galleryWarning`（画廊不可用时的原因）；
+  - `GET ?preview=<name>&mode=light|dark` 返回仅供**同源 iframe** 嵌入的预览页：只内联已校验 CSS，**不执行主题 JS**，
+    CSP `default-src 'none'; style-src 'unsafe-inline'; img-src data:` + `frame-ancestors 'self'` + `X-Frame-Options: SAMEORIGIN`、
+    `no-store`；不含真实监控数据；
+  - `POST/PUT {"name":"..."}` 保持原语义（选择已安装主题，空串恢复内置）；
+  - `POST/PUT {"install":"<官方主题名>","force?":true,"apply?":true}` 离线安装；`apply` 同时安装并应用，`force` 覆盖已安装同名主题。
+- 安装安全：只接受内置官方主题名（不接受 URL/任意上传）；固定文件白名单（`theme.json`/`status.css`/`status.js`/`README.md`）与大小上限、
+  规范摘要与注册表一致、`</style` 拒绝、符号链接与非普通目录拒绝；`0700` 临时目录 + `0600` 文件 + 原子 `rename` +
+  `themepack.Load` 二次校验，失败回滚；已存在且未 `force` → 409；`force` 先备份旧目录、校验通过再清理；全局互斥。
+  状态码：400（参数/主题名/选择失败）、401、403、404（画廊无此主题）、409（已存在未 force/目标非普通目录）、
+  422（内容校验失败/摘要或清单不一致/`</style`/白名单外文件/符号链接）、500。
+- 安全边界不变：主题脚本与公开页同源运行，**安装主题等同授予管理员权限**；只安装可信来源。自定义主题仍走目录复制 + `rollcall-theme validate`。
+  主题资源（`data/themes/`）不在加密备份内。
 
 ### 7. Agent 签名自更新（可选，默认关闭）
 
-- **仅 Linux**：Windows / macOS / FreeBSD Agent 不支持自更新或 `-rollback`；Windows 的 `rollcall-agent-windows-amd64.exe` 需手工替换，macOS / FreeBSD 同样手工替换
+- **平台支持（v1.81.0）**：Linux 与 Windows 支持签名自更新与回滚；macOS / FreeBSD Agent 仍只采集指标，需手工替换二进制。
+  Windows 自更新细节见本节末尾与下文「13. Windows 一键接入与签名自更新」；Linux 自更新沿用 v1.7+ 机制
 - Agent 从配置中的**清单地址主动拉取**更新，不开放入站端口，服务端不参与、也无法下发更新指令
 - 清单是 Ed25519 签名信封，包含版本、平台资产 URL、SHA-256 与大小；签名、哈希或大小不符即拒绝
-- 更新包必须是小端 ELF 且架构匹配，下载到同目录后原子替换，保留 `.prev` 备份
+- 更新包在 Linux 必须是小端 ELF 且架构匹配，在 Windows 必须是合法 PE 且架构匹配（v1.81.0）；下载到同目录后原子替换，保留 `.prev` 备份
 - 新版本连续 3 次启动仍未完成一次成功上报时自动回滚；失败版本 7 天内不再自动尝试
 - 手动回滚 `rollcall-agent -rollback`；立即检查 `rollcall-agent -update-now`
 - 自更新需要 Agent 对其二进制所在目录有写权限，systemd 加固下还需放行该目录
   （见运维手册）；默认安装路径 `/usr/local/bin` 归 root 所有，因此默认不会自动更新
+- **Windows 自更新（v1.81.0）**：运行中的 exe 不能直接覆盖，Apply 先把新包暂存为 `<exe>.new` 并写 `.prev`、`.update-pending`；
+  同目录派生内部 helper（`-selfupdate-helper`）等父进程 PID 退出后做 PE 校验、原子替换 exe、以白名单参数重启新版本；
+  启动失败用 `.prev` 恢复，60 秒看护窗口最多 3 次启动，崩溃循环回滚。目标路径只从 helper 自身文件名推导且限同目录，
+  拒绝符号链接；命名互斥保证单实例；`-update-now` / `-rollback` 在 Windows 需先停止计划任务；仍不 `import os/exec`、不监听、无命令通道。
+  Windows 仅 `windows-amd64`、计划任务不是服务、无 Authenticode 发行签名；自签 HTTPS 的 Updater 清单下载仍走系统根证书
+（`-AllowInsecure` 只改变 URL 策略）。真实管理员模式计划任务/ACL/开机自启尚未实机验证（`-NoStart`/E2E/PS 5.1+7 语法/辅助函数已测）
+
+### 8. 断言 v2 与多步探测（v1.81.0）
+
+单次 HTTP(S) 探测与多步流程共用同一套探测引擎；所有校验与执行都在**服务端**完成，不下发到 Agent。
+
+- **契约**：`model.ProbeAssertion`（`type` / `op` / `target` / `value` / `ignoreCase`）、`ServiceStep`（步骤定义）、
+  `StepResult`（每步结果）。管理 API 的 `POST/PUT /api/admin/services` 接受 `assertions` 与 `steps`：
+  **`PUT` 省略字段保持原值，传 `[]` 清空**；服务请求体上限 **1MB**（超限 413）。
+- **单请求模式（`assertions`）**：响应断言由旧字段升级为可组合数组。旧断言字段（`assertStatus` / `assertMaxMs` /
+  `assertKeyword` / `assertJsonPath` / `assertJsonEquals` / `assertHeader`）与新 `assertions` **同时生效（AND）**，不是替换关系。
+  旧 `assertStatus` 未填时沿用原有 2xx/401/403 默认语义；旧 `assertHeader` 仍为 `Name: value`（值留空仅要求存在）。
+- **断言类型与操作符**：
+
+  | type | 含义 | 可用操作符 | 默认值/说明 |
+  |---|---|---|---|
+  | `status` | HTTP 状态码 | `in`（如 `200,201` / `200-299`） | 匹配状态码或区间；与旧 `assertStatus` 同时生效 |
+  | `maxMs` | 响应耗时上限 | `lte` | 毫秒；与旧 `assertMaxMs` 同时生效 |
+  | `keyword` | 响应体文本 | `contains` / `not_contains` / `regex` / `not_regex` | 文本匹配；`regex` 为 RE2；`ignoreCase` 可开启 |
+  | `json` | JSON 点路径 | 通用操作符 | `target` 为路径，如 `data.ok`、`items.0.status`；读取响应体前 64KB |
+  | `header` | 响应头 | 通用操作符 | `target` 为头名（≤64 字节的合法 HTTP token）；与旧 `assertHeader` 同时生效 |
+
+  通用操作符：`exists`、`not_exists`、`equals`、`not_equals`、`contains`、`not_contains`、`regex`、`not_regex`。
+  `json`/`header` 的 `value` 为空时默认 `exists`，非空时 `json` 默认 `equals`、`header` 默认 `contains`；
+  `ignoreCase` 仅影响文本比较（`equals`/`not_equals`/`contains`/`not_contains`）与 `regex`/`not_regex`，
+  不影响 `status` / `maxMs` / `exists` / `not_exists`。`status` / `maxMs` / `keyword` 不使用 `target`（会被清空）。
+  `HEAD` 无响应体，**禁止 `keyword` 与 `json`**（创建/更新时 400）。
+- **校验与限制**：断言 ≤20 条；`value` ≤256 字符；JSON 路径（`target`）≤256 字节；正则必须为 RE2 且模式 ≤256 字符；
+  `maxMs` 取值 1–60000 毫秒；
+  响应体只读取前 **64KB**；类型/操作符/字段做完整白名单校验，非法组合返回 400。
+- **多步模式（`steps`）**：当服务配置了非空 `steps` 时按顺序执行，流程取代单请求：
+  - `steps` ≤10；`Service.Target` 只能作为基址（不含路径/查询/凭据的 URL 根），每步 `url` 可为**绝对 URL 或相对路径**；
+  - **顶层单请求字段、旧断言字段、顶层 `assertions` 在多步模式下不执行**（保留配置，切回无 steps 时重新生效），
+    也不再按单请求组合交叉校验（例如旧的 `HEAD` + `assertKeyword` 服务可直接加 `steps`；步骤自身仍完整校验）；
+  - `{{变量}}` 只能引用**之前步骤**通过 `extract` 得到的变量，未定义/前向引用报错；
+    `extract` 支持 `json:<path>`、`header:<name>`、`regex:<pattern>`、`status`、`body`；变量名、长度与提取值都会清洗；
+  - 每步独立走 netguard 地址策略与重定向次数上限（SSRF 与单请求一致）；`tls` 取**首个成功 HTTPS 首跳**的证书；
+  - 超时：单步 **10 秒**、整流程 **30 秒**；`retries`（0–3）会**重跑整个流程**而非只重跑失败步骤；
+  - 步骤失败策略：普通步骤失败即失败并跳过后续；`AlwaysRun` 步骤在前序失败后仍继续执行，但整体仍判失败；
+  - `Steps` 结果**脱敏**：不返回每步 URL、请求/响应头、响应体或提取值，只返回状态、耗时与失败原因等摘要。
+- **失败详情可能回显实际值（安全提示）**：断言/提取失败时，`detail` 为便于排障会包含被截断的实际响应头值、
+  JSON 标量或文本片段（最多约 60 字符），并随故障进入告警详情、告警记录与事件订阅 Webhook。
+  请避免用高敏值作为断言/提取目标；如必须监控敏感字段，应限制事件订阅接收方并评估告警历史的可见范围。
+- **前端**：服务编辑弹窗提供断言列表（类型/操作符/目标/期望值/忽略大小写）与多步流程编辑器（步骤排序、请求头/体、
+  提取规则、`AlwaysRun`、重试）；「检测」结果展示各断言与各步通过/失败；旧服务（无 `assertions`/`steps`）原样可编辑与执行。
+- **错误文案**：新增校验与运行错误以中文为主，部分动态/底层错误尚未全量英文化（见「九、已知限制」）。
+
+### 9. 容器生命周期告警与传感器（v1.81.0）
+
+**容器生命周期事件**
+
+- Agent 只读解析 Docker `config.v2.json` 的 `State.StartedAt` / `RestartCount`，继续从 cgroup `memory.events`
+  读取累计 OOM kill；上报 `ContainerTotal`（top-12 截断前的容器总数）与每容器 `startedAt` / `restartCount`。
+- 服务端在每次上报时做前/后快照差分（按节点），产出 4 类事件：
+  `container_missing`（消失）、`container_restart`（重启）、`container_oom`（OOM）、`host_reboot`（主机重启，`Uptime` 回退 >60 秒）。
+- 规则/边界（源码注释即口径，见 `internal/store/container_lifecycle.go`）：
+  - 事件窗口 **15 分钟**；节点保留 ≤50 条、全局 ≤2000 条；持久化为可选字段 `containerLifecycles`（快照 schema 仍为 **5**，旧快照兼容）；
+  - **空列表视为基线重置**，不报批量消失；下一次非空上报重新建立基线（全部容器停止由主机重启事件或人工发现覆盖）；
+  - 当前列表被 top-12 截断时：若当前总数 >12 且总数下降，只报**聚合数量**、不点名到具体容器；
+    列表完整（总数 ≤12）时才按 ID 指认；旧 Agent 缺 `ContainerTotal`/`StartedAt`/`RestartCount` 时保守处理，不误报；
+  - 重启判定：同一容器 `StartedAt` 变大或 `RestartCount` 增加；两者都缺失（旧 Agent）不判定，计数回退视为基线重置；
+  - OOM：同一容器累计 OOMKills 增加；累计值下降视为基线重置；旧 Agent 也上报 OOMKills，因此旧 Agent 仍可触发 OOM 告警；
+  - 事件只含时间、类型、节点、容器 ID/名称（≤64 字节）、摘要（≤200 字节）与累计值，不含镜像、环境变量、挂载或命令。
+- **告警**：新增指标 `container_missing` / `container_restart` / `container_oom` / `host_reboot`（告警指标共 **42** 个），
+  默认规则 **20** 条（新增 `r_container_missing` critical、`r_container_restart` warn、`r_container_oom` critical、
+  `r_host_reboot` warn，阈值均为 `gt 1`、`Duration 0`）。事件类指标按节点评估、**NoVal**（不做阈值比较）、按 15 分钟窗口计数；
+  规则 `Duration≥900` 不会触发（窗口已过期）。通知文案含节点与容器摘要，最多列 3 个名称（超出显示「等」）。
+- **旧安装补种**：用独立标记 `containerLifecycleRulesInitialized` / `hostRebootRulesInitialized` 只补缺失规则，
+  不覆盖已存在规则、删除后不复活；旧安装升级后获得 4 条默认规则。
+- **持久化与恢复（P1-2）**：`containerLifecycles` 是随 `state.json` 保存的可选字段（重启可恢复基线与事件），但**不在面板加密配置备份内**。
+  通过面板/异地备份恢复（`ImportConfig`）后，服务端会**整体清空容器生命周期基线与事件**，由下一次上报重建基线；
+  这样恢复含同 ID 节点时，旧快照/事件不会“复活”造成误报或漏报。整目录/`state.json` 冷恢复是快照级还原，另含该字段。
+- **界面/API**：节点详情展示容器总数（含截断前总数）、最近启动时间、重启次数、OOM 次数与生命周期事件；
+  节点详情 API 新增 `containerEvents`、`containerEventCount`、`containerEventWindow`、`containerLifecycleCapable`。
+  **公开状态页不返回容器事件**；无容器告警历史/公开页；传感器同样不公开。
+
+**传感器（风扇 / ZFS）**
+
+- 风扇：Linux Agent 只读 `/sys/class/hwmon/hwmonN/fan*_input`、`fan*_label` 与芯片 `name`；RPM 0–100000，最多 12 个，
+  按转速排序，名称包含 `hwmonN` 与标签；能力头 `fans`。
+- ZFS 健康：读 `/proc/spl/kstat/zfs/<pool>/state`，状态白名单 `ONLINE` / `DEGRADED` / `FAULTED` / `OFFLINE` / `REMOVED` /
+  `UNAVAIL` / `SUSPENDED`，最多 16 个池，`Healthy=ONLINE`；**无法确认健康状态时不列出该池**。
+- ZFS 容量：从 `/proc/mounts` 找 `fstype=zfs` 的数据集做 `statfs`，**取 Total 最大的数据集代表该池**，
+  `Used=Total-Bavail`（**非各数据集求和**）；未挂载的池容量显示 `—`；仅当 state 可知时才列出池。
+- 服务端清洗：数量、名称、RPM 范围、状态白名单、`Used≤Total≤1PiB`，并**重算 `Healthy`**（不信任 Agent 计算值）。
+  能力头含 `fans` / `zfs`；**先升级服务端再升级 Agent**（旧服务端会忽略新字段，新服务端兼容旧 Agent）。
+- 传感器无告警、无历史曲线、不在公开页展示；仅节点详情展示。
+- 限制：ZFS `statfs` 在异常/卡死挂载上**可能阻塞采集**（Agent 侧有超时/跳过策略，仍应关注采集耗时）；健康状态白名单外的
+  自定义状态不展示；容量为「代表数据集」口径而非池总容量；风扇依赖 hwmon 驱动，虚拟机/容器常见无数据。
+
+### 10. SLA 可用率报表（v1.81.0）
+
+面向月度/季度可用率汇报的**只读**报表；口径以 `internal/web/sla.go` 注释与 HTML 说明为准。
+
+- **时间与参数**：全部按 **UTC**；`period=month|quarter` 与 `date=YYYY-MM` 或 `YYYY-Q1..Q4`；缺省为当前 UTC 月/季；
+  区间为**半开区间** `[from,to)`，只统计到 `now`；未来窗口返回空报表，参数非法 400。
+- **节点可用率**：基于 365 天 1 小时聚合历史；从首次有数据（首个 1h 桶或更早的原始样本）起算；
+  维护窗口（全局 / 节点作用域 / 周期重复）按**秒**从「应观测」与「观测」中扣除；
+  可用率 = 扣除维护后的观测秒 / 有效应观测秒；缺观测桶视为停机；停机秒 = 有效应观测秒 − 观测秒。
+  输出含维护小时/秒、观测桶数、覆盖率等。
+- **服务可用率**：依赖 v1.81 新增的**按 UTC 小时持久化汇总**（`store` 在 `AddServiceResult` 时更新，随快照保存，
+  每个服务最多保留 **400 天**，旧快照兼容，删除服务时清理；**升级前历史不在报表内**）：
+  可用率 = 成功样本 / 有效样本（维护按小时交集**秒比例**扣减样本）；覆盖时长 = Σ min(有效小时时长, 有效样本 × Interval)；
+  停机估算 = 覆盖时长 × 失败比例；未覆盖空档**不算停机**但会拉低覆盖率；`coverageStart` 为首个汇总小时。
+  `hasData=false` / `availability=null` 时不伪造 0 或 100%。
+- **汇总（summary）**：`weightedAvailability = (节点可用秒 + 服务估算可用秒) / (节点应观测秒 + 服务覆盖秒)`；
+  `avgAvailability` 为 `hasData` 行的简单平均；另含 node/service 加权、`total expected/evaluated/available/downtime/maintenance`、
+  `serviceCoverage` 等。**维护秒在节点行与服务行各扣一次**（服务继承节点维护），汇总时按各自口径使用，不要简单相加。
+- **端点**（全部 `authReadonly`，未认证 401；不写审计；不在公开状态页/公开 API 暴露）：
+
+  | 端点 | 说明 |
+  |---|---|
+  | `GET /api/sla?period=&date=` | JSON 报表（`Cache-Control: no-store`、`nosniff`） |
+  | `GET /api/sla.csv?period=&date=` | CSV 附件：UTF-8 BOM、27 列（前 15 列核心字段 + 桶/样本/覆盖明细）、CRLF、CSV 公式注入防护 |
+  | `GET /api/sla.html?period=&date=` | 独立可打印 HTML：转义、无脚本、内联 CSS、`CSP default-src 'none'; style-src 'unsafe-inline'` |
+  | `GET /api/v1/sla?period=&date=` | v1 只读对应实现（同一 JSON），已写入 OpenAPI；CSV/HTML 视为同一报表的导出表示 |
+
+- **界面**：「可用率报表」页（所有已登录角色可见）：月份/季度选择、KPI、节点表与服务表、覆盖率/维护说明、CSV/HTML/打印按钮。
+- **存储、备份与恢复（P1-2）**：节点侧使用现有 1h 历史（在加密备份的 `HistoryGz` 内，v3 备份）；服务小时汇总 `serviceSla` 随
+  `state.json` 快照保存，但**不在面板加密配置备份内**，也不会在恢复时由备份回填。通过面板/异地备份恢复（`ImportConfig`）后：
+  服务端会移除导入后已不存在服务的 SLA 记录（避免复用服务 ID 继承旧历史），仍存在的服务**保留本机已有汇总**；
+  备份中新出现/重建的服务（以及换机恢复）没有 SLA 历史，需从新样本重新累积，`coverageStart` 从新历史开始。
+  整目录/`state.json` 冷备属于快照级还原，包含该字段（与配置备份语义不同）。
+- **限制**：服务历史从升级到 v1.81 后开始；配置备份恢复不会回填服务 SLA 历史；节点为小时粒度；维护按秒、服务样本按小时比例；
+  summary 中维护在节点/服务两侧分别体现；无 SLA 告警、计划报告与 PDF（PDF 后置）；`coverage` 不足时请同时看覆盖率而不是只看可用率。
+
+### 11. GitOps 声明式配置（v1.81.0）
+
+把节点元数据、服务（含断言/多步）、告警规则与状态页声明为**单文件 JSON**，支持导出、预演与应用；**不引入 YAML**，
+不纳入公开 v1/OpenAPI，不提供节点命令下发。
+
+- **文档格式**：`apiVersion: "rollcall/v1"`、`kind: "Config"`、`prune`（bool，默认 false）、`resources`：
+  `nodes` / `services` / `rules` / `statusPages`（`main` 与 `extra`）。严格单对象、拒绝未知字段、请求体 ≤1MiB。
+- **API**（全部 `authAdmin`；导出控制台/脚本用管理员会话或管理令牌）：
+
+  | 方法 | 路径 | 说明 |
+  |---|---|---|
+  | GET | `/api/admin/gitops/export` | 导出当前配置（`attachment; filename="rollcall-config.json"`、`no-store`、`nosniff`；审计 `gitops.export`）；排序确定、无时间戳、无运行态 |
+  | POST | `/api/admin/gitops/plan` | 完整校验 + 差异（新增/修改/删除/警示），**无副作用**，审计 `gitops.plan` |
+  | POST | `/api/admin/gitops/apply` | 全量校验通过后写入；`?dryRun=1\|true` 等价 plan；成功 `applied:true`；失败 400/500 并带 `flags`（`partial`/`saved`）；审计 `gitops.apply` |
+
+  成功且有变更时显式 `Save` + `publishChange`；**全 noop 不写盘、不广播**；审计只记计数与过滤信息，不含配置内容。
+- **资源语义**：
+  - `nodes`：只更新**已有**节点的元数据，**不创建、不删除**；ID 必须合法 `[A-Za-z0-9_-]{1,64}`；
+    token 等运行态/凭据字段拒绝，令牌保持原值；文档中不存在的节点不会被动；新节点请先在面板/API 创建。
+  - `services`：完整 `model.Service`（含 `assertions`/`steps`），按 `id` 创建或更新；`enabled` 省略=true；
+    走 `normalizeService` 校验；`nodeId` 不做存在性校验。保留策略：`${KEEP}` 支持敏感字段往返。
+  - `rules`：完整 `AlertRule`（`validateMetric` / severity / threshold，含运营类 NoVal 指标阈值归零 / duration 0–86400 /
+    op / channels / `normalizeScope` / control / 心跳规则清空作用域）；`nodeIds` 必须存在，`serviceIds` 必须存在或本次新建；
+    `enabled` 省略=true。
+  - `statusPages`：`main` 与 `extra` 为完整声明（`main` 缺省从 `DefaultStatusPage` 补全；`extra` 顶层含 `slug` + 字段）；
+    slug 校验/重复/保留字/最多 10 个；域名冲突按**最终集合**判断；`enabled:null` 拒绝；
+    `token` 省略=清空、`KEEP`=保留、`env:`=读取环境变量、其他字面量拒绝；`announcement.updatedAt` 由服务端维护、不导出。
+- **prune**：只对文档中**显式出现**的 `services` / `rules` / `statusPages.extra` 生效，删除未列出项；
+  `nodes` 与主状态页**永不删除**；未出现的类别不动；将删服务仍被保留规则引用、或新规则引用将被删服务会**阻断**；
+  删除顺序：规则 → 服务 → 附加页。全量校验后写入顺序：节点 → 删规则 → 服务 Upsert → 删服务 → 规则 Upsert → 状态页。
+  悬空引用与未知通知渠道都会报错。
+- **敏感字段**：导出时 `services[].headers` 的值、`body`、`snmpCommunity`、`steps[].headers` 值、`steps[].body`、
+  含 userinfo 的 `target`、`steps[].url` 以及状态页 `token` 输出为 **`${KEEP}`**（既有校验会拒绝含 userinfo 的 target，
+  因此该类值不能在 `KEEP` 下往返）；apply 支持 `""` 清空、`${KEEP}` 保留当前值、`env:VAR` 读取环境变量（缺失/非法报错），
+  其他字面量拒绝；非敏感字段的 `env:` 按字面量处理。`steps` 的 KEEP 按**下标**解析、`headers` 按**同名**解析；
+  新增资源、新 header、新 step、新附加页上的 KEEP 无法解析会报错。错误信息经 scrub，不回显环境变量或密钥。
+- **界面**：管理员页「声明式配置（GitOps）」提供导出、模板、预演、应用、复制、上传文件、错误展示、二次确认与 prune 警告。
+- **限制与注意**：JSON only；节点不创建；ID 限制；历史悬空引用会使 apply 报错；服务 `nodeId` 不校验存在；
+  `target`/userinfo 仍受 runner 校验（`${KEEP}` 只在现有校验允许下往返）；plan/apply 与并发删除或 Save 失败时可能 partial；
+  完整校验后写入仍不是事务，失败后按 plan 重试；GitOps 不替代加密备份（备份含历史，GitOps 不含历史/告警/令牌）。
+  **脱敏边界**：GitOps 仅脱敏上列敏感字段；URL **查询串**中的凭据（如 `?token=...`）、TCP 探测的 `tcpSend`/`tcpExpect`
+  既有负载以及名称/备注等普通字段会原样导出，导出前请自行移除或改用 Header/`env:`；不要把长期凭据放进查询串或 `tcpSend`。
+
+### 12. 远程只读 MCP 的 v1.81 增强与审计导出
+
+> 完整协议、示例与边界见「十二、HTTP API」的只读 MCP 小节；这里给出操作要点。
+
+- **限速** `-mcp-rate-limit` / `ROLLCALL_MCP_RATE_LIMIT`（默认 120 次/分钟；`0` 关闭并启动 warning；允许 0–10000）：
+  按令牌（ID，缺失时用 hash）固定窗口；**所有通过鉴权的 `/mcp` 请求**（POST/GET/DELETE，含通知与无效会话）计数；
+  `OPTIONS` 预检不计数；超限 **429 + `Retry-After`**；内存态重启清零；表上限 4096 键。
+- **CORS** `-mcp-cors-origins` / `ROLLCALL_MCP_CORS_ORIGINS`（默认空=不发送 CORS 头）：精确 origin（http/https，
+  小写/去默认端口，拒绝通配符/路径/查询/凭据/空项，≤20）。启用且 MCP 开启时，`OPTIONS` 预检按白名单返回
+  204 + `Access-Control-Allow-Origin` / `Allow-Methods` / 固定 `Allow-Headers` / `Max-Age=600` / `Vary: Origin` / no-store，
+  拒绝 403 且无 ACAO；实际请求仅允许的 origin 回 ACAO+Vary，否则不改变状态。**不允许 `*`、不发 `Allow-Credentials`**；
+  SSE 开时暴露 `Mcp-Session-Id`。关闭 MCP 时任何方法 404 且无 CORS 头；未启用 CORS 时 `OPTIONS` 仍 405。
+- **SSE** `-mcp-sse` / `ROLLCALL_MCP_SSE`（默认 false；需同时 `-mcp-http`，只开 SSE 而不开 HTTP 仍 404 + warning）：
+  JSON/无状态模式保持兼容；`Accept: text/event-stream` 的 POST 返回 `event: message` + 单行 JSON `data:`（通知 202；
+  解析错误 HTTP 400 + SSE `-32700`）。**仅 SSE 模式**下 `initialize` 创建会话：`crypto/rand` 64 位十六进制、
+  内存最多 1024、30 分钟 TTL、绑定令牌、LRU；响应头 `Mcp-Session-Id`。未知/过期 404、跨令牌 403、
+  `GET`/`DELETE` 缺 session 400；`GET /mcp`（valid read Bearer + 有效 session）返回 `text/event-stream`，
+  先 `: connected`、每 15 秒 `: keepalive` 注释，ctx 结束/写失败/会话失效退出；全局最多 256 条流，超限 503；
+  `DELETE` 结束会话 204；`GET` 不写审计。不支持服务端反向请求、`Last-Event-ID` 重放与批量；SSE 关闭时 GET/DELETE 仍 405；
+  不使用 SSE 的 JSON `initialize` 不建会话；无 session 的 JSON/SSE POST 仍允许。活跃 GET 流在令牌删除/过期后只继续发注释，
+  新请求 401；SSE 流计入 `/mcp` 观测延迟。
+- **审计导出** `GET /api/admin/audit/export`：`authAdmin`（管理令牌 / admin API 令牌 / 管理员或主账号会话；
+  Basic 401；viewer 403；无凭据 401）。参数 `format=csv|jsonl`（默认 csv）、`action`（精确或 `prefix.*`，如 `mcp.*`）、
+  `actor` 子串、`from`/`to`（Unix 闭区间）、`limit`（默认 10000，1..50000 夹取）、`q` 检索；时间倒序分页，突破
+  管理台 200 条上限。CSV 为 UTF-8 BOM + 表头 `time,ts,action,actor,role,ip,method,path,status,detail,id` + CRLF，
+  文本字段做 CSV 公式注入防护（首个非空白字符为 `= + - @` 或首字符为 Tab/CR/LF 时前置 `'`）；JSONL 每行一条原样记录。
+  响应带 `Content-Disposition: attachment`、`Cache-Control: no-store`、`nosniff` 与 `X-Audit-Export-Count`；
+  成功导出写 `audit.export`（Detail 为过滤摘要 ≤200 字符、无密钥；写入发生在查询之后，故不在本次导出内）。
+  **无一致快照**（导出期间并发写入可能重复/漏记录）；缓冲 50k；大结果/前缀过滤较慢；审计导出不使用公开 v1 路由。
+- 以上全部默认关闭或保持旧行为；MCP 只读 11 工具不变，无写入/执行工具；SSE 会话与限速为单实例内存态，重启清零。
+
+### 13. Windows 一键接入与签名自更新（v1.81.0）
+
+- **公开安装脚本** `/agent/install.ps1`（无需凭据，脚本不含密钥/token、不打印 token）：UTF-8 BOM、PowerShell 5.1+；
+  参数 `-BaseUrl`、`-NodeId`、`-Token`、`-AllowInsecure`、`-InstallDir`、`-NoStart`、`-Force`、`-UpdateManifestUrl`、`-UpdatePublicKey`
+  （一键命令另用内部参数 `-SelfDelete`）。
+  面板生成的 Windows 一键命令把脚本下载到 `[IO.Path]::GetTempPath()` 下的**一次性随机文件名** `rollcall-install-<hex32>.ps1`（32 位随机十六进制），
+  校验存在后带 `-SelfDelete` 执行（脚本结束自删）；`-BaseUrl`/`-NodeId`/`-Token` 含 shell 敏感字符时命令自动改用 `-EncodedCommand`。
+  请直接复制面板给出的整条命令执行（`-SelfDelete` 为内部参数）；不要在共享目录自建固定脚本文件名。
+  默认 HTTPS 校验；非回环 HTTP 必须显式 `-AllowInsecure` 才继续，回环 `http://127.0.0.1`/`localhost` 自动允许，否则拒绝；
+  `-AllowInsecure` 还会放宽脚本自身 HTTPS 下载的证书校验（脚本会警告，仅在链路可信时使用）；Updater 清单下载仍走系统根证书。
+  下载 `/agent/download?os=windows&arch=amd64` 与 `/agent/download.sha256?os=windows&arch=amd64`，做 SHA-256 与 `-version` 校验。
+  `agent.json` 幂等（已有相同配置不覆盖）、冲突拒绝、`-Force` 覆盖；默认安装到 `%ProgramData%\Rollcall`。
+- **安装目录（task-29，fail-closed）**：
+  - **既有目录绝不接管/修改**：仅当 owner 为 SYSTEM/Administrators/TrustedInstaller/当前提升管理员、DACL **已受保护**且只含
+    可信主体 Allow（无继承 ACE、无 Deny）、只含 Rollcall 托管文件、**无任何子目录**、整棵树无重解析点、且每个托管文件
+    owner/ACL 可信时才继续；否则**退出码 2** 并提示管理员重命名/删除该目录后重试。发现 junction/符号链接直接拒绝
+    （不跟随、不删除、不修改其目标）；含 `.staging-*` 等子目录同样拒绝。
+  - **目录不存在时安全创建**：`New-Item` **不带 `-Force`**（竞态已存在即失败）→ 立即校验 owner → `takeown /A` + 非递归 `/reset`
+    + `/inheritance:r` + 仅 SYSTEM/Administrators → 校验 ACL → 确认收紧窗口内未被注入条目 → 之后才写令牌。
+  - 不使用递归 `icacls /T`（会跟随 junction 修改外部目标）；安装前校验上级目录可信（owner 可信、非重解析点、
+    无非信任主体「删除/改名/改 ACL」ACE），默认 `C:\ProgramData\Rollcall` 不存在时由脚本安全创建。
+- **旧更新残留清理（全新安装/替换前）**：清除预置 `.prev`/`.new`/`.update-pending`/`.failed-*`/`.old-*`/helper 等；
+  仅当当前 exe 存在时才由它重新生成 `.prev`；`.prev` 清不掉即失败（避免日后 `-rollback` 恢复不可信文件）；
+  `-NoStart` 全新目录也清理 `.prev`，已有 exe 时保留原 `.prev`。
+- **正常（管理员）模式**：目录校验/安全创建并收紧后，下载 Agent 到 `.staging-<guid>`（创建后收紧/校验）并校验
+  SHA-256/`-version`；写入含节点令牌的 `agent.json`（同目录临时文件→收紧→替换）；随后停旧任务/进程、清理旧更新残留
+  （含旧 `.prev`，清不掉即失败）、仅在有旧 exe 时由它重新生成 `.prev`、替换 exe，再校验目录/配置/exe 的 ACL，
+  注册 **SYSTEM 开机计划任务**后启动。
+- `-NoStart`（仅演练）：**不校验/不接管/不收紧 ACL、不注册计划任务**，脚本会明确警告
+  （`agent.json` 含令牌、exe 可被有写权限用户读取/替换；请勿用于生产）；`-NoStart` 不需要管理员，非管理员无法注册计划任务。
+- **HTTPS/TLS 固定与反代**：
+  - 默认 HTTPS（未加 `-AllowInsecure`）：`tlsSkipVerify` 恒为 `false`；安装脚本尝试取得证书指纹写入 `serverCertPin`
+    （Agent 运行期额外按指纹校验）。取不到指纹（例如反代终止 TLS、`/agent/tls-pin` 404）时**只告警，不跳过证书校验、不把 `tlsSkipVerify` 置为 true**，
+    Agent 仍按系统信任链校验证书；重跑脚本会把 `serverCertPin`/`tlsSkipVerify` 刷新到本次实际可达的控制端。
+  - 显式 `-AllowInsecure` 的 HTTPS：下载阶段跳过证书校验；取得指纹时写 `serverCertPin` 且 `tlsSkipVerify=false`（运行期仍按指纹校验身份）；
+    取不到指纹时 `tlsSkipVerify=true`（仅加密、不验证身份）。
+  - HTTP：不写指纹，`tlsSkipVerify=false`；非回环 HTTP 的计划任务参数会带 `-allow-insecure`。
+  - 反代终止 TLS：`-BaseUrl` 必须是外部 HTTPS 地址，反代需正确传递 Host 与 `X-Forwarded-Proto` 等外部协议/主机信息；
+    “取不到指纹”不等于跳过校验（默认仍走系统信任链）。自签反代证书需显式 `-AllowInsecure`（并接受无 pin 风险）或按部署文档配置信任/固定；
+    具体以更新后的 [`deploy/windows/README.md`](../deploy/windows/README.md) 为准。
+  - 自更新清单/资产下载仍走系统根证书，不受 `serverCertPin` / `tlsSkipVerify` 影响。
+- **面板入口**：节点接入弹窗与批量导入为 Windows 目标显示 PowerShell 命令；`GET /api/admin/nodes/{id}/install-command?os=windows`
+  返回单节点命令，批量导入响应含 `windowsCommand`。下载扩展 `os=windows&arch=amd64`，旧的 `?arch=` 与 Linux 行为不变。
+- **升级/回滚**：`/agent/install.ps1` 重新执行并带 `-Force` 可替换（或由签名自更新完成）；回滚用
+  `rollcall-agent-windows-amd64.exe -rollback`（Windows 上需先停计划任务）或手工恢复 `.prev`。
+  重跑安装脚本（含升级）按 task-29 校验既有目录（绝不接管；必须已可信）或安全创建，再写入凭据与 exe；清旧 `.prev` 后
+  仅在当前 exe 存在时重新生成；面板命令的临时随机脚本名（`rollcall-install-<hex32>.ps1`）与 `-SelfDelete` 以实际生成的命令为准。
+  自更新机制、PE 校验、helper 与限制见本节前文与「八、安全设计要点」；支持矩阵：Linux + Windows 自更新，macOS/FreeBSD 手动。
+- **限制汇总**：仅 `windows-amd64`；计划任务不是 Windows 服务；真实管理员模式计划任务/ACL/开机自启未实机验证（`-NoStart`/E2E/PS 5.1+7 语法/辅助函数已测）；
+  自签 HTTPS 的 Updater 清单下载仍走系统根证书；对 Updater 而言 `-AllowInsecure` 仅影响 URL 策略；无 Authenticode 发行签名；
+  Windows Agent 采集为 Windows 核心指标 + SMART（磁盘 IO/ATA SMART 需管理员权限），不采集 CPU 温度、PSI、风扇等 Linux 专有项。
+  详见「九、已知限制」与 [`docs/operations.md`](operations.md)、[`deploy/windows/README.md`](../deploy/windows/README.md)。
 
 ---
 
@@ -763,7 +1048,9 @@ Agent 默认每 30 秒读取以下文件（`interval` 可调，最大 60 秒）�
 | 运行时长 | `/proc/uptime` |
 | 主机信息 | `/etc/os-release`、`/proc/cpuinfo`、`/proc/sys/kernel/osrelease` |
 | 温度 | `/sys/class/hwmon` 各芯片的 `temp*_input`：`tempC` 为最高温；`temps` 为带名称（chip + `tempN_label`）的明细，按温度降序最多 12 个 |
-| Docker 容器 | cgroup v2 的 `cpu.stat` / `memory.current` / `memory.stat` / `memory.max` / `pids.current` / `memory.events`，加上 Docker `config.v2.json`（名称与镜像） |
+| Docker 容器 | cgroup v2 的 `cpu.stat` / `memory.current` / `memory.stat` / `memory.max` / `pids.current` / `memory.events`，加上 Docker `config.v2.json`（名称、镜像、`State.StartedAt`、`RestartCount`）；v1.81.0 另上报截断前总数 `containerTotal` |
+| 风扇 | `/sys/class/hwmon/hwmonN/fan*_input` 与 `fan*_label`（RPM 0–100000，≤12 个，排序，名称含 `hwmonN`；能力头 `fans`） |
+| ZFS | 健康：`/proc/spl/kstat/zfs/<pool>/state`（状态白名单，≤16，`Healthy=ONLINE`）；容量：`/proc/mounts` 中 `fstype=zfs` 数据集 `statfs`，取 `Total` 最大数据集代表（`Used=Total-Bavail`，非求和）；能力头 `zfs` |
 | TOP 进程 | `/proc/<pid>/stat`（utime+stime 两次差分与 RSS 页数，`USER_HZ=100`），每次按 CPU% 取前 5 个 |
 | 连接跟踪表 | `/proc/sys/net/netfilter/nf_conntrack_count` 与 `nf_conntrack_max`（未加载模块时缺席） |
 | 软 RAID | `/proc/mdstat`（阵列状态、级别、在线/应有盘数，未使用 mdadm 时缺席） |
@@ -781,12 +1068,20 @@ Windows Agent 走同一份模型，来源换成系统 API：`GetSystemTimes`、`
 CPU% 由两次采样的 `usage_usec` 差分除以墙钟间隔（100 = 1 核，与 `docker stats` 同口径，可超过 100%，首次采集或计数器回退记 0），
 内存工作集为 `memory.current − inactive_file`（`memory.max = max` 表示不限制，记为 0），累计 OOM kill 取 `memory.events` 的 `oom_kill`；
 全程只读、不执行 `docker` 命令，按内存倒序最多上报 12 个。`X-Agent-Caps` 含 `containers` 表示本机使用 cgroup v2、
-具备采集条件（列表为空即没有运行中的容器）。与 `logins` 相同，新增的上报字段要求**先升级服务端、再升级 Agent**。
+具备采集条件（列表为空即没有运行中的容器）。v1.81.0 起 Agent 额外读取 `State.StartedAt` / `RestartCount` 并上报
+`containerTotal`（top-12 截断前总数），服务端据此做容器生命周期差分（消失/重启/OOM/主机重启）与告警，详见「二、9」。
+与 `logins` 相同，新增的上报字段要求**先升级服务端、再升级 Agent**；旧 Agent 缺少总数/StartedAt/RestartCount 时服务端保守处理。
 
 **温度明细（`temps`）**：沿用 `tempC`（全部传感器最高温，告警与历史聚合口径不变）之外，Agent 还上报按温度降序的带名称明细
 （如 `coretemp Package id 0`、`nvme Composite`）。名称由 hwmon 的 `name`（芯片）与 `tempN_label` 拼接，缺标签时回退芯片名/输入文件名；
 只认 >0 的读数（虚拟化环境恒 0 的伪传感器、负值与坏读数跳过），最多上报 12 个。`X-Agent-Caps` 含 `temp` 表示存在 `temp*_input`；
 Windows 不采集温度。`temps` 同为上报体新增字段，需**先升级服务端、再升级 Agent**。
+
+**风扇与 ZFS（v1.81.0）**：Linux Agent 从 hwmon 只读采集风扇转速（`fans`），并从 `/proc/spl/kstat/zfs/<pool>/state`
+读取池健康状态（`zpool`）、从 `fstype=zfs` 挂载点的 `statfs` 读取容量（取 Total 最大数据集为代表，非求和）。
+`X-Agent-Caps` 增加 `fans` / `zfs`；服务端对数量、名称、RPM、状态白名单与 `Used≤Total≤1PiB` 做二次清洗并重算 `Healthy`，
+无法确认健康状态时不列出该池，未挂载容量显示 `—`。传感器仅用于节点详情展示：**无告警、无历史、不在公开页**。
+ZFS `statfs` 在异常挂载上可能阻塞采集；健康状态仅接受白名单值。同样要求**先升服务端再升 Agent**。
 
 **上传协议**：`POST /api/report`，`X-Node-Token` 认证，JSON 体。服务端用**自身时间**校正时间戳，避免 Agent 时钟漂移污染时序。
 
@@ -814,6 +1109,17 @@ Windows 不采集温度。`temps` 同为上报体新增字段，需**先升级�
   v3 将历史聚合写入独立文件，v4 新增续费记录、API 令牌摘要、活动事件、
   到期提醒发送记录与流量周期，v5 将探测历史从复用 `Metrics` 字段改为独立的 `ServiceSample`（ts/lat/ok/cert）；
   旧版 v1/v2/v3/无版本快照仍可直接载入
+- **v1.81.0 新增持久化字段（schema 仍为 5）**：`containerLifecycles`（每节点上次容器快照/事件基线）与
+  `serviceSla`（服务成功/总样本按 UTC 日期与小时汇总，最多 **400 天**）均为**可选/omitempty**；旧快照缺失按空载入、
+  旧程序忽略未知字段，因此不提升 schema、可回滚。`state.json` 主快照仍只存配置与当前态（含上述两个字段）。
+  官方主题画廊数据是二进制**嵌入副本**（`internal/web/theme_gallery.json`），不落盘；已安装主题在 `data/themes/`。
+  **备份范围核实**：配置备份 v3 含节点、服务（含 `assertions`/`steps`）/规则/静默/续费/设置/节点令牌与 `HistoryGz`
+  （节点聚合历史）；**不含** `containerLifecycles`、`serviceSla`、`data/themes/`、告警/通知队列/审计/管理员与 API 令牌；
+  即节点 SLA 依据在备份内，服务 SLA 历史与容器事件基线不在备份内（详见「二、10」「二、9」与运维手册备份章节）。
+  P1-2 起恢复（`ImportConfig`）语义明确：**整体清空**容器生命周期基线与事件（下一次上报重建，避免恢复同 ID 节点时旧状态复活误报）；
+  服务 SLA 小时汇总**移除已不存在服务的记录**（避免复用服务 ID 继承旧历史），**仍存在的服务保留本机汇总**；
+  备份不回填服务 SLA；新出现/重建的服务与换机恢复从新样本开始累积。整目录/`state.json` 冷备份是快照级时间点还原，
+  可包含上述两个可选字段，与配置备份语义不同（测试见 `internal/store/import_derived_test.go`）。
 - 快照损坏会隔离为 `state.json.corrupt-<时间>` 并拒绝启动，
   而不是静默以空库运行（否则全部节点与令牌会凭空消失）
 
@@ -847,7 +1153,9 @@ CI 含 `-tags sqlite` 单测与 40 节点 × 2880 点（满 24h 原始环，约 
 └──────────┴────────────────────────────────────────┘
 ```
 
-九个视图：**概览 / 节点 / 对比 / 服务 / 告警 / 台账 / 状态页 / 审计 / 设置**，左侧导航切换，节点详情走 `#/nodes/{id}`。
+十一个视图：**概览 / 节点 / 对比 / 服务 / 可用率报表 / 告警 / 台账 / 状态页 / 声明式配置 / 审计 / 设置**（另有「我的账号」），
+左侧导航切换，节点详情走 `#/nodes/{id}`。可用率报表（SLA）对所有已登录角色可见；
+状态页、声明式配置（GitOps）、审计日志、设置仅管理员/主账号可见（其它角色隐藏入口且服务端路由强制拒绝）。
 未登录时整页切换为账号密码登录表单；登录后顶栏右上角提供账号菜单与退出登录。
 
 ### 视觉风格
@@ -1133,7 +1441,7 @@ sudo systemctl start rollcall-server
 
 以下命令以**手工 / legacy 布局**（数据目录 `/opt/rollcall/data`）为例；方式 0 一键安装布局的数据目录是
 `/var/lib/rollcall`，请相应替换。Linux Agent 一键接入需要控制端配置 `-agent-dir`（或 `ROLLCALL_AGENT_DIR`）；
-Windows Agent 不支持该一键接入，见下文「5.2 Windows Agent」。
+Windows Agent 从 v1.81.0 起支持 `/agent/install.ps1` 一键接入（同样需要 `-agent-dir` 提供 Windows 二进制），见下文「5.2 Windows Agent」。
 
 ```bash
 # 在控制端创建节点（返回 id 与 token）
@@ -1248,7 +1556,8 @@ curl -fsSL https://你的面板/agent/install.sh | sudo sh -s -- --upgrade
 没有 systemd 的容器里以同一低权限用户后台常驻，日志写入 `/var/log/rollcall-agent.log`。
 升级模式只替换二进制，保留配置、unit 与原属主；没有 systemd 时会重启后台进程，
 启动失败自动回滚 `.prev`。完整行为见「六、更新与升级」。
-未配置 `-agent-dir` 时 `/agent/*` 返回 404，仍可按上面的手动步骤安装。
+未配置 `-agent-dir` 时 `/agent/download*` 返回 404（`/agent/install.sh` 与 `/agent/install.ps1` 脚本本身仍可下载，但下载二进制会失败），
+仍可按上面的手动步骤安装。
 
 脚本下载二进制后会向 `/agent/download.sha256?arch=<arch>` 查询服务端计算的 SHA-256，
 校验一致才替换（截断文件、代理错误页都会中止）；停止旧进程时按 `/proc/<pid>/exe`
@@ -1259,9 +1568,50 @@ curl -fsSL https://你的面板/agent/install.sh | sudo sh -s -- --upgrade
 > 可以替换脚本或二进制。SHA-256 只能防止传输损坏，不是密码学签名——它同样来自
 > 控制端，无法抵御能篡改 HTTPS 响应的攻击者。
 
-### 5.2 Windows Agent（手动安装，v1.79.0+）
+### 5.2 Windows Agent（手动安装 v1.79.0+ / 一键接入与自更新 v1.81.0）
 
-Release 提供 `rollcall-agent-windows-amd64.exe`（Windows amd64；核心指标 + SMART）。它**不签发行签名**，**不支持**自更新/回滚、`/agent/install.sh` 一键接入，也没有 Windows 服务安装器；只能手工下载、校验、配置：
+Release 提供 `rollcall-agent-windows-amd64.exe`（Windows amd64；核心指标 + SMART）。它**不签发行签名**，也没有 Windows 服务安装器。
+v1.81.0 起支持**面板一键接入**（`/agent/install.ps1`）与**签名自更新/回滚**；v1.79.0–v1.80.0 的行为是只能手工下载、校验、配置。
+
+**一键接入（v1.81.0，推荐）**：在面板节点「接入」弹窗或批量导入中选择 Windows 会生成完整命令（`-Token` 为节点上报令牌，注意保密）。
+命令把脚本下载到当前管理员专属临时目录（`[IO.Path]::GetTempPath()`）下的一次性随机文件名 `rollcall-install-<hex32>.ps1`，
+校验文件存在后带 `-SelfDelete` 执行（结束自删）；值含 shell 敏感字符时自动改用 `-EncodedCommand`。
+请直接复制面板给出的整条命令；命令形态示意（`<hex32>` 为随机值，以下载后实际文件为准）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -Uri 'https://panel.example.com/agent/install.ps1' -OutFile (Join-Path ([System.IO.Path]::GetTempPath()) 'rollcall-install-<hex32>.ps1'); if (-not (Test-Path -LiteralPath (Join-Path ([System.IO.Path]::GetTempPath()) 'rollcall-install-<hex32>.ps1'))) { exit 1 }; & (Join-Path ([System.IO.Path]::GetTempPath()) 'rollcall-install-<hex32>.ps1') -BaseUrl 'https://panel.example.com' -NodeId 'n_xxxx' -Token '<48位上报令牌>' -SelfDelete"
+```
+
+- 参数：`-BaseUrl`、`-NodeId`、`-Token`、`-AllowInsecure`、`-InstallDir`（默认 `%ProgramData%\Rollcall`）、`-NoStart`、
+  `-Force`、`-UpdateManifestUrl`、`-UpdatePublicKey`，以及一键命令使用的 `-SelfDelete`。默认要求 HTTPS；非回环 HTTP 必须显式 `-AllowInsecure`，回环 HTTP 自动允许；
+  `-AllowInsecure` 同时放宽脚本自身 HTTPS 下载的证书校验（仅在链路可信时使用；Updater 清单下载不受影响）。
+- 脚本从**同一面板**下载 `/agent/download?os=windows&arch=amd64` 与 `/agent/download.sha256?os=windows&arch=amd64`，
+  校验 SHA-256 与 `-version` 后写入；`agent.json` 幂等、冲突拒绝、`-Force` 覆盖；脚本不含密钥/token，也不打印 token。
+- **正常（管理员）模式（task-29，fail-closed）**：
+  - **既有目录绝不接管/修改**：仅当 owner 为 SYSTEM/Administrators/TrustedInstaller/当前提升管理员、DACL **已受保护**且只含
+    可信主体 Allow（无继承/Deny）、只含 Rollcall 托管文件、**无任何子目录**、整棵树无重解析点、且每个托管文件
+    owner/ACL 可信时才继续；否则**退出码 2** 并提示管理员重命名/删除该目录后重试。发现 junction/符号链接直接拒绝
+    （不跟随、不删除、不修改其目标）；含 `.staging-*` 等子目录同样拒绝。
+  - **目录不存在时安全创建**：`New-Item` **不带 `-Force`**（竞态已存在即失败）→ 立即校验 owner → `takeown /A` + 非递归 `/reset`
+    + `/inheritance:r` + 仅 SYSTEM/Administrators → 校验 ACL → 确认收紧窗口内未注入条目 → 之后才写令牌。
+  - 安装前校验上级目录可信（owner 可信、非重解析点、无非信任主体「删除/改名/改 ACL」ACE）；不使用递归 `icacls /T`。
+  - 目录可信/收紧后下载 Agent 到 `.staging-<guid>`（创建后收紧/校验）并校验 SHA-256/`-version`；`agent.json` 经同目录临时文件→收紧→替换写入
+    （幂等复用时同步证书设置）；随后停止旧任务/进程，清理旧更新残留（预置/旧 `.prev`、`.new`、`.update-pending`、`.failed-*`、`.old-*`、helper 等；
+    **`.prev` 清不掉即失败**），**仅当当前 exe 存在时**才由它重新生成 `.prev`（全新安装不留预置 `.prev`），
+    然后替换 exe、再次校验目录/配置/exe 的 ACL，注册 SYSTEM 开机计划任务并启动。
+  - `-NoStart`（仅演练）：**不校验/不接管/不收紧 ACL、不注册计划任务**，并会**明确警告**（`agent.json` 含令牌、exe 可被有写权限
+    用户读取/替换；请勿用于生产）。`-NoStart` 不需要管理员；非管理员无法注册计划任务；全新 `-NoStart` 目录也清理预置 `.prev`，
+    已有 exe 时保留原 `.prev`。
+- **HTTPS 与反代**：默认 HTTPS 下 `tlsSkipVerify` 恒为 `false`；有可用指纹时写入 `serverCertPin` 供 Agent 运行期额外校验，
+  取不到指纹（如反代终止 TLS、`/agent/tls-pin` 404）时只告警、**不跳过证书校验**（Agent 仍按系统信任链校验）。显式 `-AllowInsecure`
+  时下载跳过证书校验：有指纹则写 `serverCertPin`、`tlsSkipVerify=false`（运行期仍按指纹校验身份）；无指纹则运行期 `tlsSkipVerify=true`（仅加密、不验证身份）。
+  经反向代理终止 TLS 时，`-BaseUrl` 必须为外部 HTTPS 地址，反代需正确传递 Host 与 `X-Forwarded-Proto`；自签反代证书需显式
+  `-AllowInsecure`（并接受无 pin 风险）或按部署文档配置信任/固定；以更新后的 **[`deploy/windows/README.md`](../deploy/windows/README.md)** 为准。
+  自更新清单/资产下载仍走系统根证书，不受 `serverCertPin`/`tlsSkipVerify` 影响。
+- 需要服务端配置 `-agent-dir` 提供 Windows 二进制，否则 `/agent/download*` 返回 404（脚本本身可下载）。
+- 后续升级：重新运行安装脚本并带 `-Force`，或启用签名自更新；回滚：先停计划任务，再 `rollcall-agent-windows-amd64.exe -rollback` 或恢复 `.prev`。
+
+**手工安装（离线/审计场景）**：
 
 1. 在面板创建节点，记下 `nodeId` 与上报令牌。
 2. 在 Windows（PowerShell）下载并校验：
@@ -1289,8 +1639,16 @@ Release 提供 `rollcall-agent-windows-amd64.exe`（Windows amd64；核心指标
 
 4. 先验证一次上报：`.\rollcall-agent-windows-amd64.exe -config .\agent.json -once`；成功后按需要以计划任务、服务包装器或前台方式常驻运行 `.\rollcall-agent-windows-amd64.exe -config .\agent.json`。
 5. 升级：手动下载新 `.exe`、按 `SHA256SUMS` 校验并替换旧文件，重启进程/计划任务；没有 `.prev` 自动回滚。
+6. 可选签名自更新（v1.81.0）：在 `agent.json` 增加 `update` 块（`enabled` / `manifestUrl` / `publicKey` / `checkIntervalHours`），
+   机制与 Linux 相同，但更新包校验为 PE（MZ/PE/amd64）而非 ELF；Windows 的替换由同目录 helper 在旧进程退出后完成（见「二、7」与「二、13」）。
 
-> 边界：Windows Agent **不支持**签名自更新（`agent.json` 中启用 `update` 会在非 Linux 平台报错退出）；没有 `/agent/install.sh` 与面板「一条命令接入」；采集 Windows 核心集 + SMART，不是 Linux 全量；CPU 温度不采集；磁盘 IO 与 ATA SMART 读取需管理员/服务权限，NVMe SMART 普通权限可读。详见「九、已知限制」与 [`docs/operations.md`](operations.md)。
+> 边界：Windows Agent 支持签名自更新/回滚（Linux + Windows），但没有 `/agent/install.sh`（以 `install.ps1` 替代），
+> 不是 Windows 服务而是计划任务；仅 `windows-amd64`；真实管理员模式计划任务/ACL/开机自启未在实机完整验证（`-NoStart`/E2E/PS 5.1+7 语法/辅助函数已测）；
+> 无 Authenticode 发行签名；安装脚本正常模式对既有目录 **fail-closed 校验（绝不接管/修改）**、仅对不存在的新目录安全创建并收紧 ACL，
+> 全程不使用递归 `icacls /T`，`-NoStart` 不校验/不收紧 ACL 且会明确警告；
+> 自签 HTTPS 的 Updater 清单下载仍走系统根证书。采集 Windows 核心集 + SMART，不是 Linux 全量；
+> CPU 温度、风扇、ZFS、PSI 等不采集；磁盘 IO 与 ATA SMART 读取需管理员/服务权限，NVMe SMART 普通权限可读。
+> 详见「九、已知限制」、[`docs/operations.md`](operations.md) 与 [`deploy/windows/README.md`](../deploy/windows/README.md)。
 
 > **端口约定**：全文统一用 **19080** 作为生产端口（与 `deploy/rollcall-server.service` 一致）。
 >
@@ -1363,8 +1721,11 @@ server {
 | `-allow-private-offsite` | false | 允许异地备份目标访问回环/私网地址（自建内网 MinIO / Nextcloud / WebDAV） |
 | `-update-check` | false | 在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼） |
 | `-mcp-http` | false / `ROLLCALL_MCP_HTTP` | 开启可选只读 MCP HTTP 端点 `POST /mcp`（默认关闭；仅接受无 admin 作用域的 `rct_` read 令牌；详见「十二」只读 MCP） |
+| `-mcp-rate-limit` | `120` / `ROLLCALL_MCP_RATE_LIMIT` | MCP HTTP 每令牌每分钟调用上限（0–10000；`0` 关闭限速并在启动日志记录 warning；默认 120；内存态、重启清零） |
+| `-mcp-cors-origins` | 空 / `ROLLCALL_MCP_CORS_ORIGINS` | MCP HTTP 的 CORS 精确 origin 白名单（逗号分隔；仅 http/https，拒绝通配符/路径/查询/凭据；≤20；默认空=不发 CORS 头） |
+| `-mcp-sse` | false / `ROLLCALL_MCP_SSE` | 开启 MCP Streamable HTTP 的可选 SSE 兼容子集与内存会话（默认关闭；需同时 `-mcp-http`，只开 SSE 仍 404 并 warning） |
 | `-notify-plugins` | 空 | 通知插件目录；显式指定后加载顶层 `*.json` 清单 |
-| `-agent-dir` | 空 | Agent 二进制分发目录（内含 `rollcall-agent-linux-{amd64,arm64,arm,386}`），启用面板里的「一条命令接入」与 `/agent/download.sha256`；未配置时 `/agent/*` 返回 404 |
+| `-agent-dir` | 空 | Agent 二进制分发目录（内含 `rollcall-agent-linux-{amd64,arm64,arm,386}`，v1.81.0 另可含 `rollcall-agent-windows-amd64.exe`），启用面板里的「一条命令接入」与 `/agent/download(.sha256)`；未配置时 `/agent/download*` 返回 404（安装脚本本身可下载） |
 | `-trusted-proxies` | 空 | 可信反向代理 CIDR（逗号分隔，如 `127.0.0.1/32,10.0.0.0/8`）；留空只信任回环。放在反代后面时必须配置，否则日志与限速会把所有访客当成同一个 IP |
 | `-insecure-probe-tls` | false | 探测 HTTPS 时跳过证书校验（自签名目标） |
 | `-probe-interval` | `10s` | 探测调度粒度；每个服务按自身 `interval` 执行 |
@@ -1386,7 +1747,7 @@ server {
 | `-data` | `./data` | 数据目录（state.json / history.json / series/ / audit.jsonl / admin.token / admin-user.json / team-users.json / session.key / themes/ 等） |
 | `-version` | false | 打印版本号后退出 |
 
-> 当前 server 共 **37 个 flag**（含已废弃的 `-allow-public`、`-version` 等）与 **24 个 `ROLLCALL_*` 环境变量**；`deploy/rollcall.toml.example` 列出常用项，完整定义以 `rollcall-server -h` 与 `cmd/server/main.go` 为准。`-mcp-http` / `ROLLCALL_MCP_HTTP` / 配置键 `mcp-http` 同样遵循「显式参数 > 环境变量 > 配置文件 > 默认值」。
+> 当前 server 共 **40 个 flag**（含已废弃的 `-allow-public`、`-version` 等）与 **27 个 `ROLLCALL_*` 环境变量**；`deploy/rollcall.toml.example` 列出常用项，完整定义以 `rollcall-server -h` 与 `cmd/server/main.go` 为准。`-mcp-http` / `ROLLCALL_MCP_HTTP` / 配置键 `mcp-http` 及新增的 `-mcp-rate-limit` / `-mcp-cors-origins` / `-mcp-sse`（配置键 `mcp-rate-limit` / `mcp-cors-origins` / `mcp-sse`）同样遵循「显式参数 > 环境变量 > 配置文件 > 默认值」。
 
 ### 管理 API
 
@@ -1397,6 +1758,7 @@ server {
 | GET | `/api/admin/nodes/{id}` | 查看单个节点（含上报令牌，用于重新接入） |
 | PUT | `/api/admin/nodes/{id}` | 编辑台账字段（保留 ID 与上报令牌）。**整表替换**：未提交的字段会回到零值，脚本改单个字段也要带全台账（含 `trafficMode`） |
 | POST | `/api/admin/nodes/{id}/rotate-token` | 轮换上报令牌（旧令牌立即失效） |
+| GET | `/api/admin/nodes/{id}/install-command?os=windows` | 返回该节点的 Windows 一键接入 PowerShell 命令（默认 Linux 仍走 `/agent/install.sh`；Windows 命令依赖 `-agent-dir` 分发） |
 | DELETE | `/api/admin/nodes/{id}` | 删除节点 |
 | GET/POST | `/api/admin/services` | 列出 / 创建探测目标（`enabled` 默认 true） |
 | PUT | `/api/admin/services/{id}` | 编辑探测目标；省略 `enabled` 时保留原状态 |
@@ -1407,7 +1769,7 @@ server {
 | GET | `/api/live` | 全部节点的「当前态」轻量视图（CPU/内存/磁盘/速率/状态，不含资产字段与 sparkline） |
 | GET | `/api/stream` | SSE 事件流（需管理会话或令牌）：数据变化时推 `change`，25 秒心跳 |
 | GET/PUT | `/api/admin/theme` | 读取 / 保存外观主题（固定字段，未知字段拒绝） |
-| GET/PUT | `/api/admin/theme-packs` | 扫描 / 选择公开页主题包（`{"name":"aurora"}`，空串恢复内置；无效包当场 400） |
+| GET/POST/PUT | `/api/admin/theme-packs` | 扫描 / 选择公开页主题包（`{"name":"aurora"}`，空串恢复内置；无效包当场 400）；v1.81.0 GET 另返回官方画廊 `gallery`/`galleryUpdatedAt`/`galleryWarning`；`GET ?preview=<name>&mode=light\|dark` 返回同源预览页；`POST/PUT {"install":"<name>","force?":true,"apply?":true}` 离线安装/覆盖/安装并应用（详见「二、6」） |
 | POST | `/api/admin/test-notify` | 发送测试通知，可带 `{"channelId":"..."}` 只测单个 |
 | GET/POST | `/api/admin/heartbeats` | 列出 / 新建心跳项（返回上报地址所需 token） |
 | PUT/DELETE | `/api/admin/heartbeats/{id}` | 修改（名称/备注/间隔/宽限/启停）/ 删除（关闭名下活跃告警） |
@@ -1440,6 +1802,10 @@ server {
 | GET/POST | `/api/admin/incidents` | 列出 / 新建人工事件（`{title,body,level,nodeIds,startAt,endAt}`） |
 | DELETE | `/api/admin/incidents/{id}` | 删除人工事件 |
 | POST | `/api/admin/nodes/batch` | 批量改台账：`{ids,action,value}`，`action` ∈ `group\|provider\|region\|expire\|currency\|delete`。任一行 ID 不存在则整批拒绝，避免改一半 |
+| GET | `/api/admin/gitops/export` | 导出声明式配置 JSON（`rollcall-config.json` 附件；敏感字段 `${KEEP}`；审计 `gitops.export`；`authAdmin`） |
+| POST | `/api/admin/gitops/plan` | 对提交的声明式 JSON 做完整校验与差异预演（无副作用；审计 `gitops.plan`；`authAdmin`） |
+| POST | `/api/admin/gitops/apply` | 校验通过后应用声明式配置；`?dryRun=1\|true` 等价 plan；成功 `applied:true`，失败 400/500 + `flags`；审计 `gitops.apply`；`authAdmin` |
+| GET | `/api/admin/audit/export` | 导出审计：`format=csv\|jsonl`、`action`（精确或 `prefix.*`）、`actor`、`from`/`to`、`limit`（1..50000，默认 10000）、`q`；附件、no-store、nosniff、`X-Audit-Export-Count`；成功写 `audit.export`；`authAdmin`（Basic 401、viewer 403） |
 
 公开接口（无需任何凭据）：
 
@@ -1459,6 +1825,7 @@ server {
 | GET | `/monitor.css`、`/monitor.js` | 控制台式视图的样式与脚本（CSP `script-src 'self'` 要求外链） |
 | GET | `/healthz` | 存活检查（进程能响应即返回 `ok`） |
 | GET | `/readyz` | 就绪检查：存储已载入、数据目录可写、快照未持续保存失败；升级脚本据此决定是否回滚 |
+| GET | `/agent/install.ps1` | Windows 一键安装脚本（公开、UTF-8 BOM、PS 5.1+；不含密钥；实际下载需 `-agent-dir`）；`/agent/download` 与 `/agent/download.sha256` 支持 `os=windows&arch=amd64`，旧 `?arch=` 与 Linux 行为不变 |
 
 管理接口与 CSV 导出接受两种凭据：浏览器会话 Cookie（写操作需带
 `X-Requested-With: XMLHttpRequest`）或请求头 `X-Admin-Token`（供自动化使用）。
@@ -1749,14 +2116,29 @@ Agent 在每次上报时通过 `X-Agent-Version` 请求头上报版本，**下�
 节点列表与详情页会在 Agent 低于控制端时标记「可升级」；老 Agent 不上报版本时显示 `—`。
 该请求头对旧服务端无影响，先升级 Agent、后升级控制端也不会被拒收。
 
-**Windows Agent（手动升级）**：没有自更新/回滚，也没有 `/agent/install.sh`。从 Release 下载新的
-`rollcall-agent-windows-amd64.exe` 与 `SHA256SUMS`，按「5.2 Windows Agent」校验 SHA-256 后停止正在运行的
-Agent，替换 `.exe` 并重新启动（或重启计划任务）；保留原有 `agent.json`。面板版本会在下一轮上报后更新。
+**Windows Agent（升级/回滚，v1.81.0）**：
+
+- 一键升级：在 Windows 以管理员重新执行面板给出的安装命令（临时目录随机脚本名 + `-SelfDelete`；带 `-BaseUrl`/`-NodeId`/`-Token`，或沿用已生成的命令）并加 `-Force`；
+  同样通过 task-29 的既有目录 **fail-closed 校验（绝不接管/修改；目录不可信时退出码 2，需管理员清理后重试）** 或新目录安全创建并收紧，
+  再写入凭据与可执行文件；随后停任务/进程、清旧 `.prev` 后仅当当前 exe 存在时由它重新生成 `.prev`、替换 exe、注册并重新启动计划任务，
+  保留或按参数重写 `agent.json`（幂等复用时同步证书设置）。
+- 签名自更新（可选）：与 Linux 同一套 Ed25519 清单机制，`agent.json` 的 `update` 块配置 `manifestUrl`/`publicKey`；
+  新包经 PE 校验后由同目录 helper 在父进程退出后替换并重启，`-update-now` 可立即检查（需先停计划任务）。
+- 回滚：先停计划任务，再运行 `rollcall-agent-windows-amd64.exe -rollback`（恢复 `.prev` 并重新启动）；
+  或手工把 `.prev` 换回 exe 后启动任务。Windows 上 `-update-now` / `-rollback` 都要求先停计划任务，避免与运行中的进程冲突。
+  全新安装（无旧 exe）不会保留预置 `.prev`；若此后没有成功升级过，`-rollback` 会提示没有可用的上一版本备份。
+- 手工升级（无脚本/无自更新）：从 Release 下载新的 `rollcall-agent-windows-amd64.exe` 与 `SHA256SUMS`，按「5.2 Windows Agent」
+  校验 SHA-256 后停止正在运行的 Agent，替换 `.exe` 并重新启动（或重启计划任务）；保留原有 `agent.json`。
+- 自签 HTTPS 与反代：Updater 清单/资产下载仍走系统根证书，不会因 `-AllowInsecure` 或 `tlsSkipVerify`/`serverCertPin` 关闭校验；
+  自签证书请先把 CA 安装到系统信任，反代 HTTPS 需保证外层证书受信任并正确传递外部协议/主机信息（详见「5.2」与 [`deploy/windows/README.md`](../deploy/windows/README.md)）。
+  面板版本会在下一轮上报后更新。
 
 ### 3. 安装脚本与分发的二进制
 
 - 服务端一键安装 `deploy/rollcall-install.sh`（Linux + systemd，v1.79.0+）与本节 `/agent/install.sh` 是两套独立脚本：
-  前者安装/升级**服务端**，后者由运行中的控制端生成、安装/升级 **Linux Agent**；Windows Agent 不走 `/agent/install.sh`。
+  前者安装/升级**服务端**，后者由运行中的控制端生成、安装/升级 **Linux Agent**；Windows Agent 不走 `/agent/install.sh`，
+  v1.81.0 起使用 `/agent/install.ps1`（公开、UTF-8 BOM、PowerShell 5.1+），下载端点为
+  `/agent/download?os=windows&arch=amd64` 与 `/agent/download.sha256?os=windows&arch=amd64`。旧 `?arch=` 与 Linux 行为不变。
 - `/agent/install.sh` 由运行中的服务端实时生成，**升级控制端后脚本即为最新版**，不需要单独维护；
 - 使用 `-agent-dir` 时，Agent 二进制不在服务端二进制里，每个版本都要同步替换，否则新安装的节点仍会拉到旧版本：
 
@@ -1777,6 +2159,9 @@ sudo install -m 0755 dist/rollcall-agent-linux-{amd64,arm64,arm,386} \
 | `--upgrade` 提示未找到配置 | 该节点从未通过安装脚本安装，先执行一次完整安装 |
 | `--upgrade` 提示 404 / 无法下载 | 控制端未配置 `-agent-dir`，改用手动替换二进制 |
 | 安装脚本提示 SHA-256 不匹配 | 下载被截断或反代返回了错误页；重试并检查 `/agent/download` 与 `/agent/download.sha256` 是否一致 |
+| Windows 安装提示 HTTP 被拒绝 | 非回环地址默认强制 HTTPS；内网测试确需明文时显式加 `-AllowInsecure`（不建议）；回环 `http://127.0.0.1`/`localhost` 自动允许 |
+| Windows 安装后任务未启动 | 非管理员无法注册计划任务；检查是否误用 `-NoStart`；查看任务计划程序与 `-log-file` 指定日志；管理员模式下脚本会注册 SYSTEM 开机计划任务 |
+| Windows 自更新未生效 | 确认 `update.enabled=true`、`manifestUrl` 为 HTTPS 且证书受系统信任、`publicKey` 与签名机匹配；`-update-now`/`-rollback` 需先停任务；失败时会保留 `.prev` 并按 60 秒看护重试/回滚 |
 
 ### 5. 卸载
 
@@ -1817,26 +2202,26 @@ sudo userdel rollcall-agent 2>/dev/null || true
 rollcall/
 ├── cmd/
 │   ├── server/main.go       服务端入口（启动时独占数据目录锁）
-│   ├── agent/main.go        只读 Agent 入口
+│   ├── agent/main.go        只读 Agent 入口（v1.81.0：Windows 互斥单实例、helper 重启、-log-file）
 │   ├── mcp/main.go          只读 MCP stdio 客户端（服务端 HTTP 端点复用 mcpserver.HandleJSONRPC）
 │   ├── vantage/main.go      多视角探测 worker（独立令牌，只拉目标并上报结果）
 │   ├── theme/main.go        公开页主题包 CLI（init / validate / list / search / install，复用 themepack 校验；search/install 读取 themes/index.json 注册表）
 │   └── rollsign/main.go     发布签名工具（keygen / pubkey / sign / sign-release / verify-release）
 ├── internal/
 │   ├── model/               数据结构（无依赖）
-│   ├── store/               环形缓冲 + 分层聚合 + JSON 快照 + series 追加日志 + 可选 SQLite
+│   ├── store/               环形缓冲 + 分层聚合 + JSON 快照 + series 追加日志 + 可选 SQLite（v1.81.0：容器生命周期差分、服务 SLA 小时汇总）
 │   ├── collect/             指标采集（linux /proc；windows 系统 API；其余占位）
 │   ├── agentwire/           Agent 上报协议：签名、采集能力、证书指纹
 │   ├── logins/              SSH 登录事件解析
 │   ├── netguard/            出站地址策略（SSRF 防护，探测/通知共用）
-│   ├── probe/               HTTP/HTTPS、TCP、DNS、ICMP、NTP、TLS、域名、SNMP 探测
+│   ├── probe/               HTTP/HTTPS、TCP、DNS、ICMP、NTP、TLS、域名、SNMP 探测（v1.81.0：assertions.go 断言 v2、steps.go 多步与变量提取）
 │   ├── alert/               告警引擎
 │   ├── auth/                管理员账号（PBKDF2 哈希）、会话、TOTP
 │   ├── webauthn/            零依赖 WebAuthn（Passkey）ES256/P-256
 │   ├── notify/              通知通道 + 本地插件加载/执行
 │   ├── outbox/              持久化通知队列
 │   ├── backup/ backupjob/   加密配置备份与定时任务
-│   ├── selfupdate/          Ed25519 清单校验、下载、原子替换与回滚
+│   ├── selfupdate/          Ed25519 清单校验、下载、原子替换与回滚（v1.81.0：PE 校验、Windows helper、60s 看护）
 │   ├── releasesig/          服务端发行二进制的 Ed25519 签名与验签
 │   ├── heartbeat/           心跳/被动监测项（heartbeats.json + 公开 ping）
 │   ├── vantage/             多视角探测 worker 与结果汇总
@@ -1852,7 +2237,11 @@ rollcall/
 │       ├── web.go           Server/Config 构造与通知配置
 │       ├── routes.go        路由表装配与校验（routes_*.go 按域登记；authz.go 鉴权级别）
 │       ├── routes_mcp.go    可选只读 MCP HTTP 路由 /mcp（authMCP；默认关闭）
-│       ├── mcp_http.go      MCP HTTP 无状态 JSON 模式、鉴权/限速/审计/进程内 REST 客户端
+│       ├── mcp_http.go      MCP HTTP 无状态 JSON 模式、鉴权/限速/审计/进程内 REST 客户端；v1.81.0 增 CORS/SSE/会话
+│       ├── routes_sla.go / sla.go        SLA 报表路由与口径（JSON/CSV/HTML、v1 对应）
+│       ├── routes_gitops.go / gitops.go  GitOps export/plan/apply/prune 与敏感字段处理
+│       ├── theme_gallery.go / theme_gallery.json  官方主题画廊、预览与离线安装（嵌入副本）
+│       ├── agent_install.ps1 / agent_install_ps.go Windows 一键接入脚本与面板命令
 │       ├── statuspub.go     公开状态页数据：脱敏、可见性、区间聚合、服务延迟
 │       ├── statuspage.go    公开页 HTML/CSS 外壳（深色优先、响应式、CSP 兼容）
 │       ├── auth.go          登录 / 会话 / 退出端点
@@ -1868,20 +2257,24 @@ rollcall/
 │       └── dist/            go:embed 前端产物
 │           ├── index.html   管理后台外壳
 │           ├── tokens.css   三端共享设计令牌（颜色 / 字体栈 / 圆角 / 动效，v1.59.0）
-│           ├── app.js       管理台入口模块 + 其余 22 个原生 ES 模块（共 23 个，零打包）
+│           ├── app.js       管理台入口模块 + 其余 24 个原生 ES 模块（共 25 个，零打包）
 │           ├── style.css    管理后台样式
 │           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
 │           ├── i18n.js      公开页（/status 与 /monitor）中/英多语言运行时（中文原文作词典 key，~388 条）
 │           └── monitor.{html,css,js}  控制台式监控页（由 monitor-panel/ 生成）
 ├── monitor-panel/           /monitor 页唯一源（node build.mjs 拆分生成 dist 产物）
-├── deploy/                  rollcall-install.sh（Linux 一键安装）、systemd 单元、Docker Compose 与配置样例
+├── deploy/                  rollcall-install.sh（Linux 一键安装）、systemd 单元、Docker Compose 与配置样例；
+│                            deploy/windows/（Windows 一键接入/计划任务说明，见 README.md 与 panel-integration.md）
 ├── tools/                   ui-check / check-contrast / audit-headers 等校验脚本
 ├── docs/operations.md       备份、升级、插件、自更新与故障排查
 ├── docs/themes.md           公开状态页主题包开发指南（规范 / CLI / 令牌 / 分发）
 ├── docs/release-checklist.md 发版验收清单
-├── examples/themes/         示例主题包（aurora-minimal，随校验测试守卫）
+├── examples/themes/         5 套官方主题包（aurora-minimal / nord-frost / solarized-light / tokyo-night / dracula）
+├── themes/index.json        主题注册表（node tools/theme-registry.mjs 生成；服务端嵌入副本在 internal/web/theme_gallery.json）
 ├── ROADMAP.md               公开路线、决策闸门与明确不做
-├── .github/workflows/ci.yml gofmt / vet / test / -race / 交叉编译 / 前端检查
+├── .github/workflows/       ci.yml（gofmt / vet / test / -race / 交叉编译 / 前端检查）、
+│                            codeql.yml（Go + JS/TS 安全扫描）、scorecard.yml（OpenSSF Scorecard）、
+│                            sbom.yml（tag/手动生成 CycloneDX SBOM artifact；不进 Release）、pages.yml
 └── LICENSE                  MIT
 ```
 
@@ -1893,10 +2286,10 @@ rollcall/
 
 | 风险 | 本项目的处理 |
 |---|---|
-| Agent 被用作 RAT | 不 import `os/exec`；唯一执行路径是 `syscall.Exec` 重启**已签名**的新版本自身 |
+| Agent 被用作 RAT | 不 import `os/exec`；唯一执行路径是 `syscall.Exec`（Linux）/`os.StartProcess`（Windows）重启**已签名**的新版本自身 |
 | Agent 被远程控制 | 协议单向（仅 POST 上报），服务端不连 Agent，也不能触发自更新 |
 | Agent 开放端口 | 不 `net.Listen`，无入站攻击面 |
-| Agent 更新被投毒 | 自更新默认关闭；Ed25519 签名清单 + SHA-256/大小校验 + ELF 架构检查；不跟随重定向 |
+| Agent 更新被投毒 | 自更新默认关闭；Ed25519 签名清单 + SHA-256/大小校验 + ELF/PE 架构检查；不跟随重定向；Windows helper 只接受同目录自身派生的目标与白名单参数（v1.81.0） |
 | 主题编辑器注入 | 只接受固定字段与 `#rrggbb`，拒绝未知字段；前端仅映射白名单 CSS 变量，永不渲染 CSS 文本 |
 | 通知插件越权 | 需本机 `-notify-plugins` 显式开启；清单/命令限制在插件目录，拒绝符号链接逃逸；无 shell，环境变量重建，1–30s 超时 |
 | 上报伪造 | 每节点独立 token，**常量时间比较**；服务端时间戳校正 |
@@ -1908,13 +2301,21 @@ rollcall/
 | 误暴露到公网 | 默认只绑回环；非回环必须配置 TLS 或显式确认明文风险，否则拒绝启动 |
 | 暴力破解 | 登录失败按 IP 独立分桶（5 分钟内 10 次失败封禁 10 分钟）；失败请求写审计日志 |
 | CSRF | 会话 Cookie `SameSite=Strict`；会话写操作额外要求 `X-Requested-With` 自定义头 |
-| SSRF（探测） | 拨号时校验解析后的 IP；默认拒绝回环/私网/链路本地/metadata/CGNAT；跳转逐跳复检 |
+| SSRF（探测/断言/多步） | 拨号时校验解析后的 IP；默认拒绝回环/私网/链路本地/metadata/CGNAT；跳转逐跳复检并限次数；**多步的每一步都重新走 netguard**，`Service.Target` 仅作基址、每步 `url` 绝对或相对；`tls` 取首个成功 HTTPS 首跳证书；断言 ≤20、steps ≤10、单步 10s/总 30s、响应体 64KB、`HEAD` 禁 `keyword`/`json`（v1.81.0） |
+| 断言/多步数据泄露 | 步骤结果脱敏：不返回每步 URL、请求/响应头、响应体或提取值；`{{变量}}` 只来自之前步骤的 `extract`；提取值与变量名做清洗；错误信息不含凭据 |
+| 容器生命周期/传感器数据面 | Agent 只读解析 Docker 配置/cgroup 与 hwmon/ZFS 文件，不执行 docker/命令、不监听；服务端只存事件摘要（无镜像/环境变量/挂载/命令），事件仅节点详情对已登录只读角色可见、**不在公开页**；传感器无告警/历史/公开页；服务端二次清洗数量/名称/RPM/状态/容量上限（v1.81.0）。`containerLifecycles` 不在加密配置备份；`ImportConfig` 恢复后整体清空基线与事件，由下一次上报重建，避免旧状态复活误报（P1-2） |
 | SSRF（通知） | 不跟随重定向；始终拒绝 metadata/链路本地；自托管允许私网；不回显远端响应体 |
 | 探测 TLS 降级 | 默认严格校验证书；跳过校验必须显式 `-insecure-probe-tls` |
 | Agent 传输窃听 | 非本机服务端强制 HTTPS（或显式 `-allow-insecure`）；不跟随 3xx |
 | 服务端升级被投毒 | 升级脚本用本机公钥验签（Ed25519 绑定版本/哈希/大小），再核对 `-version` 与 `/readyz`；失败自动回滚 |
 | 一键安装脚本被投毒 / 装错版本 | `rollcall-install.sh` 从 Release 下载，强制校验 `SHA256SUMS`、ELF 与 `-version`；升级失败自动回滚 `.prev`（首次安装失败停止并禁用）；**不验 Ed25519**，需要时自行验签或改用升级脚本；旧布局不自动接管 |
-| 远程 MCP 被滥用 / 数据出域 | 默认关闭；仅接受无 admin 作用域的 `rct_` read 令牌，拒绝管理令牌、面板会话、Basic 与无凭据；工具调用沿用令牌 `paths` 白名单；每令牌 120 次/分钟；`mcp.call` 只记工具名；令牌可选 IP/CIDR 来源白名单（REST 与 MCP 共用，依赖受信代理配置）；只读不等于数据不出域 |
+| 远程 MCP 被滥用 / 数据出域 | 默认关闭；仅接受无 admin 作用域的 `rct_` read 令牌，拒绝管理令牌、面板会话、Basic 与无凭据；工具调用沿用令牌 `paths` 白名单；`mcp.call` 只记工具名；令牌可选 IP/CIDR 来源白名单（REST 与 MCP 共用，依赖受信代理配置）；只读不等于数据不出域。v1.81.0：`-mcp-rate-limit`（默认 120/min、按令牌、固定窗口、429+Retry-After、OPTIONS 不计、表上限 4096）、`-mcp-cors-origins`（精确 origin ≤20、无通配符/凭据、固定 Allow-Headers、OPTIONS 预检 204/403、实际请求按需回 ACAO）、`-mcp-sse`（会话 64hex 内存 ≤1024/30min TTL/绑令牌/LRU、GET 流全局 ≤256/超限 503、keepalive 注释、GET 不写审计） |
+| 审计导出滥用 | `GET /api/admin/audit/export` 为 `authAdmin`（Basic 401、viewer 403、无凭据 401）；limit 1..50000 夹取；CSV 公式注入防护 + BOM/CRLF；附件、no-store、nosniff；成功写 `audit.export`（Detail ≤200、不含密钥、不在本次导出内）；无一致快照、大结果较慢（v1.81.0） |
+| 主题画廊/预览/安装被滥用 | 只接受内置官方主题名（无 URL/上传）；固定文件白名单 + 大小上限 + 注册表摘要一致 + `</style`/符号链接/非普通目录拒绝；`0700` 临时目录/`0600` 文件/原子 rename/二次校验/失败回滚；已存在未 `force` 409；全局互斥；预览仅内联已校验 CSS、不执行 JS、`frame-ancestors 'self'` + `SAMEORIGIN`；安装/启用脚本主题=管理员权限（v1.81.0） |
+| GitOps 配置/凭据泄露 | `authAdmin` + CSRF 同源；导出敏感字段（headers 值/body/snmpCommunity/steps 敏感字段/含 userinfo target/steps.url/状态页 token）为 `${KEEP}`；apply 仅允许 `""`/`${KEEP}`/`env:VAR`/拒绝字面量；错误 scrub、审计不含配置内容；节点不创建/不删除，token 等运行态拒绝；prune 仅显式出现的类别、删除顺序固定、悬空引用阻断（v1.81.0） |
+| SLA 报表暴露与恢复 | `/api/sla`、`.csv`、`.html`、`/api/v1/sla` 全部 `authReadonly`（未认证 401）；不写审计、不在公开页/公开 API；CSV 防注入、HTML 转义无脚本 + 严格 CSP、JSON `no-store`；只含汇总统计不含凭据（v1.81.0）。`serviceSla` 不在加密配置备份、恢复不回填；`ImportConfig` 移除已不存在服务的记录（防复用 ID 继承）并保留仍存在服务的本机汇总，新服务/换机从新样本开始（P1-2） |
+| Windows 一键/自更新边界 | `/agent/install.ps1` 公开但无密钥；面板命令把脚本下载到 `[IO.Path]::GetTempPath()` 下随机名 `rollcall-install-<hex32>.ps1`、校验存在后带 `-SelfDelete` 执行，危险字符用 `-EncodedCommand`；默认 HTTPS、非回环 HTTP 需 `-AllowInsecure`，脚本自身下载证书校验会因 `-AllowInsecure` 放宽（Updater 清单仍系统根证书）；**默认 HTTPS 无指纹仍按系统信任链校验证书；显式 `-AllowInsecure`+HTTPS 有 pin 时写 `tlsSkipVerify=false`+pin，仅无 pin 时 `tlsSkipVerify=true`+告警**；下载同源并校验 SHA-256/版本；**既有安装目录 fail-closed（绝不接管/修改）**：仅当 owner 为 SYSTEM/Administrators/TrustedInstaller/当前提升管理员、DACL 已受保护且仅可信主体 Allow（无继承/Deny）、仅托管文件、无任何子目录、整树无重解析点（junction/symlink 直接拒绝，不跟随/不删除/不修改目标）、每个托管文件 owner/ACL 可信时才继续，否则退出码 2 并提示管理员重命名/删除后重试；**不存在时安全创建**（`New-Item` 不带 `-Force`、立即验 owner、`takeown /A`+非递归 `/reset`+`/inheritance:r`+仅 SYSTEM/Administrators、校验 ACL、确认收紧窗口无注入）；不使用递归 `icacls /T`；全新安装/替换前清预置 `.prev`/`.new`/`.update-pending`/failed/helper 等，仅当前 exe 存在时才由其重新生成 `.prev`，`.prev` 清不掉即失败；`-NoStart` 不校验/不接管/不收紧 ACL、不注册任务且明确警告；helper 只做本机同目录替换+白名单参数重启、拒绝符号链接、PID 校验、失败 `.prev` 恢复、60s 看护/崩溃循环回滚；仍不 `import os/exec`、不监听、无命令通道；无 Authenticode；真实管理员模式未实机验证（v1.81.0） |
+| 安全 CI 过度承诺 | CodeQL/Scorecard/SBOM 是仓库安全实践与构建产物，**不是第三方审计**；SBOM 仅在 CI artifact（30 天），不加入 Release 资产（仍 41）；第三方审计/外部协作者/外部首发/多用户真实案例仍未完成（v1.81.0） |
 | 时序数据被污染 | 服务端覆盖 Agent 时间戳；时间倒退的样本直接丢弃 |
 | 快照损坏 | 自动隔离为 `state.json.corrupt-<时间>` 并拒绝以空库启动，避免令牌/台账静默丢失 |
 | 双实例写同一数据目录 | 启动时对 `-data` 独占加锁（`.instance.lock`，Linux `flock` / Windows `LockFileEx`），第二个实例直接拒绝启动；快照/历史/审计落盘前 fsync 再 rename，降低掉电后留下零长文件的风险 |
@@ -1937,11 +2338,12 @@ rollcall/
 4. 数据面多租户明确不跟进（保持单实例）：身份侧支持主账号 + 最多 50 名团队成员，v1.70.0 起内置 admin / operator / viewer 角色，
    v1.71.0 起支持 OIDC/SSO，v1.72.0 起成员可自助启用 TOTP，v1.73.0 起支持自定义角色、SAML 2.0 SSO、成员级 Passkey 与最多 8 个额外租户 OIDC 身份源；
    多副本部署与每租户独立数据面仍未支持
-5. Agent 自更新仅支持 Linux（Windows / macOS / FreeBSD Agent 采集指标但不支持自更新），且要求对二进制目录有写权限；
-   Windows Agent 从 v1.79.0 起有预编译 `rollcall-agent-windows-amd64.exe`，但**只支持手工下载、校验、配置**：没有 `/agent/install.sh` 一键接入、自更新/回滚或 Windows 服务安装器；
+5. Agent 自更新支持 **Linux 与 Windows**（v1.81.0 起 Windows 支持 PE 校验/helper/回滚），要求对二进制目录有写权限；macOS / FreeBSD 仍只采集指标、手工替换。
+   Windows Agent（`rollcall-agent-windows-amd64.exe`）v1.81.0 起支持 `/agent/install.ps1` 一键接入与签名自更新，但**仅 windows-amd64**、以计划任务而非 Windows 服务运行、无 Authenticode 发行签名；
+   真实管理员模式下的计划任务/ACL/开机自启**未在实机完整验证**（`-NoStart`/E2E/PS 5.1+7 语法/辅助函数已测）；安装器对**既有目录 fail-closed 校验、绝不接管/修改**（不满足即退出码 2 并提示管理员重命名/删除后重试），仅对**不存在的新目录**安全创建并收紧（非递归，不使用 `icacls /T`；发现 junction/symlink 直接拒绝）；全新安装清理预置 `.prev`/更新残留，仅当前 exe 存在时才重新生成 `.prev`；`-NoStart` 不校验/不接管/不收紧 ACL、不注册任务且会明确警告；面板命令使用临时目录随机脚本名并 `-SelfDelete`；默认 HTTPS 取不到指纹时仍校验证书，`-AllowInsecure`+HTTPS 有 pin 时写 `tlsSkipVerify=false`+pin、仅无 pin 时 `tlsSkipVerify=true`+告警；TLS 固定与反代 HTTPS 的最终行为以 [`deploy/windows/README.md`](../deploy/windows/README.md) 为准；自签 HTTPS 的 Updater 清单下载仍走系统根证书（对 Updater 而言 `-AllowInsecure` 只改变 URL 策略）；非管理员无法注册计划任务。
    控制端升级由运维执行，一键安装布局重跑 `rollcall-install.sh`，legacy 布局可用 `deploy/rollcall-server-upgrade.sh`，均**不支持**远程下发升级
-6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；
-   通知插件是本机受信任扩展而非沙箱；两者都需要管理权限才能配置
+6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；官方画廊只接受内置 5 套官方主题（无远程市场/上传/任意 URL），预览只展示 CSS、不执行 JS；
+   已安装/自定义主题仍需目录复制或 `rollcall-theme`，主题目录不在加密备份内；通知插件是本机受信任扩展而非沙箱；这些都需要管理权限才能配置
 7. Windows Agent 的 Swap 指标用系统提交内存（Commit Charge = 物理内存 + 页面文件，`GetPerformanceInfo`）近似，并非页面文件单独
    用量；磁盘 IO 需管理员/服务权限读取 `IOCTL_DISK_PERFORMANCE`，普通权限下留空（0）；CPU 温度不采集（磁盘温度见 `disks[].tempC`）；
    `load*` 为「CPU 使用率 × 核数」的近似值。磁盘健康（v1.73.1）的 NVMe SMART 用普通权限可读，ATA SMART READ DATA 需管理员/服务权限；
@@ -1949,7 +2351,11 @@ rollcall/
 8. 心跳/多视角探测/更新提示的边界：心跳上报地址即凭据，泄露后可伪造开始/成功/失败、退出码与备注（服务端只保存清洗后的状态、原因与最多 50 条摘要，不保存完整请求体与关键字匹配原文），但无法读取配置、触发节点命令或访问其它条目；每次接受的上报都会同步写盘，超高频上报（间隔下限 1 秒）会放大磁盘写入，请按任务实际频率配置；多视角 worker 只读（拉目标 + 报结果）；
    更新检查默认关闭，开启后只提示不自动升级
 9. 容器指标仅覆盖 Linux cgroup v2 上的 Docker 容器（systemd 或 cgroupfs 驱动；不含 Podman / containerd 直接运行与 Kubernetes Pod）；
-   只保留最新快照（不画容器历史曲线），且服务端需先于 Agent 升级后才接受新增的 `containers` 字段
+   只保留最新快照（不画容器历史曲线），且服务端需先于 Agent 升级后才接受新增的 `containers` 字段。
+   容器生命周期事件（v1.81.0）仅保留 15 分钟窗口/节点 ≤50/全局 ≤2000，事件不含镜像/环境变量/挂载/命令，不在公开页；
+   **空列表视为基线重置、不报批量消失**（「全部容器停止」需由主机重启事件或人工发现）；top-12 截断且总数下降时只报聚合数量、不点名；
+   旧 Agent 缺 `ContainerTotal`/`StartedAt`/`RestartCount` 时保守处理；事件类规则按节点 NoVal、窗口计数，`Duration≥900` 不触发；无容器告警历史；
+   `containerLifecycles` 不在配置备份内，恢复配置备份后基线与事件整体清空、由下一次上报重建（P1-2）
 10. PSI 压力、磁盘繁忙度/await 与单核峰值仅 Linux Agent 采集（首轮只建立差分基线，第二轮起有值）；PSI 需内核 ≥4.20 且启用
     `CONFIG_PSI`，缺失时不参与告警。macOS / FreeBSD 仍只采核心主机指标（CPU / 内存 / 根分区 / 负载 / 运行时长），不采集 PSI、磁盘 I/O、
     网络、进程与 SMART；探测 `ipVersion=6` 需要控制端本机具备 IPv6 出口，`ipVersion=4` 时访问仅 AAAA 的目标会直接失败并提示原因
@@ -1958,9 +2364,37 @@ rollcall/
 12. 服务端一键安装脚本仅支持 root + Linux + systemd，不适用于 macOS / Windows / 无 systemd 容器；只强制 SHA-256、ELF 与版本校验，
    **不验 Ed25519**，也不自动迁移旧手工布局（仅存在 `/etc/rollcall/server.env` 或旧数据目录非空而新目录为空时拒绝）。迁移与保留 legacy 的步骤见
    [`docs/operations.md`](operations.md)
-13. 远程只读 MCP 默认关闭，只实现 MCP Streamable HTTP 的无状态 JSON 模式：单条 JSON-RPC 2.0，不支持 SSE、session、批量请求或 Origin/CORS；
-   仅接受无 admin 作用域的 `rct_` read 令牌；令牌可选 IP/CIDR 来源白名单（v1.80.0；默认仅信任回环代理，跨机反代需配置 `-trusted-proxies`，错误配置可能导致全部拒绝或按代理 IP 匹配）。
-   限速为每令牌 120 次/分钟、单实例内存态（重启清零、不跨实例共享）；只读不代表数据不能离开你的网络，请使用最小权限令牌与 HTTPS
+13. 远程只读 MCP 默认关闭；v1.81.0 起可选 `-mcp-rate-limit`（默认 120/min，`0` 关闭并 warning）、`-mcp-cors-origins`（默认空关闭，精确 origin、不支持 `*` 与凭据）与 `-mcp-sse`（默认关闭，需同时 `-mcp-http`）：
+    SSE 是 Streamable HTTP 的**兼容子集**，不支持服务端反向请求、`Last-Event-ID` 重放与批量；会话/限速均为**单实例内存态**、重启清零、不跨实例共享（会话 ≤1024、30min TTL、绑定令牌；GET 流全局 ≤256、超限 503）；
+    默认 JSON 无状态模式保持兼容；仅接受无 admin 作用域的 `rct_` read 令牌；令牌可选 IP/CIDR 白名单（v1.80.0；默认仅信任回环代理，跨机反代需配置 `-trusted-proxies`）；
+    活跃 GET 流在令牌删除/过期后只继续发注释、不会立即断开（新请求 401）；只读不代表数据不能离开你的网络，请使用最小权限令牌与 HTTPS。
+    MCP 仍只有 11 个只读工具，无写入/执行工具；不支持批量与 SSE 以外的传输
+14. 断言 v2 与多步（v1.81.0）：旧断言字段与 `assertions` 同时生效（AND）；类型/操作符与上限见「二、8」；多步模式下顶层单请求字段、旧断言与顶层 `assertions` 不执行；
+    `{{变量}}` 仅来自之前步骤 `extract`；`HEAD` 禁 `keyword`/`json`；`retries` 重跑整个流程；步骤结果脱敏；
+    仍只对服务端可达目标做探测，不执行目标返回内容，不向 Agent 下发步骤
+15. 传感器（v1.81.0）仅 Linux：风扇来自 hwmon（虚拟机/容器常无数据），ZFS 依赖 `/proc/spl/kstat/zfs` 与已挂载数据集；
+    ZFS `statfs` 在异常/卡死挂载上**可能阻塞采集**；健康状态用白名单（ONLINE/DEGRADED/FAULTED/OFFLINE/REMOVED/UNAVAIL/SUSPENDED），
+    白名单外状态不展示；容量取 Total 最大数据集代表（**非求和**），未挂载显示 `—`；无告警/历史/公开页；需先升服务端再升 Agent
+16. SLA（v1.81.0）：按 **UTC** 统计；节点基于 365 天 1h 历史（小时粒度），服务基于升级后开始记录的按 UTC 小时汇总（最多 400 天，**升级前历史不在报表内**）；
+    维护在节点侧按秒扣、服务侧按小时交集秒比例扣，并在节点/服务行各体现一次；缺观测桶按停机，未覆盖空档不算停机但拉低覆盖率；
+    `hasData=false` 时 `availability=null`，不伪造 0/100%；`serviceSla` 随快照保存但**不在加密备份内、恢复不回填**（移除已不存在服务的记录、保留仍存在服务的本机汇总；新服务/换机从新样本开始），节点历史在备份的 `HistoryGz` 内；
+    无 SLA 告警、计划报告与 PDF（PDF 后置）；只读 API 不写审计、不上公开页
+17. GitOps（v1.81.0）：仅 JSON 单文件，不引入 YAML，不纳入 v1/OpenAPI；节点只更新已有、不创建/不删除；ID 限制 `[A-Za-z0-9_-]{1,64}`；
+    服务 `nodeId` 不校验存在；历史悬空引用会阻断 apply；`target`/userinfo 仍受 runner 校验，`${KEEP}` 仅在现有校验允许下往返；
+    `plan`/`apply` 与并发删除或 Save 失败可能 partial（返回 `flags`），需按预演重试；`prune` 只处理文档显式出现的 services/rules/statusPages.extra；
+    GitOps 不替代加密备份，也不包含历史/告警/令牌/管理员凭据
+18. 官方主题画廊（v1.81.0）：仅内置 5 套官方主题，无远程市场/上传/任意 URL；预览不执行 `status.js`、只允许同源 iframe；
+    安装需管理员权限，安装/启用主题脚本等同授予管理员权限；主题目录不进入加密备份；画廊数据嵌入二进制，运行期不远程同步
+19. 审计导出（v1.81.0）：`/api/admin/audit/export` 为 `authAdmin`（Basic 401、viewer 403）；CSV/JSONL 导出无一致快照，
+    并发写入可能重复或漏记录；缓冲 50k、大结果与前缀过滤较慢；成功导出自身写 `audit.export`（不在本次导出内）；
+    不提供公开 v1 或公开状态页导出
+20. Windows 相关限制见第 5 条与「二、13」：仅 `windows-amd64`、计划任务非服务、无 Authenticode、真实管理员模式未实机验证（NoStart/E2E/PS 5.1+7 语法/辅助函数已测）、
+    自签 HTTPS Updater 清单仍走系统根证书；Windows Agent 不采集 CPU 温度/风扇/ZFS/PSI 等 Linux 专有项
+21. 安全 CI（v1.81.0）：CodeQL / Scorecard / SBOM 是仓库安全实践与构建产物，**不是第三方安全审计**；SBOM 仅上传为 CI artifact（保留 30 天），
+    不加入 Release 资产（Release 仍 41 个）；独立第三方审计、外部协作者、外部首发与多用户真实生产案例仍未完成
+22. 文案国际化（v1.81.0）：新增的断言/多步、容器生命周期、传感器、SLA、GitOps、主题画廊、MCP 新安全配置、审计导出、Windows 接入
+    等错误与提示**以中文为主**，部分动态/底层错误文案尚未全量英文化；英文界面下可能回退中文。发布前以 `node tools/frontend-unit.mjs`
+    的词典覆盖率检查为准（基线 44/44；新增页面文案必须同步补齐英文词条）
 
 ---
 
@@ -2094,6 +2528,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P19~~ | ~~系统压力诊断与探测深化（v1.76.0）：PSI 压力、磁盘繁忙度/await、单核峰值采集与 6 个告警指标，探测 IP 协议族与 TLS STARTTLS，WxPusher/PushDeer/Mattermost 通道，MCP 工具扩到 11 个~~ ✅ |
 | ~~P20~~ | ~~监控对象再扩展（v1.77.0）：域名到期 RDAP 探测与 `domain_days` 告警、SNMP v2c 探测、TLS 最低版本基线、心跳 Cron 计划~~ ✅ |
 | ~~P21~~ | ~~心跳任务监控与令牌来源限制（v1.80.0）：`/start`、`/fail`、`/<exitcode>`、运行时长、最近 50 条日志、成功/失败关键字、`heartbeat_failed` 失败告警；API/MCP 令牌 IP/CIDR 白名单~~ ✅ |
+| ~~P22~~ | ~~深度运维与安全增强（v1.81.0）：断言 v2 与多步探测、容器生命周期告警、风扇/ZFS 传感器、SLA 可用率报表、GitOps 声明式配置、5 套官方主题与画廊/预览/一键安装、MCP 限速/CORS/SSE 与审计导出、Windows 一键接入与签名自更新、CodeQL/Scorecard/SBOM~~ ✅ |
 
 **P5 明细**：
 
@@ -2182,12 +2617,22 @@ certificate_days_remaining,uptime_percent_24h}`
 | `GET /api/v1/services/compare` | 同目标服务探测对比（附 `vantage` / `note` / `singles` / `ungrouped`） | `limit` `offset` |
 | `GET /api/v1/nodes/{id}` | 单节点当前态（与 `/api/nodes/{id}` 同构，单个对象） | — |
 | `GET /api/v1/nodes/{id}/series` | 单节点历史序列（与 `/api/nodes/{id}/series` 同构） | `range=1h\|6h\|24h\|7d\|30d\|365d` |
+| `GET /api/v1/sla` | 月度/季度 SLA 可用率报表（与 `/api/sla` 同一 JSON；v1.81.0 写入 OpenAPI） | `period=month\|quarter` `date=YYYY-MM\|YYYY-Q1..Q4`（默认当前 UTC 月/季） |
 | `GET /api/v1/openapi.json` | OpenAPI 3.0.3 描述（公开，无敏感信息） | — |
 
 鉴权与同名老端点一致：`/api/v1/alerts` 等只读接口接受只读会话或令牌，
 `/api/v1/admin/*` 需要管理会话或 `X-Admin-Token`，`/api/v1/openapi.json` 公开。
 至此路由表中全部 `authReadonly` 只读数据接口都有 `/api/v1` 对应实现（`TestEveryReadonlyLegacyRouteHasV1Counterpart` 锁定覆盖）；
 `/api/v1` 与 legacy 处理器共用同一份数据构造函数，两条路由的数字始终一致。管理写接口仍走 `/api/admin/*`。
+
+**v1.81.0 新增路由与边界**：只读报表 `/api/sla` / `/api/sla.csv` / `/api/sla.html` 与 `/api/v1/sla`（均 `authReadonly`，
+CSV/HTML 是同一报表的导出表示，不另设 v1）；管理侧新增 `/api/admin/gitops/export|plan|apply`、
+`/api/admin/audit/export`、`/api/admin/nodes/{id}/install-command`，公开侧新增 `/agent/install.ps1`，
+`/api/admin/theme-packs` 扩展画廊/预览/安装但**未新增路由**。服务端路由表共 **162 条**：
+在 v1.80 的 153 条上增加 `/api/admin/audit/export` 1 条、`/agent/install.ps1` 1 条、GitOps 3 条、
+SLA 3 条（`/api/sla`、`/api/sla.csv`、`/api/sla.html`）与 `/api/v1/sla` 1 条，合计 153 + 1 + 1 + 3 + 3 + 1 = **162**。
+GitOps 与审计导出**不纳入 v1/OpenAPI**；审计导出为 `authAdmin`，支持 CSV/JSONL 与过滤/分页，详见「二、12」；
+GitOps 文档与语义见「二、11」与 [`docs/operations.md`](operations.md)。
 
 **为什么保留老端点**：`/api/alerts`、`/api/admin/notify/jobs`、`/api/admin/audit`
 的响应形状（`items` / `entries` / `jobs` / `stats`）已被旧版前端与外部脚本依赖，
@@ -2207,24 +2652,28 @@ certificate_days_remaining,uptime_percent_24h}`
 **检索在后端做**：`q` 在分页之前过滤，`total` 反映全量命中数。若先取一页再在客户端过滤，
 用户会看到"只有几十条历史"的错觉——这正是改造前的实际表现。
 
-### 只读 MCP（stdio 与可选 HTTP，v1.79.0+）
+### 只读 MCP（stdio 与可选 HTTP，v1.79.0+；v1.81.0 限速/CORS/SSE/审计导出）
 
 MCP 服务器复用同一份 11 个只读工具：`get_overview` / `list_nodes` / `get_node` / `get_node_series` /
 `list_services` / `list_alerts` / `list_assets` / `get_overview_trend`（24h/7d 机群趋势）/ `list_rules` /
 `list_renewals` / `get_compare`，全部映射到 `authReadonly` GET 端点；**只读、不下发任何指令、不接触节点**，不提供写工具。
-服务端路由表由 152 条增至 **153 条**（新增 `/mcp`），鉴权级别新增 `authMCP`；实现见 `internal/web/routes_mcp.go` 与
-`internal/web/mcp_http.go`，协议层 `internal/mcpserver.HandleJSONRPC`；测试见 `internal/web/mcp_http_test.go` 等。
+`/mcp` 仍是路由表中的一条（`authMCP`；v1.81.0 路由总数 **162**），实现见 `internal/web/routes_mcp.go` 与
+`internal/web/mcp_http.go`，协议层 `internal/mcpserver.HandleJSONRPC`；测试见 `internal/web/mcp_http_test.go`、
+`mcp_security_test.go`、`audit_export_test.go` 等。
 
 **两种传输**
 
 | 传输 | 入口 | 说明 |
 |---|---|---|
 | 本地 stdio | `rollcall-mcp`（随发布包分发） | 换行分帧 JSON-RPC 2.0；配置 `ROLLCALL_URL` / `ROLLCALL_TOKEN` 或 `-url` / `-token`；不需要开启 HTTP MCP |
-| 可选远程 HTTP | 服务端 `POST /mcp` | MCP Streamable HTTP 的**无状态 JSON 模式**，v1.79.0 起；默认关闭 |
+| 可选远程 HTTP | 服务端 `/mcp`（POST；`-mcp-sse` 时另支持 GET/DELETE） | MCP Streamable HTTP 的**无状态 JSON 模式**（v1.79.0 起），可选 SSE 兼容子集与会话（v1.81.0）；默认关闭 |
 
 **开启 HTTP MCP**
 
 - `-mcp-http`（默认 false）、环境变量 `ROLLCALL_MCP_HTTP=true`、配置文件 `mcp-http = true`；优先级 **flag > 环境变量 > 配置文件 > 默认值**。
+- v1.81.0 新增（默认值保持旧行为）：`-mcp-rate-limit` / `ROLLCALL_MCP_RATE_LIMIT`（默认 120 次/分钟，0–10000，`0` 关闭并 warning）、
+  `-mcp-cors-origins` / `ROLLCALL_MCP_CORS_ORIGINS`（默认空=不发送 CORS 头）、`-mcp-sse` / `ROLLCALL_MCP_SSE`（默认 false，需同时 `-mcp-http`；
+  只开 SSE 不开 HTTP 仍 404 并记录 warning）。配置键同名：`mcp-rate-limit`、`mcp-cors-origins`、`mcp-sse`。
 - 默认关闭时 `/mcp` 对任意方法、任意凭据返回 **404**；开启后启动日志会打印「只读 MCP HTTP 端点已启用」一行。
 - 令牌在面板「设置 → API 令牌」创建：**只勾选 `read` scope，不要包含 `admin`**；按需用 `paths` 限定到允许的端点前缀，并用可选 `ipAllowlist`（IP/CIDR）限定来源。
 
@@ -2276,12 +2725,25 @@ curl -sS https://monitor.example.com/mcp \
 
 **HTTP 协议语义**
 
-- 每个 `POST /mcp` 只接受**单条 JSON-RPC 2.0** 消息；不支持 SSE、session 与批量数组。
+- 每个 `POST /mcp` 只接受**单条 JSON-RPC 2.0** 消息；不支持批量数组。
 - 带 `id` 的请求返回 `application/json`（`Cache-Control: no-store`）；通知（无 `id`）返回 **202 空体**。
 - `tools/call` 的工具执行失败返回 HTTP **200** + `result.isError=true`；未知工具返回 JSON-RPC `-32602`，未知方法返回 `-32601`；
   非法 JSON、空体或批量数组返回 **400** + `-32700`。
-- 只接受 `POST`：开启后 `GET` / `DELETE` / `PUT` 等返回 **405** + `Allow: POST`（方法检查在鉴权之前）；请求体上限 **1 MiB**（超限 413）；
+- 默认只接受 `POST`：开启后 `GET` / `DELETE` / `PUT` 等返回 **405** + `Allow: POST`（方法检查在鉴权之前）；请求体上限 **1 MiB**（超限 413）；
   `Content-Type` 不强制。开启后的 HTTP 层错误响应（401/405/413/429 等）同样是 `application/json`（如 `{"error":"..."}`）；关闭时的 404 为普通 NotFound 文本。
+
+**SSE 与会话（v1.81.0，`-mcp-sse`，默认关闭）**
+
+- 开启后 `POST /mcp` 在 `Accept: text/event-stream` 时返回 SSE：`event: message` + 单行 JSON `data:`；通知返回 202；
+  请求解析错误为 HTTP **400** + SSE `-32700`。默认仍兼容无状态 JSON（不使用 SSE 的 JSON `initialize` 不建会话；
+  无 session 的 JSON/SSE POST 仍允许）。
+- `initialize` 只在**仅 SSE 模式**创建会话：`crypto/rand` 32 字节 → 64 位十六进制；响应头 `Mcp-Session-Id`；
+  会话内存态，最多 **1024** 条、**30 分钟**空闲 TTL（每次成功访问续期）、**绑定令牌**、LRU 淘汰。
+- `GET /mcp`（有效 read Bearer + 有效 session）返回 `text/event-stream`：先 `: connected`，每 **15 秒** `: keepalive` 注释，
+  ctx 结束/写失败/会话失效退出；全局最多 **256** 条流，超限 **503**。`DELETE /mcp` 结束会话返回 **204**。
+- 错误：未知/过期 session 404、跨令牌 403、`GET`/`DELETE` 缺 session 400。`GET` 不写审计。
+  不支持服务端反向请求、`Last-Event-ID` 重放与批量；SSE 关闭时 `GET`/`DELETE` 仍 405。
+- 活跃 GET 流在令牌删除/过期后只继续发注释、不立即断开（新请求 401）；SSE 流计入 `/mcp` 观测延迟。
 
 **认证、限速与路径白名单**
 
@@ -2289,20 +2751,36 @@ curl -sS https://monitor.example.com/mcp \
   **拒绝** 管理令牌（`X-Admin-Token` / Basic）、面板 Cookie/会话、其他 Basic 凭据与无凭据请求（401）。
 - `/mcp` 自身不套路径白名单；工具内部以**同一令牌**经 in-process REST 调用真实 `/api/*`，因此仍受该令牌 `paths` 限制——
   越权工具返回 `isError`，不会绕过白名单。
-- 每令牌 **120 次/分钟**固定窗口（通过鉴权的所有 POST 都计数）；超限返回 **429** + `Retry-After`（1–60 秒）。
-  限速为单实例内存态，重启清零，不跨实例共享。
+- **限速（v1.81.0 可配置）**：默认每令牌 **120 次/分钟**固定窗口；`-mcp-rate-limit` / `ROLLCALL_MCP_RATE_LIMIT` 可调（0–10000，
+  `0` 关闭并启动 warning）。按令牌（ID，缺失时用 hash）计数；**所有通过鉴权的 `/mcp` 请求**（POST/GET/DELETE，含通知与无效会话）
+  都计数，`OPTIONS` 预检不计数；超限返回 **429** + `Retry-After`；状态表上限 4096 键。限速为单实例内存态，重启清零，不跨实例共享。
+- **CORS（v1.81.0 可配置）**：`-mcp-cors-origins` / `ROLLCALL_MCP_CORS_ORIGINS` 为逗号分隔的精确 origin（仅 http/https，规范化为小写、
+  去除默认端口，拒绝通配符/路径/查询/片段/凭据/空项，去重后 ≤20）。启用且 MCP 开启时 `OPTIONS` 预检：允许的 origin 返回 **204** +
+  `Access-Control-Allow-Origin`、`Allow-Methods`（JSON 为 `POST, OPTIONS`；SSE 开启为 `POST, GET, DELETE, OPTIONS`）、
+  固定 `Allow-Headers: Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Accept`、`Max-Age=600`、`Vary: Origin`、
+  `Cache-Control: no-store`；拒绝的 origin 返回 **403** 且无 ACAO。实际请求仅当 origin 在允许列表才回 ACAO + `Vary: Origin`，
+  否则不改变状态、不加 CORS 头。**不发 `Access-Control-Allow-Credentials`，不支持 `*`**；SSE 开启时暴露 `Mcp-Session-Id`。
+  关闭 MCP 时任何方法 404 且无 CORS 头；未启用 CORS 时 `OPTIONS` 仍 405。
 - **令牌级来源 IP/CIDR 白名单（v1.80.0）**：若令牌配置了 `ipAllowlist`（IPv4/IPv6 单 IP 或 CIDR，最多 20 条；空表示不限），`/mcp` 鉴权与工具内部的 in-process REST 调用都在同一 `MatchAPIToken` 中校验来源 IP；不在白名单内的请求按无效令牌返回 401，且不会更新 LastUsed。来源 IP 使用与审计/限速一致的 `clientIP` 规则（默认仅信任回环代理；配置 `-trusted-proxies` 后取受信转发头）；反向代理配置错误可能导致误拒或按代理 IP 匹配。管理令牌、Basic 与面板会话不受令牌白名单约束，但本就不能访问 `/mcp`。
 
 **审计**
 
 - 带 `id` 的 `tools/call` 记一条 `mcp.call`：Actor=令牌名、Role=`api-token`、来源 IP、`POST /mcp`、HTTP 状态、
   Detail=工具名（≤64 字符，不含参数、令牌或返回体）；`isError` 也记。
-- 通知、`initialize`、`tools/list` 不记 `mcp.call`；工具内部的真实 REST 读仍记 `api.read`（同令牌同路径 5 分钟合并去重），
+- 通知、`initialize`、`tools/list`、SSE 的 `GET` 保活流不记 `mcp.call`；工具内部的真实 REST 读仍记 `api.read`（同令牌同路径 5 分钟合并去重），
   `/mcp` 本身不会记成 `api.read`。`tokenReadAuditor` 已加锁修复并发竞态。
+- **审计导出（v1.81.0）**：`GET /api/admin/audit/export`（`authAdmin`；管理令牌/admin API 令牌/管理员或主账号会话；
+  Basic 401、viewer 403、无凭据 401）支持 `format=csv|jsonl`（默认 csv）、`action`（精确或 `prefix.*`，如 `mcp.*`）、
+  `actor` 子串、`from`/`to`（Unix 闭区间）、`limit`（默认 10000，1..50000 夹取）、`q` 检索；时间倒序分页，突破管理台 200 条上限。
+  CSV 含 UTF-8 BOM + 表头 `time,ts,action,actor,role,ip,method,path,status,detail,id` + CRLF，文本字段做公式注入防护；
+  JSONL 每行一条原样记录。响应带 `Content-Disposition: attachment`、`Cache-Control: no-store`、`nosniff` 与
+  `X-Audit-Export-Count`；成功导出写 `audit.export`（Detail 为过滤摘要 ≤200、无密钥；写入发生在查询之后，不在本次导出内）。
+  无一致快照（并发写入可能重复/漏记录）、50k 缓冲上限、前缀大结果较慢；审计导出不复用公开 v1，也不会出现在公开状态页。
 
 > **边界**：只读不等于数据不出域——持有 read 令牌的客户端仍可读取令牌允许的监控数据。请按最小权限令牌（`read` + `paths`）、HTTPS、
-> 反代访问控制与令牌保管来使用；不要为 MCP 创建含 `admin` 作用域的令牌（会被 401 拒绝）。不支持 SSE/session/批量/Origin/CORS；
-> 来源限制与限速见上。另可用命令行参数 `-url` / `-token` 启动 `rollcall-mcp`；其 stdout 是协议通道，日志走 stderr。
+> 反代访问控制与令牌保管来使用；不要为 MCP 创建含 `admin` 作用域的令牌（会被 401 拒绝）。v1.81.0 的 SSE/CORS/限速均为可选增强，
+> 不支持服务端反向请求、`Last-Event-ID` 重放与批量；会话与限速为单实例内存态、重启清零。来源限制（`ipAllowlist`/`-trusted-proxies`）见上。
+> 另可用命令行参数 `-url` / `-token` 启动 `rollcall-mcp`；其 stdout 是协议通道，日志走 stderr。
 
 ## 十三、开发与验证工具
 
@@ -2320,9 +2798,18 @@ curl -sS https://monitor.example.com/mcp \
 凭据约定：`RCP_PASSWORD` 环境变量，或 `.auth/password`（该目录已 gitignore）。
 `tools/` 与 `scripts/` 的区别：前者入库、可给 CI 与开源用户复跑；后者是个人的运维临时脚本（含真实主机与凭据，不入库）。
 
-当前可复跑护栏：`node tools/frontend-unit.mjs` 共 **44 项**（含文档版本/断言数/模块与词典校验）；`sh tools/install-test.sh` 共 **24 项**（一键安装离线自测）；`tools/ui-check.mjs` 64 条 UI 断言；远程只读 MCP 的鉴权、协议、限速、审计与并发测试见 `internal/web/mcp_http_test.go`（另含 `internal/mcpserver`、`cmd/server`、`internal/web` 的配套测试）。
+当前可复跑护栏：`node tools/frontend-unit.mjs` 共 **44 项**（含文档版本/断言数/模块与词典校验；i18n 词典要求 100% 覆盖，新增页面文案需同步补词条，否则该项会失败）；`sh tools/install-test.sh` 共 **24 项**（一键安装离线自测）；`tools/ui-check.mjs` 64 条 UI 断言；远程只读 MCP 的鉴权、协议、限速、CORS/SSE、审计与并发测试见 `internal/web/mcp_http_test.go`、`mcp_security_test.go`、`audit_export_test.go`（另含 `internal/mcpserver`、`cmd/server`、`internal/web` 的配套测试）。
 
-当前基线（2026-12-19）：对比度 fail=0、安全头 12/12、UI 不变量全绿（64 条断言定义，示例数据按情形命中 62–64 条）、健康巡检 10/10。
+v1.81.0 新增测试面：断言/多步（`internal/probe/assertions_test.go`、`steps_test.go`、`internal/web/service_assertions_test.go`）、
+容器生命周期（`internal/store/container_lifecycle_test.go`、`internal/alert/container_lifecycle_test.go`、`internal/web/container_lifecycle_test.go`）、
+恢复派生状态（`internal/store/import_derived_test.go`，P1-2：配置备份恢复清空容器生命周期、清理孤儿 SLA 并保留仍存在服务的本机 SLA）、
+传感器（`internal/collect/sensors_test.go`、`sensors_linux_test.go`、`internal/web/sensors_test.go`）、
+SLA（`internal/web/sla_test.go`）、GitOps（`internal/web/gitops_test.go`）、主题画廊（`internal/web/theme_gallery_test.go`、`cmd/theme/registry_sync_test.go`）、
+Windows 自更新（`internal/selfupdate/apply_windows_test.go`、`helper_windows_test.go`、`pe_test.go`、`cmd/agent/update_e2e_windows_test.go`、`agent_install_ps_test.go`）、
+`node tools/theme-registry.mjs` 同步校验。`go test ./...` 与 `-tags sqlite` 变体全绿是发版前提。
+
+当前基线（v1.81.0）：对比度 fail=0、安全头 12/12、UI 不变量全绿（64 条断言定义，示例数据按情形命中 62–64 条）、健康巡检 10/10；
+CodeQL / OpenSSF Scorecard / SBOM 工作流已上线（SBOM 为 CI artifact，不改变 Release 41 资产）；第三方审计/外部协作者/外部首发/多用户真实案例仍未完成。
 巡检工具的分工：`health-check` 看「数据是否在动」，`audit-headers` 看「配置还对不对」，
 `ui-check` 看「界面关键不变量」——三者互补，任一为红都说明生产有问题。
 
@@ -2330,4 +2817,8 @@ curl -sS https://monitor.example.com/mcp \
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 v1.80.0）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 **v1.81.0**）。
+
+- **v1.81.0**：断言 v2 与多步探测、容器生命周期告警与风扇/ZFS 传感器、SLA 可用率报表、GitOps 声明式配置、
+  5 套官方主题与画廊/预览/一键安装、MCP 限速/CORS/SSE 与审计导出、Windows 一键接入与签名自更新、CodeQL/Scorecard/SBOM。
+  发版验收的新增 6.x 项见 [`docs/release-checklist.md`](release-checklist.md)；生产验证记录以 CHANGELOG 为准。

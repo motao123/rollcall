@@ -42,9 +42,10 @@ type importNodeSpec struct {
 }
 
 type importedNodeView struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Command string `json:"command"` // 一行接入命令，直接可粘贴到目标机
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Command        string `json:"command"`                  // Linux/macOS/FreeBSD 一行接入命令
+	WindowsCommand string `json:"windowsCommand,omitempty"` // Windows PowerShell 一行接入命令
 }
 
 type skippedNodeView struct {
@@ -105,9 +106,10 @@ func (s *Server) applyNodeImport(r *http.Request, reqNodes []importNodeSpec) ([]
 		n.Token = store.NewToken()
 		created = append(created, n)
 		views = append(views, importedNodeView{
-			ID:      n.ID,
-			Name:    n.Name,
-			Command: s.agentInstallCommand(base, n.ID, n.Token),
+			ID:             n.ID,
+			Name:           n.Name,
+			Command:        s.agentInstallCommand(base, n.ID, n.Token),
+			WindowsCommand: s.agentWindowsInstallCommand(base, n.ID, n.Token),
 		})
 	}
 

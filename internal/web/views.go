@@ -173,16 +173,36 @@ func (s *Server) nodeDetailPayload(n *model.Node) map[string]any {
 	now := time.Now().Unix()
 	m, ts, _ := s.st.Latest(n.ID)
 	state := store.NodeState(ts, now)
+	// 容器生命周期事件（v1.81.0）：只返回事件有效窗口（15 分钟）内的最近事件，
+	// 按时间倒序（最新在前），最多 ContainerEventAPILimit 条。containerEventCount
+	// 是窗口内事件总数（可能大于返回条数），containerEventWindow 是窗口秒数，
+	// 让前端无需猜测即可标注「最近 15 分钟」与「仅显示最近 30 条」。
+	// 公开状态页走独立的 statuspub 视图，不包含这里的任何容器信息。
+	evs := s.st.ContainerEvents(n.ID, now-model.ContainerEventWindow)
+	eventCount := len(evs)
+	if len(evs) > model.ContainerEventAPILimit {
+		evs = evs[len(evs)-model.ContainerEventAPILimit:]
+	}
+	recent := make([]model.ContainerEvent, len(evs))
+	for i := range evs {
+		recent[i] = evs[len(evs)-1-i]
+	}
 	return map[string]any{
-		"node":          n,
-		"host":          s.st.Host(n.ID),
-		"latest":        m,
-		"traffic":       s.st.TrafficUsage(n.ID),
-		"lastSeen":      ts,
-		"online":        state == model.NodeStateOnline,
-		"state":         state,
-		"agentOutdated": agentVersionOutdated(n.AgentVersion),
-		"serverVersion": version.Version,
+		"node":                 n,
+		"host":                 s.st.Host(n.ID),
+		"latest":               m,
+		"traffic":              s.st.TrafficUsage(n.ID),
+		"lastSeen":             ts,
+		"online":               state == model.NodeStateOnline,
+		"state":                state,
+		"agentOutdated":        agentVersionOutdated(n.AgentVersion),
+		"serverVersion":        version.Version,
+		"containerEvents":      recent,
+		"containerEventCount":  eventCount,
+		"containerEventWindow": model.ContainerEventWindow,
+		// 能力信息：最近一次上报是否带 ContainerTotal/StartedAt/RestartCount。
+		// 旧 Agent 为 false，界面据此显示「需新版 Agent」而不是「最近没有事件」。
+		"containerLifecycleCapable": s.st.ContainerLifecycleCapable(n.ID),
 	}
 }
 

@@ -387,6 +387,12 @@ func (s *Server) withAuthGuard(h http.Handler, routeOf func(*http.Request) (auth
 		// 正常轮询成功后，会把同一 IP 上针对 admin token 的失败计数一并
 		// 清零，攻击者每轮试 9 次再等一次正常请求即可无限重试。
 		scope := rateLimitKey(ip) + "|" + level.String()
+		// MCP SSE 的 GET 是长连接，会一直占用在途名额；单独分桶，避免
+		// 同 IP 的若干条合法流把普通 POST tools/call 的并发额度吃满。
+		// 失败计数仍按该桶独立限速（GET 与 POST 不互相清零）。
+		if route == "/mcp" && r.Method == http.MethodGet {
+			scope += "|sse"
+		}
 		if ok, wait := s.limiter.allow(scope); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			fail(w, http.StatusTooManyRequests, "鉴权失败次数过多，请稍后再试")

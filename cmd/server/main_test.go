@@ -159,6 +159,34 @@ func findRule(st *store.Store, id string) (*model.AlertRule, bool) {
 	return nil, false
 }
 
+// TestEnsureDefaultRulesAddsContainerLifecycleForOldInstall 验证 v1.81.0 的
+// 4 条容器生命周期/主机重启规则会为旧安装补齐，且删除后不会复活。
+func TestEnsureDefaultRulesAddsContainerLifecycleForOldInstall(t *testing.T) {
+	st := store.New(t.TempDir())
+	for _, r := range alert.DefaultRules() {
+		switch r.ID {
+		case "r_container_missing", "r_container_restart", "r_container_oom", "r_host_reboot":
+			continue
+		}
+		st.UpsertRule(r)
+	}
+	for _, marker := range []string{"rulesInitialized", "selfRulesInitialized", "predRulesInitialized",
+		"heartbeatRulesInitialized", "heartbeatFailedRulesInitialized"} {
+		st.SetSetting(marker, "1")
+	}
+	ensureDefaultRules(st)
+	for _, id := range []string{"r_container_missing", "r_container_restart", "r_container_oom", "r_host_reboot"} {
+		if _, ok := findRule(st, id); !ok {
+			t.Fatalf("升级后应自动补上 %s", id)
+		}
+	}
+	st.DeleteRule("r_host_reboot")
+	ensureDefaultRules(st)
+	if _, ok := findRule(st, "r_host_reboot"); ok {
+		t.Fatal("用户删除 r_host_reboot 后重启不应复活")
+	}
+}
+
 func countRules(st *store.Store, id string) int {
 	n := 0
 	for _, r := range st.Rules() {

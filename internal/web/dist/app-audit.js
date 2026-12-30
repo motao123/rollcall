@@ -70,6 +70,17 @@ export async function viewAudit() {
   };
   const roleLabel = { session: tr("会话"), 'api-token': tr("API 令牌"), 'admin-token': tr("管理令牌"), basic: 'Basic' };
   const fmtTime = (ts) => new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false });
+  // 导出链接复用当前筛选（时间范围/动作/关键词），由服务端生成 CSV/JSONL 附件；
+  // 默认最多 10000 条（服务端上限 50000），不受当前分页限制。
+  const exportHref = (format) => {
+    const p = new URLSearchParams({ format });
+    if (f.action) p.set('action', f.action);
+    if (state.search) p.set('q', state.search);
+    const now = Math.floor(Date.now() / 1000);
+    const rangeSecs = { '24h': 86400, '7d': 7 * 86400, '30d': 30 * 86400, '90d': 90 * 86400 };
+    if (rangeSecs[f.range]) p.set('from', String(now - rangeSecs[f.range]));
+    return '/api/admin/audit/export?' + p.toString();
+  };
 
   $('#view').innerHTML = `
     <div class="kpis" data-s="margin-bottom:20px">
@@ -87,6 +98,11 @@ export async function viewAudit() {
           <select id="auditAction">
             ${AUDIT_ACTIONS.map(([v, t]) => `<option value="${esc(v)}"${v === f.action ? ' selected' : ''}>${esc(t)}</option>`).join('')}
           </select>
+          <select id="auditExportFormat" aria-label="${tr("导出格式")}">
+            <option value="csv">${tr("CSV（表格）")}</option>
+            <option value="jsonl">${tr("JSONL（每行一条）")}</option>
+          </select>
+          <a class="btn tiny" id="auditExport" href="${esc(exportHref('csv'))}">${tr("导出筛选结果")}</a>
           <span class="section-meta">${state.search ? tr("关键词：") + esc(state.search) : tr("可在右上角搜索操作人、路径或 IP")}${tr("</span>\n        </div>\n      </div>\n      <div class=\"table-wrap\">\n        <table class=\"audit-table\" data-page-size=\"10\">\n          <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>方式</th><th>方法</th><th>路径</th><th class=\"num\">状态</th><th>IP</th></tr></thead>\n          <tbody>")}${entries.map((e) => `<tr>
             <td class="mono" data-s="font-size:11.5px;white-space:nowrap">${esc(fmtTime(e.ts))}</td>
             <td class="strong">${esc(e.action)}${e.detail ? `<div class="field-hint">${esc(e.detail)}</div>` : ''}</td>
@@ -115,6 +131,11 @@ export async function viewAudit() {
     state.auditPage = 1;
     viewAudit();
   };
+  const exportSelect = $('#auditExportFormat');
+  const exportLink = $('#auditExport');
+  if (exportSelect && exportLink) {
+    exportSelect.onchange = () => { exportLink.href = exportHref(exportSelect.value); };
+  }
   $$('[data-audit-page]').forEach((b) => {
     b.onclick = () => {
       state.auditPage = page + Number(b.dataset.auditPage);

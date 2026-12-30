@@ -86,6 +86,9 @@ func newTestFlagSet() *flag.FlagSet {
 	fs.Duration("backup-interval", envDuration("ROLLCALL_BACKUP_INTERVAL", 24*time.Hour), "")
 	fs.Bool("allow-private-probes", envBool("ROLLCALL_ALLOW_PRIVATE_PROBES", false), "")
 	fs.Bool("mcp-http", envBool("ROLLCALL_MCP_HTTP", false), "")
+	fs.Int("mcp-rate-limit", envInt("ROLLCALL_MCP_RATE_LIMIT", 120), "")
+	fs.String("mcp-cors-origins", envStr("ROLLCALL_MCP_CORS_ORIGINS", ""), "")
+	fs.Bool("mcp-sse", envBool("ROLLCALL_MCP_SSE", false), "")
 	fs.Float64("cny-rate", 7.2, "")
 	fs.Bool("demo", false, "")
 	return fs
@@ -100,6 +103,7 @@ func clearTestEnv(t *testing.T) {
 	for _, k := range []string{
 		"ROLLCALL_ADDR", "ROLLCALL_BACKUP_KEEP", "ROLLCALL_BACKUP_INTERVAL",
 		"ROLLCALL_ALLOW_PRIVATE_PROBES", "ROLLCALL_CONFIG", "ROLLCALL_MCP_HTTP",
+		"ROLLCALL_MCP_RATE_LIMIT", "ROLLCALL_MCP_CORS_ORIGINS", "ROLLCALL_MCP_SSE",
 	} {
 		t.Setenv(k, "")
 	}
@@ -207,13 +211,83 @@ func TestApplyConfigFileErrors(t *testing.T) {
 
 // TestFlagEnvKeysSanity 防止 env 映射表被写成大写键名或漏掉常见项。
 func TestFlagEnvKeysSanity(t *testing.T) {
-	if len(flagEnvKeys) != 18 {
-		t.Fatalf("flagEnvKeys 应有 18 项（与 main.go 的环境变量映射同步），实际 %d", len(flagEnvKeys))
+	if len(flagEnvKeys) != 21 {
+		t.Fatalf("flagEnvKeys 应有 21 项（与 main.go 的环境变量映射同步），实际 %d", len(flagEnvKeys))
 	}
 	for k, env := range flagEnvKeys {
 		if !validConfigKey(k) || !strings.HasPrefix(env, "ROLLCALL_") {
 			t.Fatalf("映射不合法: %s -> %s", k, env)
 		}
+	}
+}
+
+// TestMCPAdvancedConfigFlagAndEnv 锁定 MCP 安全增强三项配置（限速/CORS/SSE）的
+// 默认值与三层优先级：显式命令行参数 > ROLLCALL_* 环境变量 > 配置文件 > 默认值。
+func TestMCPAdvancedConfigFlagAndEnv(t *testing.T) {
+	clearTestEnv(t)
+
+	// 默认值：限速 120、CORS 空（不启用）、SSE 关闭。
+	fsDefault := newTestFlagSet()
+	if err := fsDefault.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := flagString(fsDefault, "mcp-rate-limit"); got != "120" {
+		t.Fatalf("-mcp-rate-limit 默认应为 120，实际 %s", got)
+	}
+	if got := flagString(fsDefault, "mcp-cors-origins"); got != "" {
+		t.Fatalf("-mcp-cors-origins 默认应为空，实际 %q", got)
+	}
+	if got := flagString(fsDefault, "mcp-sse"); got != "false" {
+		t.Fatalf("-mcp-sse 默认应关闭，实际 %s", got)
+	}
+
+	// 配置文件可设置三项（0 也是合法取值，表示关闭限速）。
+	cfgPath := writeConfig(t, "mcp-rate-limit = 0\nmcp-cors-origins = \"https://app.example.com,https://admin.example.com:8443\"\nmcp-sse = true\n")
+	fsConfig := newTestFlagSet()
+	if err := fsConfig.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := applyConfigFile(cfgPath, fsConfig); err != nil || n != 3 {
+		t.Fatalf("配置文件三项 MCP 配置应全部应用，实际 %d, err=%v", n, err)
+	}
+	if flagString(fsConfig, "mcp-rate-limit") != "0" ||
+		flagString(fsConfig, "mcp-cors-origins") != "https://app.example.com,https://admin.example.com:8443" ||
+		flagString(fsConfig, "mcp-sse") != "true" {
+		t.Fatalf("配置文件值未生效: rate=%s cors=%q sse=%s",
+			flagString(fsConfig, "mcp-rate-limit"), flagString(fsConfig, "mcp-cors-origins"), flagString(fsConfig, "mcp-sse"))
+	}
+
+	// 环境变量优先于配置文件。
+	t.Setenv("ROLLCALL_MCP_RATE_LIMIT", "45")
+	t.Setenv("ROLLCALL_MCP_CORS_ORIGINS", "https://env.example.com")
+	t.Setenv("ROLLCALL_MCP_SSE", "false")
+	fsEnv := newTestFlagSet()
+	if err := fsEnv.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := applyConfigFile(cfgPath, fsEnv); err != nil || n != 0 {
+		t.Fatalf("环境变量已设置时配置文件不应覆盖 MCP 配置，实际应用 %d 项, err=%v", n, err)
+	}
+	if flagString(fsEnv, "mcp-rate-limit") != "45" ||
+		flagString(fsEnv, "mcp-cors-origins") != "https://env.example.com" ||
+		flagString(fsEnv, "mcp-sse") != "false" {
+		t.Fatalf("环境变量应优先于配置文件，实际 rate=%s cors=%q sse=%s",
+			flagString(fsEnv, "mcp-rate-limit"), flagString(fsEnv, "mcp-cors-origins"), flagString(fsEnv, "mcp-sse"))
+	}
+
+	// 显式命令行参数优先于环境变量与配置文件。
+	fsCLI := newTestFlagSet()
+	if err := fsCLI.Parse([]string{"-mcp-rate-limit=10000", "-mcp-cors-origins=https://cli.example.com", "-mcp-sse=true"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := applyConfigFile(cfgPath, fsCLI); err != nil || n != 0 {
+		t.Fatalf("显式参数已设置时配置文件不应覆盖 MCP 配置，实际应用 %d 项, err=%v", n, err)
+	}
+	if flagString(fsCLI, "mcp-rate-limit") != "10000" ||
+		flagString(fsCLI, "mcp-cors-origins") != "https://cli.example.com" ||
+		flagString(fsCLI, "mcp-sse") != "true" {
+		t.Fatalf("显式参数应优先，实际 rate=%s cors=%q sse=%s",
+			flagString(fsCLI, "mcp-rate-limit"), flagString(fsCLI, "mcp-cors-origins"), flagString(fsCLI, "mcp-sse"))
 	}
 }
 

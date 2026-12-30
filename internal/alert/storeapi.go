@@ -14,6 +14,7 @@ type storeAPI interface {
 	ActiveAlerts() []*model.Alert
 	ActiveAlertsByRule(ruleID string) []*model.Alert
 	AddEvent(e model.Event)
+	ContainerEvents(nodeID string, since int64) []model.ContainerEvent
 	HistorySeries(nodeID, resolution string, since int64) []model.HistoryPoint
 	Latest(nodeID string) (model.Metrics, int64, bool)
 	MaintenanceAt(ts int64) (global *model.Maintenance, nodeIDs map[string]*model.Maintenance)

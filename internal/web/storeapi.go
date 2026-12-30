@@ -28,6 +28,8 @@ type storeAPI interface {
 	Alerts(limit int) []*model.Alert
 	AlertsPage(q store.AlertPageQuery) ([]*model.Alert, int)
 	AuditStats() map[string]any
+	ContainerLifecycleCapable(nodeID string) bool
+	ContainerEvents(nodeID string, since int64) []model.ContainerEvent
 	CreateService(sv *model.Service) bool
 	DeleteAPIToken(id string) bool
 	DeleteAgentUpgrade(id string) (bool, error)

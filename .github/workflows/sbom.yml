@@ -1,0 +1,42 @@
+name: SBOM
+
+# 生成 CycloneDX SBOM 作为构建产物（v1.81.0）：tag 与手动触发时运行，
+# 不修改 Release 资产清单与签名集合。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Generate CycloneDX SBOM
+        env:
+          GOSUMDB: sum.golang.org
+          GOTOOLCHAIN: go1.27.5
+        run: |
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 \
+            mod -json -output sbom.cdx.json
+          test -s sbom.cdx.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("sbom.cdx.json", encoding="utf-8"))
+          assert d.get("bomFormat") == "CycloneDX", d.get("bomFormat")
+          assert d.get("specVersion"), "missing specVersion"
+          print("SBOM components:", len(d.get("components") or []))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx-${{ github.ref_name }}
+          path: sbom.cdx.json
+          retention-days: 30

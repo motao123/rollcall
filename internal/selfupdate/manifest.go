@@ -4,9 +4,12 @@
 //   - 只由 Agent 主动拉取清单，服务端不能下发更新指令
 //   - 清单为 Ed25519 签名信封，下载资产必须匹配清单中的 SHA-256 与大小
 //   - 下载地址默认必须 HTTPS；本机地址或显式 -allow-insecure 例外
-//   - 更新包与当前可执行文件同目录落盘，通过 rename 原子替换
+//   - 更新包与当前可执行文件同目录落盘：Linux 通过 rename 原子替换；
+//     Windows 运行中的 exe 不能被覆盖，由同目录的内部 helper 在旧进程退出后
+//     校验 PE、备份 .prev、rename 换入 .new 并重启（失败时用 .prev 恢复）
 //
-// 本包不 import os/exec，Agent「不执行命令」的承诺仍然成立。
+// 本包不 import os/exec，Agent「不执行命令」的承诺仍然成立；Windows helper
+// 只由本机 Agent 自身以内部模式拉起，不联网、不接受远程参数、不监听端口。
 package selfupdate
 
 import (

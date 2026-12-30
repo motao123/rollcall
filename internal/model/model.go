@@ -169,6 +169,12 @@ type Metrics struct {
 	// 多核机器总 CPU 看起来只有 25% 时，可能已有一个核被单线程任务吃满；
 	// 首次采样或非 Linux 节点为 nil（不参与告警）。
 	CPUMaxCore *float64 `json:"cpuMaxCore,omitempty"`
+	// v1.81.0 传感器补齐：风扇 RPM 与 ZFS 池健康/容量（仅 Linux 可读时上报）。
+	Fans     []FanInfo     `json:"fans,omitempty"`
+	ZFSPools []ZFSPoolInfo `json:"zfsPools,omitempty"`
+	// ContainerTotal 是节点上运行中的 Docker 容器总数；Containers 只携带按内存
+	// 倒序的前 12 个，总数用于生命周期差分时区分「容器消失」与「跌出前 12」。
+	ContainerTotal int `json:"containerTotal,omitempty"`
 }
 
 // PSIStat 是一类资源（CPU / 内存 / I/O）的 PSI 读数，单位均为百分比（0–100）。
@@ -252,6 +258,10 @@ type ContainerInfo struct {
 	MemLimit uint64  `json:"memLimit,omitempty"` // 内存上限字节数；0 = 未限制
 	Pids     int     `json:"pids,omitempty"`
 	OOMKills uint64  `json:"oomKills,omitempty"` // 累计 OOM kill 次数（memory.events 的 oom_kill）
+	// v1.81.0 容器生命周期：Docker config.v2.json 的 State.StartedAt / RestartCount。
+	// 旧 Agent 不报这两个字段（零值），服务端据此只做能力内可判定的生命周期判断。
+	StartedAt    int64 `json:"startedAt,omitempty"`    // Unix 秒
+	RestartCount int   `json:"restartCount,omitempty"` // 累计重启次数
 }
 
 // NICInfo 是单块网卡的累计流量。
@@ -431,6 +441,11 @@ type Service struct {
 	SNMPOID       string `json:"snmpOid,omitempty"`
 	SNMPCommunity string `json:"snmpCommunity,omitempty"`
 	SNMPExpect    string `json:"snmpExpect,omitempty"`
+	// v1.81.0：声明式断言数组 v2（与上方旧断言字段兼容，共同生效）与 HTTP-only 多步流程。
+	// Steps 非空时进入多步模式：Target 作为基址（相对 URL 的解析基准），步骤各自执行
+	// 断言与变量提取；顶层 Method/Headers/Body 与旧断言字段不再参与多步执行。
+	Assertions []ProbeAssertion `json:"assertions,omitempty"`
+	Steps      []ServiceStep    `json:"steps,omitempty"`
 }
 
 // ServiceResult 是一次探测结果。
@@ -449,6 +464,8 @@ type ServiceResult struct {
 	DomainRegistrar string `json:"domainRegistrar,omitempty"`
 	Status          int    `json:"status"` // HTTP 状态码，TCP 为 0
 	Detail          string `json:"detail"`
+	// v1.81.0：多步探测的逐步脱敏结果；单请求探测为空。
+	Steps []StepResult `json:"steps,omitempty"`
 }
 
 // ServiceSample 是探测历史的存储形态。

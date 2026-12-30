@@ -189,6 +189,10 @@ func (s *Server) handleAdminNodeByID(w http.ResponseWriter, r *http.Request) {
 	if adjust {
 		id = strings.TrimSuffix(id, "/traffic-adjust")
 	}
+	installCmd := strings.HasSuffix(id, "/install-command")
+	if installCmd {
+		id = strings.TrimSuffix(id, "/install-command")
+	}
 	// ID 直接来自 URL 剩余部分：长度与字符集不设限时，超长 ID 会进入
 	// 日志、错误响应与走查逻辑（且每次都要复制一遍整段路径）。
 	if id == "" {
@@ -206,6 +210,34 @@ func (s *Server) handleAdminNodeByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleRotateNodeToken(w, id)
+		return
+	}
+	if installCmd {
+		if r.Method != http.MethodGet {
+			fail(w, 405, "method not allowed")
+			return
+		}
+		n, ok := s.st.Node(id)
+		if !ok {
+			fail(w, 404, "node not found")
+			return
+		}
+		kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("os")))
+		base := strings.TrimRight(strings.TrimSpace(s.PanelLink()), "/")
+		if base == "" {
+			base = requestBaseURL(r)
+		}
+		var cmd string
+		switch kind {
+		case "", "linux":
+			cmd = s.agentInstallCommand(base, n.ID, n.Token)
+		case "windows":
+			cmd = s.agentWindowsInstallCommand(base, n.ID, n.Token)
+		default:
+			fail(w, 400, "os 仅支持 linux 或 windows")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"os": kind, "command": cmd})
 		return
 	}
 	if adjust {

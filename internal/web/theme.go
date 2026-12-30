@@ -129,70 +129,28 @@ type themePackView struct {
 	Error       string `json:"error,omitempty"`
 }
 
-// handleAdminThemePacks 列出目录中的主题包，或切换公开状态页使用的主题包。
+// handleAdminThemePacks 是公开状态页主题包管理入口（路由为 authAdmin）：
+//
+//	GET  /api/admin/theme-packs                         已安装主题包 + 内置官方画廊 + 当前选择
+//	GET  /api/admin/theme-packs?preview=<name>&mode=... 同源 iframe 用的官方主题在线预览页
+//	PUT/POST /api/admin/theme-packs                     选择 / 离线安装 / 安装并应用（见 themePackAction）
+//
+// 画廊数据、安装与预览实现见 theme_gallery.go；路由沿用既有登记，未新增路由。
 func (s *Server) handleAdminThemePacks(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		active := strings.TrimSpace(s.st.GetSetting(themePackSetting))
-		out := struct {
-			Active  string          `json:"active"`
-			Dir     string          `json:"dir"`
-			Packs   []themePackView `json:"packs"`
-			Warning string          `json:"warning,omitempty"`
-		}{Active: active, Dir: s.themeDir, Packs: []themePackView{}}
-		for _, e := range themepack.Discover(s.themeDir) {
-			v := themePackView{Name: e.Name}
-			if e.Err != nil {
-				v.Error = e.Err.Error()
-			} else {
-				v.Title = e.Pack.Title
-				v.Description = e.Pack.Description
-				v.Version = e.Pack.Version
-				v.Author = e.Pack.Author
-				v.HasCSS = e.Pack.HasCSS
-				v.HasJS = e.Pack.HasJS
-			}
-			out.Packs = append(out.Packs, v)
+		if r.URL.Query().Has("preview") {
+			s.handleThemePreview(w, r)
+			return
 		}
-		if active != "" {
-			if _, err := s.activeThemePack(); err != nil {
-				out.Warning = fmt.Sprintf("已选择的主题包 %q 不可用，公开状态页已回退为内置主题：%v", active, err)
-			}
+		if len(r.URL.Query()) > 0 {
+			fail(w, 400, "不支持的查询参数")
+			return
 		}
-		writeJSON(w, 200, out)
+		s.writeThemePackList(w)
 
 	case http.MethodPut, http.MethodPost:
-		body := http.MaxBytesReader(w, r.Body, 1<<10)
-		var in *struct {
-			Name string `json:"name"`
-		}
-		dec := json.NewDecoder(body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&in); err != nil {
-			fail(w, 400, "bad json: "+err.Error())
-			return
-		}
-		if in == nil {
-			fail(w, 400, "请求体不能为 null")
-			return
-		}
-		if err := dec.Decode(&struct{}{}); err != io.EOF {
-			fail(w, 400, "bad json: 只接受单个 JSON 对象")
-			return
-		}
-		name := strings.TrimSpace(in.Name)
-		if name == "" {
-			s.st.SetSetting(themePackSetting, "")
-			writeJSON(w, 200, map[string]any{"saved": true, "name": ""})
-			return
-		}
-		if _, err := themepack.Load(s.themeDir, name); err != nil {
-			// 选择时就要失败：否则管理员以为已启用，公开页却悄悄回退。
-			fail(w, 400, err.Error())
-			return
-		}
-		s.st.SetSetting(themePackSetting, name)
-		writeJSON(w, 200, map[string]any{"saved": true, "name": name})
+		s.handleThemePackUpdate(w, r)
 
 	default:
 		fail(w, 405, "method not allowed")

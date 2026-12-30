@@ -39,6 +39,21 @@ type mcpTestEnv struct {
 }
 
 func newMCPTestEnv(t *testing.T, enabled bool) *mcpTestEnv {
+	return newMCPTestEnvWith(t, mcpTestConfig{enabled: enabled})
+}
+
+// mcpTestConfig 允许新测试按需开启 SSE/CORS/自定义限速；旧测试继续使用
+// newMCPTestEnv(t, enabled)，其行为与历史版本完全一致。
+type mcpTestConfig struct {
+	enabled   bool
+	sse       bool
+	cors      string
+	rateLimit *int
+}
+
+func mcpIntPtr(v int) *int { return &v }
+
+func newMCPTestEnvWith(t *testing.T, opt mcpTestConfig) *mcpTestEnv {
 	t.Helper()
 	dir := t.TempDir()
 	st := store.New(t.TempDir())
@@ -54,11 +69,16 @@ func newMCPTestEnv(t *testing.T, enabled bool) *mcpTestEnv {
 	if err != nil {
 		t.Fatalf("创建测试会话管理器失败: %v", err)
 	}
+	usersPath := filepath.Join(dir, "team-users.json")
 	srv := New(st, nil, nil, Config{
 		AdminToken: mcpTestAdminToken,
 		AuthUser:   mcpTestPanelUser, AuthPass: mcpTestPanelPass,
 		User: u, UserPath: userPath, Sessions: sessions,
-		MCPHTTP: enabled,
+		UsersPath:      usersPath,
+		MCPHTTP:        opt.enabled,
+		MCPSSE:         opt.sse,
+		MCPCORSOrigins: opt.cors,
+		MCPRateLimit:   opt.rateLimit,
 	})
 	return &mcpTestEnv{srv: srv, h: srv.Handler(), st: st, sessions: sessions, user: u}
 }

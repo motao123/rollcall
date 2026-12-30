@@ -6,7 +6,9 @@
 > **数据来源**：GitHub API（2026-12-30 查询）、各项目官方 README / 文档 / Release、Rollcall 源码与文档、公开可见的仓库元数据与 Release 下载计数。
 > **方法**：静态审计 + 官方资料比对，竞品未逐一套装实测；星数、版本、功能均以 2026-12-30 为快照。详细口径见文末「证据与局限」。
 >
-> **执行进展（2026-12-30）**：本报告以 v1.78.0 为基线。同日发布的 v1.79.0 已落地文档与签名口径校准、`release.pub`、Windows Agent、服务端一键安装、可选 HTTP 只读 MCP 与 GitHub About 元数据；v1.79.1 补齐在线 Demo 只读体验（固定 viewer 账号 + `/admin` 入口）与 README 重构；v1.80.0 补齐心跳任务监控（`/start`、`/fail`、`/<exitcode>`、时长、日志、关键字与失败告警）与 API/MCP 令牌 IP/CIDR 来源白名单；仍待外部验证/首发、英文文档 parity、容器生命周期告警、断言 v2 与 MCP SSE/CORS 等条件项（见 [ROADMAP.md](../ROADMAP.md)）。
+> **执行进展（2026-12-30，v1.81.0）**：本报告以 v1.78.0 为基线。同日 v1.79.0 已落地文档与签名口径校准、`release.pub`、Windows Agent、服务端一键安装、可选 HTTP 只读 MCP 与 GitHub About 元数据；v1.79.1 补齐在线 Demo 只读体验（固定 viewer 账号 + `/admin` 入口）与 README 重构；v1.80.0 补齐心跳任务监控（`/start`、`/fail`、`/<exitcode>`、时长、日志、关键字与失败告警）与 API/MCP 令牌 IP/CIDR 来源白名单；**v1.81.0 已交付本报告 P1/P2 的主要产品项**：断言 v2 与 HTTP-only 多步、容器生命周期告警、英文文档 parity（`docs/en/` 六份）、SLA 可用率报表、GitOps JSON export/plan/apply、5 套官方主题画廊、传感器（风扇 RPM/ZFS）、MCP 可配置限速/CORS/SSE 兼容子集/审计导出、Windows 一键接入与签名自更新/回滚、CodeQL/Scorecard/SBOM（SBOM 为 CI artifact，Release 仍 41 资产）。**仍未完成**：外部真实部署/案例与外部首发、第三方安全审计与外部 co-maintainer、Windows arm64/服务化与真实管理员计划任务注册验证、MCP 完整 SSE（反向请求/重放/批量）、真实多步需求验证等（见 [ROADMAP.md](../ROADMAP.md) 与第 5 节状态表）。
+>
+> **阅读说明**：下文第 1–11 章保留 2026-12-30 以 v1.78.0 为基线的分析与优先级建议；其中「现状/缺口/未做」描述的是 **v1.78.0 时点**。v1.79.0–v1.81.0 已落地的项目见上方执行进展与第 5 节执行状态表，关键冲突处已就地加注；外部采用指标未重新统计，不随版本更新变化。
 
 ---
 
@@ -16,7 +18,7 @@
 
 ### 0.1 六条判断
 
-1. **功能广度已过线，0 star 不是功能判决书。** 上一轮报告列出的 P0/P1/P2 已全部落地，v1.74–v1.78 又把探测/采集/导出/MCP 推高了一档；按能力矩阵，Rollcall 在「主机 + 探测 + 告警 + 状态页 + 资产 + 团队 SSO」的综合度上已进入同批项目前列。但 **0 star、1 位贡献者、0 条 Discussions、0 个外部 issue/PR**，说明还没有外部验证。
+1. **功能广度已过线，0 star 不是功能判决书。** 上一轮报告列出的 P0/P1/P2 已全部落地，v1.74–v1.78 又把探测/采集/导出/MCP 推高了一档；按能力矩阵，Rollcall 在「主机 + 探测 + 告警 + 状态页 + 资产 + 团队 SSO」的综合度上已进入同批项目前列。但 **0 star、1 位贡献者、0 条 Discussions、0 个外部 issue/PR**（v1.78.0 基线时点），说明还没有外部验证。v1.81.0 之后功能项更齐，但外部采用仍需重新统计与验证。
 2. **高星项目各自占住了一个「品类词」，而 Rollcall 还没有。** Uptime Kuma = 最易上手的通用站点监控；Netdata = 秒级全栈可观测；Beszel = 极简主机/Docker 监控；Gatus = 配置即代码的健康检查；Healthchecks = Cron 死人开关；Nezha/Komari = 监控 + 远程运维控制台；ServerStatus = 极简公开探针。Rollcall 最有机会占住的词是：**「Agent 只读、不能被拿去做远控的安全机群监控台」**，其次才是「一体机」。
 3. **当前最伤信任的不是新功能缺失，而是文档与实现漂移。** 对安全/可验证发布定位的产品，README/官网写错「支持的产物、签名范围、Passkey、备份格式、通道数」是硬伤；访客一旦发现一处，很难相信其他安全承诺。
 4. **MCP 正从差异化变成入场券。** Beszel v0.22.0 已带只读 HTTP MCP；Nezha、Komari、Netdata 都有远程 MCP；Uptime Kuma 3.0 beta 已出现 API/MCP 骨架。Rollcall 有 11 个只读工具，但只有本地 stdio 桥——这是当前**投入最小、辨识度最高**的产品增项。
@@ -59,7 +61,7 @@
 
 ## 2. 过去 10 天：上一轮报告的差距已基本补齐
 
-上一轮（基线 v1.59.0）的主要结论是「功能够、漏斗窄、工程债与国际化不足」。截至 v1.78.0，报告中的 P0/P1/P2 落地项已核对如下（不是待办）：
+上一轮（基线 v1.59.0）的主要结论是「功能够、漏斗窄、工程债与国际化不足」。截至 v1.78.0，报告中的 P0/P1/P2 落地项已核对如下（**v1.78.0 基线；v1.79.0–v1.81.0 的增量见执行进展与第 5 节**）：
 
 | 方向 | 上一轮判断 | v1.78.0 现状 |
 |---|---|---|
@@ -67,7 +69,7 @@
 | 配置/部署 | 只能靠 33 个 flag | TOML 配置 + 23 个 `ROLLCALL_*` 环境变量 + 优先级处理；systemd 单元与升级脚本已有 |
 | 探测 | 仅 HTTP/TCP/DNS/ICMP，断言弱 | 9 类探测（含 NTP/TLS/域名/SMTP STARTTLS/SNMP v2c）；状态码/耗时/关键字/JSON/响应头/DNS/TCP/TLS 断言、重定向/Host、IPv4/6、重试、Cron 心跳 |
 | 采集 | 无容器、无 SMART、无 PSI、平台少 | Docker 最新快照、SMART、inode、mdadm RAID、PSI、磁盘繁忙度/await、单核峰值、TOP 进程、conntrack；Linux 全量、Windows 核心+SMART、macOS/FreeBSD 核心 |
-| 告警 | 指标与通道有限 | **37 个告警指标**（报告基线；v1.80.0 已增至 38，新增 `heartbeat_failed`；30 业务 + 心跳 2 + 2 趋势 + 4 自检）、**21 个通知通道** + 插件 + 事件 Webhook + Outbox/重试/静默/免打扰/摘要/确认/升级/维护/报告 |
+| 告警 | 指标与通道有限 | **37 个告警指标**（v1.78.0 基线；v1.80.0 增至 38；**v1.81.0 已增至 42**，新增 `container_missing`/`container_restart`/`container_oom`/`host_reboot`；默认规则 20 条）、**21 个通知通道** + 插件 + 事件 Webhook + Outbox/重试/静默/免打扰/摘要/确认/升级/维护/报告 |
 | 身份与团队 | 单管理员 | 最多 50 成员、内置/自定义角色、OIDC、SAML 2.0 SP、TOTP、Passkey、审计、多身份源 |
 | 状态页 | 单页、无域名/徽章 | 主页面 + 10 个附加页、自定义域名、主题包、`badge.svg`/`badge.json`、Atom、公告、人工事件、`/monitor/<slug>` |
 | 自动化 | v1 仅 7 类、MCP 无 | v1 只读 17 个 path + OpenAPI 3.0.3、事件订阅 Webhook、只读 MCP 11 工具、Prometheus `/metrics`、CSV 导出 |
@@ -82,7 +84,7 @@
 | 测试 | 821 个 `Test*`、3 个 Fuzz、2 个 Benchmark；CI 8 个 job，`main` / `v1.78.0` 流水线最近均为 success |
 | 依赖 | 0 个直接依赖；19 个 indirect 全部来自可选 SQLite 链；**默认构建**第三方 import 为 0，SQLite 仅 `-tags sqlite` 时编译 |
 | 前端 | 23 个 `app*.js` 模块、15,489 行 JS；管理台英文词典 2,086 条；公开页 388 条 |
-| 接口 | 152 条路由；36 个 server flag；23 个 `ROLLCALL_*`；11 个 MCP 工具；31 个发布二进制 + 8 个 `.sig` + `SHA256SUMS` = 40 个 release 资产 |
+| 接口 | 152 条路由；36 个 server flag；23 个 `ROLLCALL_*`；11 个 MCP 工具；31 个发布二进制 + 8 个 `.sig` + `SHA256SUMS` = 40 个 release 资产（**均为 v1.78.0 基线；v1.81.0：162 路由、40 flags、27 环境变量、18 个 OpenAPI path、32 二进制/41 资产、11 个 MCP 工具**） |
 | 安全边界 | `cmd/agent` 无 `os/exec`、无 `net.Listen`；面板不下发指令；Agent 自更新仅 Linux 且只接受本机配置的签名清单（这是明确的护城河） |
 
 > 结论：**不要再用「功能太少」作为下一轮的主命题。** 当前新增功能的边际收益，已经低于「让外部用户真正用上、让文档说真话、把两三个半成品补成闭环」的收益。
@@ -143,11 +145,11 @@
 |---|---|---|
 | Stars / Forks / Watchers | 0 / 0 / 0 | 无外部社会证明 |
 | Contributors / Discussions / 外部 issue+PR | 1 / 0 / 0 | 社区尚未启动；5 个 open 全是 Dependabot PR |
-| 最新 Release（v1.78.0） | 40 个资产，各 1 次下载 | 不能证明外部采用（下载计数不等于独立用户） |
+| 最新 Release（v1.78.0，基线时点） | 40 个资产（v1.79.0 起为 32 二进制 + SHA256SUMS + 8 `.sig` = 41 资产），各 1 次下载 | 不能证明外部采用（下载计数不等于独立用户） |
 | Releases / Tags | 102 / 122，约 10 周 | 迭代速度快，但对「装上跑一年」的基础设施是稳定性负信号 |
 | Tests / CI | 821 Test、3 Fuzz、8 jobs；main/tag 绿 | 内功强，但全部是自证，不是他证 |
 
-**判断**：目前没有任何公开证据表明存在独立用户在生产中使用 Rollcall。继续闭门加功能，会强化「自嗨式工程」而无法验证方向。**第一优先级是获得 10 个外部真实部署与 5 个外部反馈，而不是第 38 个告警指标。**
+**判断**：目前没有任何公开证据表明存在独立用户在生产中使用 Rollcall（v1.78.0 基线；v1.81.0 仍未重新统计/验证）。继续闭门加功能，会强化「自嗨式工程」而无法验证方向。**第一优先级是获得 10 个外部真实部署与 5 个外部反馈，而不是第 38 个告警指标。** v1.79.0–v1.81.0 已交付本报告多数 P1/P2 产品项，但外部验证仍是第一矛盾；后续不再以新功能替代验证。
 
 ### 4.2 对外信任叙事存在多处硬伤
 
@@ -166,6 +168,8 @@
 | 最新 6 个 Release（v1.73.1–v1.78.0）正文只有构建信息与 SHA-256 | 没有面向用户的变化摘要；变更日志在 CHANGELOG 但不链接 | Release 页是第二入口，访客看不到更新价值 |
 
 **判断**：对普通项目，这些可以慢慢修；对「安全、可验证、只读」作为第一卖点的 Rollcall，它们是**转化前必须先修的刹车**。建议把 v1.78.x 当作「可信度修复版」：只修事实、安装与发布，不加功能。
+>
+> **v1.81.0 补注**：上表为 v1.78.0 基线时点的问题。v1.79.0 已补公钥、Windows 产物、Release Notes、README/手册/站点口径与安装脚本；v1.79.1 重构 README 并补 Demo 只读体验；v1.80.0 交付心跳 v2 与令牌来源白名单；v1.81.0 交付 5 套官方主题画廊（更新「仅 1 主题」口径）与 6 份英文文档。仍需外部验证的只有「访客是否相信并采用」，而非这些文案问题。
 
 ### 4.3 MCP 正从差异化变成入场券
 
@@ -183,6 +187,8 @@
 
 这是当前投入产出比最高的一项新功能：工具已写好，主要工作是传输层、认证与治理。
 
+> **v1.81.0 补注**：上述 P1-1 已在 v1.79.0（`POST /mcp`、只读令牌与 120/min 限速）交付，v1.80.0 补令牌 IP/CIDR 来源白名单，v1.81.0 补可配置限速、CORS 精确 origin 白名单、可选 SSE/session 兼容子集与审计导出；「完整 SSE / 反向请求 / 重放 / 批量」仍未做。本段保留 v1.78.0 时的建议语境。
+
 ### 4.4 容器与心跳：已有数据，但还没有形成闭环
 
 **容器**：当前只在 Linux cgroup v2 上报 Docker 最新快照（最多 12 个，CPU/内存/上限/OOM 累计），没有历史、没有退出/重启事件、不能告警、不支持 Podman/K8s。对「一台 VPS 跑多个服务」的主流自托管用户，这是最常见的盲区：容器 OOM 重启、容器停止、主机重启，用户都收不到告警。Beszel 已经把「Docker 历史 + 容器状态」做成了核心卖点。
@@ -197,6 +203,8 @@
 - 告警详情明确「未启动 / 启动后超时 / 退出码非 0 / 关键字不匹配」；
 - 纳入现有运行报告；不做入站 SMTP、不做按 slug 自动供给、不做 Shell Commands。
 
+> **v1.81.0 补注**：心跳任务监控已在 v1.80.0 交付（`/start`、`/fail`、`/<exitcode>`、时长、最近 50 次记录、成功/失败关键字与失败告警）；容器生命周期告警已在 v1.81.0 交付（`container_missing`/`container_restart`/`container_oom`/`host_reboot`，15 分钟窗口，top-12 截断与空列表重置等限制见手册）。容器历史曲线、逐容器日志、Podman/K8s 仍不做。
+
 ### 4.5 探测表达力与 GitOps 是 Gatus 的护城河
 
 Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS RCODE、JSONPath、`len/has/pat/any`、AND/OR、多条件；Suites 支持 HTTP 步骤、变量提取、`always-run`、总超时。与它相比，Rollcall 的探测是**固定字段集合**（keyword、JSON path、status、maxMs、header、DNS/TCP/TLS 期望），可以覆盖 80% 常见场景，但无法表达「200 但业务 JSON 某字段为 null」「正则不匹配」「多步登录后访问受保护接口」。
@@ -206,12 +214,16 @@ Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS R
 2. 若 API/业务流是目标客群，再做 **HTTP-only 多步场景**：步骤、变量提取/注入、每步断言、always-run 清理、总超时、每步 netguard 复核、凭据脱敏；**不做 JS/脚本引擎**。
 3. 不做 YAML-only 的配置方式；Rollcall 的 UI + API + 审计是优势。但可考虑「声明式导出/导入」作为 GitOps 桥（P2）。
 
+> **v1.81.0 补注**：断言数组 v2 与 HTTP-only 多步已在 v1.81.0 交付（含每步 netguard、提取、`alwaysRun`、30s/10s 超时与 1–10 步限制）；声明式配置以 JSON（非 YAML）export/plan/apply 交付，节点只更新已有、敏感字段 `${KEEP}`/`env:VAR`、不纳入 v1 写 API，见手册 §12。**真实 API/业务流团队的多步需求仍待外部验证**。
+
 ### 4.6 定位与增长：别在别人的主场打消耗战
 
 - **Rollcall 最强且最难被复制的是**：Agent 只读 + 无命令通道 + 默认零第三方依赖 + 严格 CSP + 签名发布/自更新回滚，再加上一整套「主机 + 探测 + 告警 + 资产 + 状态页 + 团队 SSO」。这是**「安全机群运营台」**，不是「全能监控」也不是「远程运维面板」。
 - **不要在以下主场开战**：Uptime Kuma 的 30+ 探针/90+ 通知/79 语言；Netdata 的秒级/全栈/ML；Beszel 的全量传感器（GPU/ZFS/systemd/Proxmox）；Nezha/Komari 的终端与执行型 MCP。把长尾交给 Webhook、通知插件、外部 worker 或导入器。
 - **外部入口要先修**：只读 Demo 只展示最不缺差异化的状态页；二进制快速开始结束在 `-demo`；英文文档只有 `/en/` 落地页；GitHub About 的 homepage 为空、描述为中文、无自定义社交预览；docs 站无 robots/sitemap；Discussions 0 帖、5 个 bot PR 未处理。这些让「被看见 → 试用 → 部署 → 留下」四处漏水。
 - **品类词要收敛**：对外一句话建议围绕 **「只读 Agent、不能被拿去做远控的机群监控」**，再带出「探测、状态页、资产台账、团队 SSO」；不要一开始就把「21 个通知通道、11 个 MCP 工具、9 类探测」当主标题。高星项目都是先让人记住一个词，再展示长功能表。
+
+> **v1.81.0 补注**：英文文档（`docs/en/` 六份）、主题画廊、SLA/GitOps/传感器/Windows 一键接入等已交付；「只有 `/en/` 落地页」「5 个 bot PR」「GitHub About/社区 0 帖」等外部运营项未随版本自动解决，仍需按 P0-1/P0-4 推进；外部入口与社区数据应在首发前重新核对。
 
 ---
 
@@ -237,11 +249,33 @@ Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS R
 | **P2** | P2-5 | 传感器小步补齐（风扇 RPM、ZFS 健康） | 仅当目标客群含 NAS/家庭实验室 | 3–8 人日 | sysfs/proc 只读；无 exec；无数据不告警；有真实硬件验证计划 |
 | **P2** | P2-6 | 安全与社区治理（第三方审计、SBOM/CodeQL/Scorecard、覆盖率高可见、2–3 位协作者） | 安全品牌需要外部检验；单点维护 | 持续 | 外部审计/公开报告；公开覆盖率；首位外部 maintainer；30 天 issue 响应 |
 
+**截至 v1.81.0（2026-12-30）的执行状态**（上表仍为 v1.78.0 基线优先级，未逐项重排）：
+
+| 编号 | v1.81.0 状态 | 备注 |
+|---|---|---|
+| P0-1 | ⏳ 未完成 | 外部真实部署、案例与外部首发仍无公开证据；不能用自测/下载量替代 |
+| P0-2 | ✅ 基本完成 | 口径/公钥/Windows 产物/Release Notes/README 与手册/主题口径/安装脚本已在 v1.79.0–v1.81.0 修复；仓库 star/社区数据与 bot PR 需另行核对 |
+| P0-3 | ✅ 已完成 | Linux 一键安装、Windows 一键接入（`/agent/install.ps1`）、Demo 只读体验与固定 viewer 账号；真实外部盲测未做 |
+| P0-4 | ◐ 部分完成 | `/en/`、英文文档集（`docs/en/`）、About/robots/sitemap 等已落地；英文用户试读、good-first issues 与社区活跃仍待外部验证 |
+| P1-1 | ✅ 已完成 | v1.79.0 `POST /mcp`（只读令牌/11 工具/审计）；v1.80.0 IP 白名单；v1.81.0 可配置限速/CORS/SSE 兼容子集/审计导出；真实客户端兼容矩阵待验证 |
+| P1-2 | ✅ 已完成 | v1.81.0 容器生命周期与主机重启事件、4 指标/4 默认规则、15 分钟窗口、节点详情 API/UI；无容器历史/Podman/K8s |
+| P1-3 | ✅ 已完成 | v1.80.0 心跳任务监控 v2（`/start`、`/fail`、`/<exitcode>`、时长、最近 50 条、关键字、失败告警） |
+| P1-4 | ✅ 已完成 | v1.81.0 断言数组 v2 + HTTP-only 多步（1–10 步、提取、`alwaysRun`、每步 netguard、总 30s/单步 10s）；**真实多步需求待验证** |
+| P1-5 | ✅ 已完成（待外部试读） | v1.81.0 `docs/en/` 六份英文文档与索引；英文用户部署反馈与持续同步机制待建立 |
+| P2-1 | ✅ 已完成 | v1.81.0 SLA 月/季报表、维护扣除、CSV/HTML、`/api/v1/sla` 与管理台页；无公开页/归档/PDF |
+| P2-2 | ◐ 部分完成 | v1.81.0 JSON export/plan/apply、dry-run、脱敏、`${KEEP}`/`env:VAR`、可选 prune、审计、管理员页；**v1 写 API/OpenAPI 未做**；真实团队使用待验证 |
+| P2-3 | ❌ 未做 | 协议扩展仍按真实请求逐项评估（Redis PING/gRPC health/WebSocket/SNMPv3/SMTP 等） |
+| P2-4 | ✅ 已完成 | v1.81.0 5 套官方主题 + 离线画廊、仅 CSS 预览、一键安装/应用、摘要校验与回滚；不做市场 |
+| P2-5 | ✅ 已完成 | v1.81.0 风扇 RPM + ZFS 池健康/容量（仅 Linux、只读、无告警、无历史/公开页）；真实硬件验证待补 |
+| P2-6 | ◐ 部分完成 | v1.81.0 新增 CodeQL、OpenSSF Scorecard、CycloneDX SBOM（CI artifact）；**第三方审计/公开评审、外部 co-maintainer 与外部贡献仍未完成** |
+
 > 说明：P1-1 若能在首发前完成，会是很强的新故事（「AI 能查不能改」）；若会拖过 2 周，则先首发、后补。
 
 ---
 
 ## 6. P0 详细动作（0–3 周）
+
+> **v1.81.0 补注**：以下为 v1.78.0 基线的动作清单，保留原始建议；完成状态见第 5 节与上方执行进展。
 
 ### P0-1 30 天外部验证与首发计划（非代码优先）
 
@@ -313,6 +347,8 @@ Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS R
 
 ## 7. P1 详细动作（3–8 周）
 
+> **v1.81.0 补注**：P1-1–P1-5 已分别在 v1.79.0–v1.81.0 交付；以下保留 v1.78.0 时的设计建议与验收设想，实际边界以 `docs/manual.md` 与 `docs/en/manual.md` 为准（例如完整 SSE、容器历史、JS/浏览器探测仍不做）。
+
 ### P1-1 远程只读 MCP（Streamable HTTP）
 
 - **接口**：服务端新增可选 `POST /mcp`（与 Beszel 类似，但坚持纯只读）；`GET/DELETE` 返回 405；默认关闭，通过配置显式启用；
@@ -365,6 +401,8 @@ Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS R
 
 ## 8. P2 条件性路线（8–16 周）
 
+> **v1.81.0 补注**：P2-1（SLA）、P2-2 的 JSON export/plan/apply、P2-4（5 套主题画廊）、P2-5（风扇 RPM + ZFS 健康/容量）已于 v1.81.0 交付；P2-2 的 v1 写 API/OpenAPI 未做；P2-6 仅交付 CodeQL/Scorecard/SBOM，第三方审计与外部 co-maintainer 未完成；P2-3 协议扩展与 P2-7 On-call 值班表未做。下表保留原始条件与边界。
+
 | 编号 | 条件/触发 | 建议 |
 |---|---|---|
 | P2-1 SLA/可用率报表 | 3 个以上外部用户用状态页面向客户，或明确做 VPS 转售 | 目标可用率（如 99.9%）、维护窗口扣除口径、月度可用率/停机时长、CSV/HTML（PDF 后置）；与现有运行报告区分（运营报告 ≠ 客户 SLA） |
@@ -391,9 +429,13 @@ Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS R
 | 继续堆 30+ 探测类型、100+ 告警指标、90+ 通道 | 边际收益低；先把已有能力讲清、用起来、形成闭环 |
 | 在 10 个外部部署之前启动下一轮大功能 | 没有他证的需求排序，都是自我想象 |
 
+> **v1.81.0 补注**：v1.79.0–v1.81.0 已在外部触发证据不足时主动补齐 P0/P1/P2 的多数产品项；此后的闸门仍是外部验证，不因这些功能已交付而启动下一轮大功能。最新口径以 [ROADMAP.md](../ROADMAP.md) 为准。
+
 ---
 
 ## 10. 30 / 60 / 90 天节奏与指标
+
+> **v1.81.0 补注**：v1.79.0–v1.81.0 已提前交付上表/下文中的多数产品项并补齐英文文档；最新节奏与「仍未完成」清单见 [ROADMAP.md](../ROADMAP.md)。以下保留 v1.78.0 基线的原始计划与指标。
 
 ### 10.1 节奏
 
@@ -425,11 +467,12 @@ Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS R
 ## 11. 证据、局限与复查
 
 1. **竞品为官方资料静态比对，未逐项部署实测**：能力以各项目 README/docs/releases 为准；「✗」表示官方文档未见支持，不等于源码绝无实现。Uptime Kuma 3.0 beta、Komari 团队能力、Beszel 部分安全特性、Gatus 托管版定价与配额等仍需官方复核；已在矩阵脚注标注。
-2. **Rollcall 为静态审计**：本地 Go 1.26.2 低于 `go.mod` 的 1.27.5，未在本次审计中重跑 `go test`；测试/代码数字来自文件统计；CI 最近 `main` 与 `v1.78.0` 流水线为 success；`tools/frontend-unit.mjs` 44/44 通过。历史文档中已有的数字均以代码为准。
+2. **Rollcall 为静态审计**：本地 Go 1.26.2 低于 `go.mod` 的 1.27.5，未在本次审计中重跑 `go test`；测试/代码数字来自文件统计；CI 最近 `main` 与 `v1.78.0` 流水线为 success；`tools/frontend-unit.mjs` 44/44 通过。历史文档中已有的数字均以代码为准。（**v1.81.0 更新**：工作树已用 Go 1.27.5 重跑 `go test ./... -count=1` 全量通过，并执行 `go vet ./...`、`npm run lint:js`、`npm run typecheck`、`node tools/frontend-unit.mjs`（44/44）、`node site/build.mjs`；新增测试与 Windows 自更新 E2E 见 [CHANGELOG](../CHANGELOG.md) v1.81.0。竞品信息仍为 2026-12-30 静态快照，未重新审计。）
 3. **公开下载计数**：Release 资产下载计数无法识别独立用户，不能等同于采用数；仓库访问数据仅在维护者视图可见，本报告不披露具体数值。
 4. **工作量**：以一名熟悉代码库的全职维护者估算，含测试与文档，不构成工期承诺；P0-1 的首发/访谈更依赖执行与渠道，不只是工时。
 5. **目标假设**：默认目标是「面向国际/中文 GitHub 自托管用户，扩大采用与社区」；若仅服务作者自用/中文私有场景，P0-4、P1-5 可降级，但 P0-2/P0-3 仍建议做。
 6. **复查时间**：竞品季度复查一次；Uptime Kuma 3.0 稳定、Beszel 1.0、Gatus Suites GA、Healthchecks 下一版都是需要重新评估的触发点。
+7. **v1.81.0 复查（2026-12-30）**：本报告基线为 v1.78.0，v1.81.0 已交付 P1/P2 的多数产品项；外部验证指标（真实部署、案例、外部 issue/PR、第三方审计）未随版本更新，仍需独立核实。当前能力与限制以 [README](../README.md)、[ROADMAP](../ROADMAP.md) 和 [功能手册](manual.md) 为准。
 
 ---
 
@@ -438,8 +481,8 @@ Gatus 的条件 DSL 支持状态码、响应时间、证书/域名剩余、DNS R
 **Rollcall（本地）**
 
 - [README.md](../README.md) · [README_EN.md](../README_EN.md) · [功能手册](manual.md) · [架构说明](architecture.md) · [运维手册](operations.md) · [主题文档](themes.md) · [上一轮对比](comparison-2026-12-20.md)
-- 源码：`internal/web/admin_rules.go`（告警指标）、`internal/notify/`（21 通道）、`internal/probe/`（9 类探测）、`internal/collect/`（采集）、`internal/mcpserver/`（MCP）、`cmd/server/main.go`（flag）、`internal/web/routes*.go`（152 路由）
-- 发布：GitHub v1.78.0 Release（40 资产）与 CI 流水线；站点 <https://motao123.github.io/rollcall/>；Demo <https://demo.163.227.192.54.nip.io/monitor>
+- 源码：`internal/web/admin_rules.go`（告警指标）、`internal/notify/`（21 通道）、`internal/probe/`（9 类探测）、`internal/collect/`（采集）、`internal/mcpserver/`（MCP）、`cmd/server/main.go`（flag）、`internal/web/routes*.go`（152 路由；v1.81.0 为 162 路由、40 flags、27 环境变量、42 告警指标、20 默认规则、18 个 OpenAPI path）
+- 发布：GitHub v1.78.0 Release（40 资产；v1.79.0 起为 41 资产）与 CI 流水线；站点 <https://motao123.github.io/rollcall/>；英文文档 <https://github.com/motao123/rollcall/tree/main/docs/en>；Demo <https://demo.163.227.192.54.nip.io/monitor>
 
 **竞品（GitHub / 官方文档，2026-12-30）**
 

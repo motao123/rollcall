@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Rollcall — Lightweight Fleet Monitoring</title>
-<meta name="description" content="Rollcall is a self-hosted server monitoring platform with a read-only agent and a zero-third-party-dependency default build: host metrics, service probes, alerts, an asset ledger and public status pages in a single binary.">
+<meta name="description" content="Rollcall is a self-hosted fleet monitoring console with a read-only agent and a zero-third-party-dependency default build: host metrics, assertion v2 and multi-step probes, container lifecycle alerts, SLA reports, GitOps, public status pages and read-only MCP.">
 <link rel="canonical" href="https://motao123.github.io/rollcall/en/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Rollcall — Lightweight Fleet Monitoring">
-<meta property="og:description" content="Self-hosted fleet monitoring with read-only agents: host metrics, service probes, alerts, asset ledger, public status pages and optional read-only HTTP MCP.">
+<meta property="og:description" content="Self-hosted fleet monitoring with read-only agents: host metrics, assertion/multi-step probes, container lifecycle alerts, SLA reports, GitOps, public status pages and optional read-only MCP.">
 <meta property="og:url" content="https://motao123.github.io/rollcall/en/">
 <meta property="og:image" content="https://motao123.github.io/rollcall/assets/screenshots/overview.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -47,12 +47,13 @@
       <div>
         <p class="eyebrow">Self-hosted · Go standard library · Single binary</p>
         <h1>Lightweight fleet monitoring<br>with a read-only agent.</h1>
-        <p class="lead">Rollcall packs host metrics, service probes, alert de-duplication, an asset ledger and public status pages into one binary whose default build has zero third-party dependencies. Agents only collect and report — the panel can never push commands to your nodes.</p>
+        <p class="lead">Rollcall packs host metrics, assertion v2 and multi-step probes, container lifecycle alerts, SLA reports, GitOps, an asset ledger and public status pages into one binary whose default build has zero third-party dependencies. Agents only collect and report — the panel can never push commands to your nodes.</p>
         <ul class="tag-row" aria-label="Highlights">
           <li class="tag">Zero third-party dependencies (default build)</li>
           <li class="tag">Read-only agent</li>
-          <li class="tag">Embedded UI, no build chain</li>
-          <li class="tag">MIT License</li>
+          <li class="tag">Assertion v2 + HTTP multi-step</li>
+          <li class="tag">SLA / GitOps</li>
+          <li class="tag">5 official themes</li>
         </ul>
         <div class="cta-row">
           <a class="btn primary" href="#quickstart">Run with Docker</a>
@@ -96,7 +97,7 @@
         </article>
         <article class="card">
           <h3>A complete loop for small fleets</h3>
-          <p>Alert silences, digests, escalation and ACKs; renewals and cost ledger; traffic quotas; encrypted local and offsite backups (WebDAV/S3); control-plane self-checks and trend prediction.</p>
+          <p>Alert silences, digests, escalation and ACKs; container lifecycle alerts; SLA reports; declarative GitOps; renewals and cost ledger; traffic quotas; encrypted local and offsite backups (WebDAV/S3); control-plane self-checks and trend prediction.</p>
           <span class="card-meta">Ready out of the box for ~40 nodes</span>
         </article>
       </div>
@@ -112,21 +113,33 @@
       <div class="card-grid">
         <article class="card">
           <h3>Host monitoring</h3>
-          <p>CPU, memory/swap, load, per-mount disks and inodes, per-NIC traffic, disk I/O, TCP connections, process count, uptime, named temperature sensor details (chip + label), top 5 processes, conntrack, mdadm software RAID, PSI pressure, disk busy/await and per-core peak CPU; Docker container summaries on Linux cgroup v2 hosts (CPU%, memory vs limit, OOM kills); Windows core set + SMART with a prebuilt <code>rollcall-agent-windows-amd64.exe</code> since v1.79.0 (manual install); tiered 1m/5m/1h history with 1h–365d ranges.</p>
+          <p>CPU, memory/swap, load, per-mount disks and inodes, per-NIC traffic, disk I/O, TCP connections, process count, uptime, named temperature sensor details, top 5 processes, conntrack, mdadm software RAID, PSI pressure, disk busy/await and per-core peak CPU; Docker container summaries on Linux cgroup v2 hosts (CPU%, memory vs limit, OOM kills, start time and restart count) plus hwmon fan RPM and ZFS pool health/capacity (read-only procfs/sysfs/statfs); Windows core set + SMART; tiered 1m/5m/1h history with 1h–365d ranges.</p>
+          <span class="card-meta">Sensors are display-only · ZFS capacity is one representative dataset, not a sum</span>
         </article>
         <article class="card">
-          <h3>Service probes with assertions</h3>
-          <p>Nine server-side probe types: HTTP, HTTPS, TCP, DNS, ICMP (IPv4 + IPv6), NTP, TLS, domain expiry (RDAP) and SNMP v2c. HTTP probes support custom methods, headers, a POST body, substring assertions and JSON dot-path existence/equality checks.</p>
-          <span class="card-meta">SSRF guard · per-hop redirect checks</span>
+          <h3>Service probes: assertion v2 + HTTP multi-step</h3>
+          <p>Nine server-side probe types: HTTP, HTTPS, TCP, DNS, ICMP (IPv4 + IPv6), NTP, TLS, domain expiry (RDAP) and SNMP v2c. HTTP supports assertion arrays v2 (<code>status</code> / <code>maxMs</code> / <code>keyword</code> / <code>json</code> / <code>header</code>, rich operators and <code>ignoreCase</code>, up to 20 entries; legacy fields stay active and are ANDed) and HTTP-only multi-step flows (1–10 steps with per-step request/assertions/extracts/alwaysRun, 30 s total / 10 s per step; ordinary steps skipped on failure, alwaysRun continues).</p>
+          <span class="card-meta">SSRF guard · per-hop checks · no JS/browser · response bodies not stored</span>
         </article>
         <article class="card">
-          <h3>Alerts with 21 notification channels</h3>
-          <p>Sustained-duration suppression, per-service targeting, certificate/domain expiry, traffic quotas, trend prediction, silences and quiet hours, digests and escalation, persistent outbox retries, plus local notification plugins.</p>
+          <h3>Alerts: 42 metrics / 20 default rules / 21 channels</h3>
+          <p>Sustained-duration suppression, node/group/service targeting, certificate/domain expiry, traffic quotas, trend prediction, silences and quiet hours, digests and escalation, persistent outbox retries, plus local notification plugins. v1.81.0 adds container lifecycle alerts: container missing, restart, OOM and host reboot (15-minute event window, auto-recovery when events age out; old installs seed only missing default rules and never resurrect deleted ones). Containers are Docker on Linux cgroup v2 only, from the latest top-12 snapshot; truncation reports counts only and an empty list is a baseline reset.</p>
           <span class="card-meta">Telegram · Slack · Teams · Matrix · PagerDuty · Email · Webhook …</span>
         </article>
         <article class="card">
-          <h3>Public status pages</h3>
-          <p><code>/status</code> and <code>/monitor</code> publish availability, incidents and maintenance without login; a 13 KB in-house runtime, theme packs, drag-and-drop layout and a strict CSP.</p>
+          <h3>SLA availability reports</h3>
+          <p>UTC month/quarter reports: nodes use the 365-day 1-hour history (from first data), services use persisted UTC hourly samples since v1.81.0 (400 days); maintenance windows are deducted by the second across global/node/recurring rules, and the report returns availability, coverage, estimated downtime and weighted summaries; <code>/api/sla</code>, <code>/api/sla.csv</code> (BOM + formula-injection safe), <code>/api/sla.html</code> (script-free, printable) and <code>/api/v1/sla</code>; console “Availability report”.</p>
+          <span class="card-meta">Service history starts v1.81.0 · outages are estimates · no public page/archive/PDF</span>
+        </article>
+        <article class="card">
+          <h3>Declarative configuration (GitOps)</h3>
+          <p>JSON (<code>apiVersion: rollcall/v1</code>): <code>export</code> / <code>plan</code> / <code>apply</code> (dry-run supported) for node metadata (existing nodes only), complete services (including assertions/steps), rules and main/extra status pages; secrets export as <code>${KEEP}</code>, and apply accepts only <code>${KEEP}</code> / <code>env:VAR</code> / empty; <code>prune</code> is off by default and never deletes nodes or the main status page; nothing is written unless all validation passes, and <code>gitops.*</code> is audited.</p>
+          <span class="card-meta">Admin only · not in v1/OpenAPI · no YAML/arbitrary scripts</span>
+        </article>
+        <article class="card">
+          <h3>Public status pages and theme gallery</h3>
+          <p><code>/status</code> and <code>/monitor</code> publish availability, incidents and maintenance without login; a lightweight in-house runtime, theme packs, drag-and-drop layout and strict CSP. Five official themes ship built in (aurora-minimal / dracula / nord-frost / solarized-light / tokyo-night) with an offline gallery, CSS-only iframe previews (theme JS never runs in preview), one-click install/apply, digest verification and rollback.</p>
+          <span class="card-meta">Theme JS runs same-origin = admin access · install trusted themes only</span>
         </article>
         <article class="card">
           <h3>Asset ledger and renewals</h3>
@@ -141,13 +154,13 @@
           <p>An independent <code>rollcall-vantage</code> worker re-checks targets from another network; heartbeat items expose a push URL with <code>/start</code>, <code>/fail</code>, <code>/&lt;exit code&gt;</code>, run duration, the latest 50 reports and success/failure keywords, alerting separately on overdue and failed runs.</p>
         </article>
         <article class="card">
-          <h3>Automation interfaces</h3>
-          <p>Scoped API tokens (optional IP/CIDR source allowlist shared by REST and MCP), paginated <code>/api/v1</code> with public OpenAPI 3.0.3, Prometheus <code>/metrics</code>, CSV exports and a read-only MCP server (11 tools): local stdio plus an optional remote <code>POST /mcp</code> (off by default; read <code>rct_</code> tokens without the admin scope only, with optional <code>paths</code> and IP/CIDR allowlist).</p>
+          <h3>Automation interfaces and MCP</h3>
+          <p>Scoped API tokens (optional IP/CIDR source allowlist shared by REST and MCP), paginated <code>/api/v1</code> with public OpenAPI 3.0.3 (18 paths, including <code>/api/v1/sla</code>), Prometheus <code>/metrics</code>, CSV exports and a read-only MCP server (11 tools): local stdio plus an optional remote <code>POST /mcp</code> (off by default; read <code>rct_</code> tokens without the admin scope only). v1.81.0 adds a configurable rate limit (default 120/min per token, 0 disables), an exact-origin CORS allowlist, an optional SSE/session compatibility subset (no server-initiated requests/replay/batching) and audit export (CSV/JSONL).</p>
           <a class="card-meta" href="../api.html">Open API Reference →</a>
         </article>
         <article class="card">
           <h3>Secure defaults</h3>
-          <p>Strict CSP with no inline scripts or styles, TOTP and Passkey (owner and team members), outbound SSRF guards, PBKDF2 admin credentials, 32 release binaries + <code>SHA256SUMS</code> (Ed25519 release signatures for the 8 server binaries, public key <code>release.pub</code>; 41 release assets) and agent self-update rollback. The one-command installer verifies SHA-256 only (not Ed25519); remote MCP is off by default.</p>
+          <p>Strict CSP with no inline scripts or styles, TOTP and Passkey (owner and team members), outbound SSRF guards, PBKDF2 admin credentials, audit export (CSV/JSONL, formula-injection safe), 32 release binaries + <code>SHA256SUMS</code> (Ed25519 release signatures for the 8 server binaries, public key <code>release.pub</code>; 41 release assets; SBOM is a CI artifact) and signed self-update/rollback on Linux and Windows amd64. The Windows one-liner registers a SYSTEM scheduled task (not a service; the exe is not release-signed). CodeQL / Scorecard / SBOM run in CI; a third-party audit is still outstanding.</p>
         </article>
       </div>
     </div>
@@ -170,14 +183,14 @@
           <p>Enforces <code>SHA256SUMS</code>/ELF/version, creates the <code>rollcall</code> user, keeps data in <code>/var/lib/rollcall</code> and config in <code>/etc/rollcall/rollcall.env</code>; prints a random 48-character initial password once and rolls back failed upgrades. It does not take over the legacy manual layout (see the operations runbook for migration).</p>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
 # Pin a version (example):
-curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.80.0
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.81.0
 # Boundary: SHA-256 only (no Ed25519 check here); Linux + systemd only</code></pre>
           <h3>3. Add your first node</h3>
-          <p>Use <strong>Overview → ＋ Add node</strong> in the panel to get a one-line install command, run it on a Linux host, and watch the node come online within seconds.</p>
+          <p>Use <strong>Overview → ＋ Add node</strong> in the panel to get a one-line install command (shell on Linux; Administrator PowerShell on Windows), run it on the target host, and watch the node come online within seconds.</p>
           <h3>4. Or use Compose for persistent setups</h3>
 <pre><code>export ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars'
 docker compose -f deploy/docker-compose.yml up -d</code></pre>
-          <p><strong>Windows nodes:</strong> download <code>rollcall-agent-windows-amd64.exe</code> from the release, verify it against <code>SHA256SUMS</code> and configure <code>agent.json</code> manually. It supports neither self-update/rollback nor the panel's <code>/agent/install.sh</code> one-line installer (see manual section 5.2).</p>
+          <p><strong>Windows nodes (amd64 only):</strong> the panel's Connect dialog generates an Administrator PowerShell command that calls <code>/agent/install.ps1</code>; the script downloads to a random filename in the administrator's temp directory and self-deletes (<code>-SelfDelete</code>). Before writing any secret or binary it handles the install directory fail-closed: a new directory is created safely and immediately hardened (owner=Administrators, protected DACL with only SYSTEM/Administrators); an existing directory is <em>never taken over or modified</em> and is accepted only if owner/ACL are already trusted and protected, it contains only managed files and no subdirectories or reparse points — otherwise installation is refused with instructions to rename/remove it. Recursive <code>/T</code> is never used, and a fresh install removes pre-existing <code>.prev</code>/<code>.new</code>/<code>.update-pending</code> residue. It then downloads/verifies the exe, writes the config and registers the SYSTEM startup task <code>RollcallAgent</code>; signed self-update/rollback is supported. Default HTTPS always verifies certificates and adds a pin only when <code>/agent/tls-pin</code> returns one; <code>-NoStart</code> registers no task, starts nothing, neither validates nor hardens the ACL and warns explicitly. There is still no Windows service installer (Task Scheduler only), no arm64 build, no release signature on the exe, and real administrator task registration has not been verified on standalone Windows hardware (only <code>-NoStart</code>/E2E, argument construction and script/helper unit tests); the local self-update E2E passed. See manual section 5.2 / <a href="https://github.com/motao123/rollcall/blob/main/docs/en/manual.md">English manual</a>.</p>
           <div class="btn-row">
             <a class="btn" href="https://github.com/motao123/rollcall/releases/latest">Download binaries</a>
             <a class="btn" href="https://github.com/motao123/rollcall/blob/main/README_EN.md">Full English guide</a>
@@ -190,7 +203,8 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
               <li>The container publishes port 19080 on host loopback only. For public access, terminate TLS in a reverse proxy or set <code>ROLLCALL_TLS_CERT</code> / <code>ROLLCALL_TLS_KEY</code>.</li>
               <li>Probes to loopback, private ranges and metadata addresses are denied by default; opt in with <code>ROLLCALL_ALLOW_PRIVATE_PROBES=1</code> when you really need internal targets.</li>
               <li>The one-command installer listens on loopback by default and verifies SHA-256/ELF/version only; verify Ed25519 yourself with <code>release.pub</code> or use the upgrade script when needed.</li>
-              <li>Remote read-only MCP is off by default; when enabled it accepts only read tokens without admin scope, limits each token to 120 req/min and supports per-token IP/CIDR source allowlists (shared by REST and MCP; loopback proxies are trusted by default).</li>
+              <li>Remote read-only MCP is off by default; when enabled it accepts only read tokens without admin scope and supports per-token IP/CIDR source allowlists (shared by REST and MCP; loopback proxies are trusted by default). v1.81.0 adds a configurable rate limit (default 120/min per token, 0 disables), an exact-origin CORS allowlist (off by default), an optional SSE/session compatibility subset (off by default; no server-initiated requests/replay/batching) and admin-only audit export.</li>
+              <li>The Windows one-liner registers a SYSTEM scheduled task (not a Windows service), so write access to the install directory is admin-equivalent; before writing secrets/binaries the installer safely creates and hardens a new directory, or performs a fail-closed trust check on an existing one (existing directories are never taken over or modified; untrusted ones are refused with instructions to clean up), default HTTPS always verifies certificates and adds a pin only when <code>/agent/tls-pin</code> returns one; <code>-NoStart</code> is a drill only, neither validates nor hardens the ACL and warns. The Windows exe is not release-signed and self-update trusts the update public key configured locally; self-update is triggered only by a local signed manifest — the panel cannot trigger it.</li>
               <li>Ports, timezone, trusted proxies and backups are configurable via <code>ROLLCALL_*</code> environment variables; explicit CLI flags always win.</li>
             </ul>
           </div>
@@ -218,6 +232,11 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
           <strong>English guide</strong>
           <span>Positioning, features, architecture, Docker / one-command / manual installs, Windows Agent, MCP, configuration reference and limitations</span>
         </a>
+        <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/docs/en/README.md">
+          <span class="doc-lang">EN</span>
+          <strong>English documentation</strong>
+          <span>English index: manual, operations, security, architecture and release checklist (new in v1.81.0, maintained alongside the Chinese docs)</span>
+        </a>
         <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/README.md">
           <span class="doc-lang">中文</span>
           <strong>完整中文指南</strong>
@@ -231,7 +250,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
         <a class="doc-card" href="../docs/architecture.html">
           <span class="doc-lang">中文</span>
           <strong>Architecture</strong>
-          <span>Process boundaries, data flow, storage layout, route auth levels (incl. authMCP), 37 flags / 24 env vars and verification matrix</span>
+          <span>Process boundaries, data flow, storage layout, route auth levels (incl. authMCP), 40 flags / 27 env vars and verification matrix</span>
         </a>
         <a class="doc-card" href="../docs/operations.html">
           <span class="doc-lang">中文</span>
@@ -241,7 +260,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
         <a class="doc-card" href="../docs/themes.html">
           <span class="doc-lang">中文</span>
           <strong>Theme packs</strong>
-          <span>Public status page theme pack spec, the rollcall-theme CLI (init / validate / list / search / install), example theme and the local registry (currently aurora-minimal only)</span>
+          <span>Public status page theme pack spec, the rollcall-theme CLI (init / validate / list / search / install), 5 official themes (aurora-minimal / dracula / nord-frost / solarized-light / tokyo-night) and the local registry/gallery</span>
         </a>
         <a class="doc-card" href="../docs/contributing.html">
           <span class="doc-lang">中文</span>
@@ -271,7 +290,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
 
 <footer class="footer">
   <div class="footer-inner">
-    <span>Rollcall · MIT License · Self-hosted fleet monitoring with a zero-third-party-dependency default build</span>
+    <span>Rollcall v1.81.0 · MIT License · Self-hosted fleet monitoring with a zero-third-party-dependency default build</span>
     <nav aria-label="Footer">
       <a href="https://github.com/motao123/rollcall">GitHub</a>
       <a href="https://github.com/motao123/rollcall/issues">Issues</a>

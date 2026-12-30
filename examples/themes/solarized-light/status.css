@@ -1,0 +1,53 @@
+/* 暖砂日晒（solarized-light）— Rollcall 公开状态页官方主题包
+ * 纯 CSS：借鉴 Solarized 的暖砂 / 深青配色，只覆盖设计令牌（--rc-*）与顶栏细节。
+ */
+html[data-theme-pack="solarized-light"] {
+  --rc-bg: #fbf5e4;
+  --rc-panel: #fffdf6;
+  --rc-panel-2: #f4eedb;
+  --rc-line: #e4dcc5;
+  --rc-line-2: #d2c8ab;
+  --rc-fg: #0b3a44;
+  --rc-fg-2: #50676e;
+  --rc-fg-3: #5c7279;
+  --rc-accent: #1c6ea4;
+  --rc-accent-2: #155d8c;
+  --rc-accent-soft: rgba(28, 110, 164, 0.1);
+  --rc-ok: #4f7615;
+  --rc-ok-soft: rgba(79, 118, 21, 0.1);
+  --rc-warn: #8f5a00;
+  --rc-warn-soft: rgba(143, 90, 0, 0.1);
+  --rc-crit: #b02a1e;
+  --rc-crit-soft: rgba(176, 42, 30, 0.1);
+  --rc-radius: 10px;
+  --rc-radius-sm: 7px;
+}
+
+html[data-theme-pack="solarized-light"][data-theme="dark"] {
+  --rc-bg: #00252f;
+  --rc-panel: #073642;
+  --rc-panel-2: #0c414f;
+  --rc-line: #17505f;
+  --rc-line-2: #236272;
+  --rc-fg: #f0ead8;
+  --rc-fg-2: #b9c7c5;
+  --rc-fg-3: #8da3a8;
+  --rc-accent: #5bb8e8;
+  --rc-accent-2: #7fc9ef;
+  --rc-accent-soft: rgba(91, 184, 232, 0.16);
+  --rc-ok: #b4c95e;
+  --rc-ok-soft: rgba(180, 201, 94, 0.14);
+  --rc-warn: #e6b45c;
+  --rc-warn-soft: rgba(230, 180, 92, 0.14);
+  --rc-crit: #f08474;
+  --rc-crit-soft: rgba(240, 132, 116, 0.14);
+}
+
+/* 顶栏用强调色淡线收口，与暖砂底色衔接 */
+html[data-theme-pack="solarized-light"] .topbar {
+  border-bottom: 1px solid var(--rc-accent-soft);
+}
+
+html[data-theme-pack="solarized-light"] .hero-card {
+  border-top: 2px solid var(--rc-accent-soft);
+}
