@@ -24,9 +24,10 @@ const (
 	authOwner                         // 仅主账号：管理令牌或主账号会话（主账号安全、团队成员管理）
 	authSelf                          // 仅面板会话（主账号或任意角色成员）+ 同源头，不接受管理令牌 / API 令牌（成员自助管理两步验证）
 	authMetrics                       // 管理令牌或面板凭据（Prometheus 抓取）
+	authMCP                           // 仅无 admin 作用域的 read 作用域令牌（POST /mcp 只读 MCP）
 )
 
-func (l authLevel) valid() bool { return l > authUnclassified && l <= authMetrics }
+func (l authLevel) valid() bool { return l > authUnclassified && l <= authMCP }
 
 func (l authLevel) String() string {
 	switch l {
@@ -48,6 +49,8 @@ func (l authLevel) String() string {
 		return "self"
 	case authMetrics:
 		return "metrics"
+	case authMCP:
+		return "mcp"
 	default:
 		return "unclassified"
 	}
@@ -57,7 +60,7 @@ func (l authLevel) String() string {
 // 用于清零鉴权失败限速计数。公开页与 Agent 上报不能清零。
 func (l authLevel) protected() bool {
 	switch l {
-	case authReadonly, authOperator, authAdmin, authOwner, authSelf, authMetrics:
+	case authReadonly, authOperator, authAdmin, authOwner, authSelf, authMetrics, authMCP:
 		return true
 	default:
 		return false
@@ -88,6 +91,8 @@ func (s *Server) guard(level authLevel, h http.Handler) http.Handler {
 		return s.requireSessionOnly(h)
 	case authMetrics:
 		return s.requireMetrics(h)
+	case authMCP:
+		return s.requireMCP(h)
 	default:
 		// validateRoutes 已拦截；这里保留兜底，绝不静默放行
 		panic("rollcall: unclassified route")

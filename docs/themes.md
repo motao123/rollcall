@@ -1,6 +1,6 @@
 # 公开状态页主题包开发指南
 
-> 适用版本：v1.66.0 起（`rollcall-theme` CLI 与 `docs/themes.md` 随该版本引入）。
+> 适用版本：v1.66.0 起（`rollcall-theme` CLI 与 `docs/themes.md` 随该版本引入）；v1.73.0 起增加 `search` / `install` 与仓库内主题注册表 `themes/index.json`。
 > 公开状态页 `/status` 与 `/monitor` 共享同一套设计令牌（`internal/web/dist/tokens.css`），
 > 主题包用于在不改主程序、不引构建链的前提下定制公开页外观与行为。
 
@@ -47,6 +47,8 @@ rollcall-theme list -data /var/lib/rollcall
 | `rollcall-theme init [选项] <name>` | 生成主题包骨架并立刻自检（不通过会回滚） | `-dir` 父目录（默认 `.`）、`-title`、`-author`、`-description`、`-version`（默认 `1.0.0`） |
 | `rollcall-theme validate [-json] <目录>` | 用服务端同款逻辑校验主题包 | `-json` 输出 `{ok, pack}` 或 `{ok:false, error}` |
 | `rollcall-theme list [-data <目录>] [-json]` | 只读扫描 `<data>/themes`，列出有效/无效主题包 | `-data` 数据目录（默认 `./data`）、`-json` |
+| `rollcall-theme search [-registry <来源>] [-json] [关键词...]` | 查询仓库内主题注册表（默认读取文档站托管的 `themes/index.json`） | `-registry` 注册表来源（URL 或本地 JSON 文件）、`-json`；关键词按名称/标题/描述过滤 |
+| `rollcall-theme install [-registry <来源>] [-data <目录>] [-force] <name>` | 从注册表安装主题到 `<data>/themes/<name>/`；校验摘要与固定文件集合，写入后复用 `themepack.Load` 校验，失败回滚 | `-registry`（URL 或本地 JSON 文件）、`-data`（默认 `./data`）、`-force`（覆盖已安装主题） |
 | `rollcall-theme version` | 打印版本号 | — |
 
 退出码：`0` 成功；`1` 校验失败或输入错误；`2` 用法错误（未知子命令、缺参数）。
@@ -114,11 +116,13 @@ rollcall-theme list -data /var/lib/rollcall
 - `status.js`：给 `<html>` 打 `data-theme-pack-js` 标记并在控制台输出一条加载提示（演示脚本挂载位置，可按需删除）；
 - `theme.json`：`name` 与目录名一致，其余为展示元数据。
 
-`internal/themepack/example_test.go` 会校验仓库自带示例必须能通过服务端同款校验，并检查示例 CSS 使用主题名限定作用域。
+`internal/themepack/example_test.go` 会校验仓库自带示例必须能通过服务端同款校验，并检查示例 CSS 使用主题名限定作用域。`cmd/theme` 的测试还会校验 `themes/index.json` 与 `examples/themes/` 同步（由 `node tools/theme-registry.mjs` 生成，勿手改）。
 
 ## 6. 分发与主题索引
 
-项目不运营集中托管的市场：主题包是纯静态文件，没有服务端依赖，放在任何能提供下载/Git 仓库的地方都可以。
+项目**不运营集中托管的市场**，也不提供在线提交或审核平台：主题包是纯静态文件，没有服务端依赖，放在任何能提供下载/Git 仓库的地方都可以。
+
+仓库只维护一份小型主题注册表 [`themes/index.json`](../themes/index.json)（`node tools/theme-registry.mjs` 生成，文档站托管同一份 JSON）：当前**仅收录示例主题 `aurora-minimal`**。`rollcall-theme search` / `install` 默认读取这份注册表，也可以用 `-registry` 指向本地 JSON 文件或你自己的注册表；`install` 会校验规范摘要（`SHA256(Σ path+"\n"+content+"\n")`）、只接受固定文件集合并回滚校验失败的安装。它不是“官方市场”，只是示例与分发入口。
 
 推荐的分享方式：
 
@@ -126,7 +130,7 @@ rollcall-theme list -data /var/lib/rollcall
 2. 在本仓库 GitHub Discussions 的 **Show and tell** 分类发帖，附截图、亮/暗效果与安装命令；
 3. 安装命令保持一行可复制：`cp -r <你的主题目录> <数据目录>/themes/<name>/`，随后在面板选择。
 
-**官方索引**（人工核对、按需更新；提交索引请开 PR 修改本节）：
+**当前注册表条目**（仅示例主题；新增条目请用 `tools/theme-registry.mjs` 重新生成 `themes/index.json` 并开 PR）：
 
 | 主题 | 作者 | 说明 | 来源 |
 |---|---|---|---|

@@ -7,11 +7,11 @@
 
 | 二进制 | 职责 | 关键约束 |
 |---|---|---|
-| `rollcall-server` | 接收上报、存储、告警、探测、Web/API、公开状态页、备份 | 唯一可监听端口与持久化的进程 |
-| `rollcall-agent` | 只读采集并单向 POST 上报 | 不 import `os/exec`、不 `net.Listen`；唯一代码替换路径是本机签名清单自更新 |
-| `rollcall-mcp` | 只读 MCP stdio 客户端 | 用只读作用域令牌查询面板 API，不接触节点 |
+| `rollcall-server` | 接收上报、存储、告警、探测、Web/API、公开状态页、备份；可选远程只读 MCP `POST /mcp` | 唯一可监听端口与持久化的进程 |
+| `rollcall-agent` | 只读采集并单向 POST 上报（Linux/macOS/FreeBSD/Windows amd64） | 不 import `os/exec`、不 `net.Listen`；唯一代码替换路径是本机签名清单自更新（仅 Linux）；Windows `.exe` 仅核心指标 + SMART，无自更新/一键接入 |
+| `rollcall-mcp` | 只读 MCP stdio 客户端 | 用只读作用域令牌查询面板 API，不接触节点；协议层同时被服务端 HTTP 端点复用 |
 | `rollcall-vantage` | 多视角探测 worker（独立令牌 `X-Vantage-Token`） | 只拉探测目标 + 上报结果；不复用 Agent 通道、不接收管理指令；无入站监听 |
-| `rollcall-theme` | 公开状态页主题包 CLI（init / validate / list） | 只读写本地文件、不联网；校验复用 `internal/themepack` |
+| `rollcall-theme` | 公开状态页主题包 CLI（init / validate / list / search / install） | 本地文件与注册表读写；校验复用 `internal/themepack`；`search` 访问注册表（可用 `-registry` 指向本地文件） |
 | `rollsign` | 发行/更新签名工具 | 私钥只在签名机 |
 
 ## 2. 数据流
@@ -21,13 +21,13 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
                                                                           │
         ┌──────────────────────── store（内存环形缓冲 + 分层聚合）─────────┤
         │                                                                  │
-   告警引擎 alert ─▶ outbox（持久化队列）─▶ notify（通道/插件）      probe（HTTP/TCP/DNS/ICMP）
+   告警引擎 alert ─▶ outbox（持久化队列）─▶ notify（通道/插件）      probe（HTTP/HTTPS、TCP、DNS、ICMP、NTP、TLS、域名、SNMP）
         │                                                                  │
-        └──────────────▶ web（REST /api/*、SSE /api/stream、/metrics、CSV、公开页 /status、/monitor）
+        └──────────────▶ web（REST /api/*、SSE /api/stream、/metrics、CSV、公开页 /status、/monitor、可选 POST /mcp）
 ```
 
 - **采集**：`internal/collect`（Linux `/proc`；非 Linux 为编译占位，不伪造数据）。
-- **存储**：`internal/store` 单实例内存态 + 三份落盘：`state.json`（配置/当前态/近 24h 原始点）、`history.json`（1m/5m/1h 分层聚合）、`series/<id>.json.gz`（节点历史分片，独立 5 分钟节奏）。
+- **存储**：`internal/store` 单实例内存态 + 落盘：`state.json`（配置/当前态）、`history.json`（1m/5m/1h 分层聚合）、`series/<id>.json.gz`（每节点 24h 原始点基础分片）与 `series/<id>.log`（v1.73.0 起只追加新增点，累计 120 条或单次增量大时 compact 回基础分片并删除日志）、`audit.jsonl` 等；可选 SQLite 后端（`-tags sqlite`）把状态/历史/序列点存入单库。
 - **写入链**：`internal/atomicfile`（临时文件 → fsync → rename → 尽力 fsync 目录）；启动时 `internal/instancelock` 独占锁定 `-data/.instance.lock`。
 - **存储消费侧接口**：`web` / `alert` / `backupjob` 各自在消费侧声明最小接口（`web.storeAPI`、`alert.storeAPI`、`backupjob.ConfigStore`），
   `*store.Store` 是唯一生产实现，并由各包的编译期断言守住契约；`web` 的 `Server.st` 与 `New` 不再直接依赖具体存储类型
@@ -45,19 +45,23 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   `-allow-private-offsite` 显式放行私网；恢复接口共用 `applyRestore`，恢复后重建异地运行态。
 - **探测**：`probe` 从服务端发起，出站地址经 `netguard` 校验（SSRF 防护，默认拒绝私网/metadata）。
 - **认证**：`auth`（PBKDF2 管理员、会话 HMAC、TOTP）、`webauthn`（Passkey ES256/P-256，零依赖）；会话放 HttpOnly + SameSite=Strict Cookie，写操作额外要求 `X-Requested-With`。
+- **远程只读 MCP（v1.79.0，默认关闭）**：`web/mcp_http.go` + `routes_mcp.go` 注册 `POST /mcp`（`authMCP`）；仅 `Authorization: Bearer rct_` read 令牌且无 admin 作用域。MCP Streamable HTTP 无状态 JSON 模式（无 SSE/session/批量）；`mcpserver.HandleJSONRPC` 复用 11 个只读工具；工具经 in-process transport 调用真实 `s.Handler()`（仅 GET `/api/*`），因此沿用令牌路径白名单与审计；每令牌 120 次/分钟固定窗口；`tools/call` 记 `mcp.call`；无令牌级 IP 白名单。
 
 ## 3. 数据目录布局
 
 ```
 <data>/
 ├── .instance.lock          单实例锁（点文件：不进入存储统计/备份枚举）
-├── state.json / history.json / series/*.json.gz
-├── audit.log(.1)           审计日志（内存保留最近 1 万条，文件按大小滚动）
+├── state.json / history.json
+├── series/<id>.json.gz + <id>.log  每节点 24h 原始点（基础分片 + 追加日志；v1.73.0 起）
+├── audit.jsonl             审计日志（0600；内存保留最近 1 万条，按保留期/大小重写）
 ├── alerts-archive.jsonl(+.1…4) 已恢复告警的滚动归档（4MiB/份，最多 5 份；v1.53.0）
 ├── heartbeats.json         心跳项（间隔/宽限/最近上报；v1.56.0）
 ├── vantage/                workers.json（多视角 worker 与令牌）+ results.json（最新探测结果，24h 过期；v1.56.0）
 ├── admin-user.json         管理员（仅 PBKDF2 哈希与 TOTP/Passkey 元数据）
+├── team-users.json         团队成员（PBKDF2 哈希、角色、TOTP/Passkey 凭据；v1.70.0）
 ├── session.key / admin.token
+├── themes/                 公开状态页主题包（v1.66.0；不进入加密配置备份）
 ├── backups/                加密备份（默认 24h、保留 14 份，可选）
 ├── backups/offsite-status.json 异地备份运行状态（最近上传/错误与计数）
 └── backup-status.json
@@ -67,14 +71,15 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 ## 4. HTTP 路由与鉴权级别
 
-`internal/web/web.go` 的 `routes()` 表为唯一登记处，路由声明 `authPublic / authLogin / authNodeToken / authReadonly / authAdmin`；
+`internal/web/routes.go` 的 `routes()` 表为唯一登记处（按域拆到 `routes_public.go` / `routes_auth.go` / `routes_report.go` / `routes_readonly.go` / `routes_admin.go` / `routes_mcp.go`，共 **153 条**），路由声明各自的 `authLevel`（public / login / node-token / readonly / operator / admin / owner / self / metrics / mcp）；
 启动时 `validateRoutes` 校验每条路由有合法级别、无重复 pattern、存在 `/` 兜底。
 新增公开资源（如 `theme-boot.js`、`/status.js`）必须显式登记，否则启用 `-auth` 时会被受保护的 `/` 吞掉。
 
-**`internal/web` 同包域拆分**：`web.go` 只保留 Server/Config 与构造、鉴权级别、路由表 `routes()`、`validateRoutes`、`Handler`、
-鉴权/压缩/公共头中间件与响应工具；各域处理函数拆到同包文件，不做行为变更：
+**`internal/web` 同包域拆分**：`web.go` 只保留 Server/Config 与构造、`applyNotifyConfig`；
+`authz.go` 放鉴权级别与校验，`routes.go` 负责装配与 `validateRoutes`/`Handler`，`middleware.go` 放 gzip 与安全响应头，
+`respond.go` 放 `writeJSON`/`fail`，`mcp_http.go` 放可选 MCP HTTP 端点；各域处理函数拆到同包文件：
 `report.go`（上报与指标清洗）、`views.go`（节点/概览/服务/告警/资产与公开状态摘要）、`util.go`（状态栏/可用率/成本等纯函数）、
-`admin_nodes.go`、`admin_services.go`、`admin_settings.go`、`admin_rules.go`，以及 `storeapi.go`（消费侧存储接口）。
+`admin_nodes.go`、`admin_services.go`、`admin_settings.go`、`admin_rules.go`，以及 `storeapi.go`（消费侧存储接口）等。
 
 ## 5. 内嵌前端（零构建链）
 
@@ -82,7 +87,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 | 文件 | 作用 | 加载方 |
 |---|---|---|
-| `index.html` + `app-*.js`（19 个） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 18 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
+| `index.html` + `app.js` + `app-*.js`（23 个模块） | 管理后台 SPA | 登录后的管理台；`index.html` 仅以 `<script type="module" src="/app.js">` 加载入口，其余 22 个模块通过显式 `import`/`export` 声明依赖（原生 ESM，零打包器） |
 | `status.js` + `status-ui.js` + `ep-shim.js` + `i18n.js` | 公开状态页 | `/status`（自研轻量运行时 13KB：响应式 + vnode/就地 patch；`ep-shim.js` 为纯函数组件，无 Vue；`i18n.js` 为公开页多语言运行时） |
 | `monitor-panel/index.html` → `dist/monitor.{html,css,js}` | 控制台式监控页 | `/monitor`；唯一源在 `monitor-panel/`，改动后必须重跑 `node monitor-panel/build.mjs`；与 `/status` 共用 `i18n.js` 词典与语言切换 |
 | `tokens.css` | 三端共享设计令牌：色板 / 字体栈 / 圆角 / 动效曲线（v1.59.0 唯一来源） | 管理台、`/status`、`/monitor` 均先加载 |
@@ -90,10 +95,10 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | `theme-boot.js` | 样式生效前确定深浅色 | 公开页 head |
 
 - 管理台为**原生 ES 模块**（零构建链，无打包器）：`index.html` 只加载入口 `app.js`（`type="module"`），依赖关系由各模块顶部的
-  `import { … } from './app-*.js'` 显式声明，不再共享全局词法环境。模块按职责划分为 18 个文件：
-  `app-core`（状态/工具/请求/图表）→ `app-tables`（表格增强）→ `app-ui`（组件模板）→ `app-admin`（后台助手/账号/TOTP）→ `app-views-overview`（概览/节点/批量操作）→ `app-views-detail`（节点详情）→ `app-views-services`（探测/对比）→ `app-views-alerts`（告警/静默/规则）→ `app-views-assets`（台账/节点对比）→ `app-settings-health`（实例健康/能力矩阵/标签激活与定位）→ `app-settings-view`（设置页视图与模板）→ `app-settings-bind`（设置页事件绑定）→ `app-settings-agent`（节点接入/导入结果/升级/远程恢复辅助）→ `app-settings-panels`（心跳/多视角/版本更新提示面板）→ `app-webhooks`（设置页事件订阅面板：列表/表单/测试/密钥/投递记录）→ `app-statuspage`（状态页管理/维护/故障/节点编辑弹窗）→ `app-audit`（审计）→ `app.js`（路由/主题/启动）。
+  `import { … } from './app-*.js'` 显式声明，不再共享全局词法环境。模块按职责划分为 23 个文件（`app.js` + 22 个 `app-*.js`）：
+  `app-i18n`（管理台多语言运行时与 EN 词典）→ `app-i18n-html`（HTML 片段切分器）→ `app-core`（状态/工具/请求/图表）→ `app-tables`（表格增强）→ `app-ui`（组件模板）→ `app-admin`（后台助手/账号/TOTP）→ `app-admin-theme`（管理台主题预设与自定义色板）→ `app-my`（我的账号：TOTP 与成员级 Passkey 自助管理）→ `app-team`（团队成员）→ `app-views-overview`（概览/节点/批量操作）→ `app-views-detail`（节点详情）→ `app-views-services`（探测/对比）→ `app-views-alerts`（告警/静默/规则）→ `app-views-assets`（台账/节点对比）→ `app-settings-health`（实例健康/能力矩阵/标签激活与定位）→ `app-settings-view`（设置页视图与模板）→ `app-settings-bind`（设置页事件绑定）→ `app-settings-agent`（节点接入/导入结果/升级/远程恢复辅助）→ `app-settings-panels`（心跳/多视角/版本更新提示面板）→ `app-webhooks`（设置页事件订阅面板：列表/表单/测试/密钥/投递记录）→ `app-statuspage`（状态页管理/维护/故障/节点编辑弹窗）→ `app-audit`（审计）→ `app.js`（路由/主题/启动）。
   模块间存在双向调用（视图与入口互相引用函数），靠 ES 模块的函数提升与 live binding 支持；跨模块可变状态只有 `serverTheme`（经 `setServerTheme` 写入、`import` 读取）与归位到入口模块的 `liveStream`；设置页健康轮询定时器由 `app-settings-health.js` 持有，视图模块只能经 `startHealthTimer()` 重置（ES 模块的导入绑定只读，直接赋值会在运行期抛 TypeError）。新增模块必须被某模块 `import`（`frontend-unit.mjs` 校验无孤儿模块、导入目标存在），导入与导出都必须被实际引用（校验无空导入、无死 export），并同步更新 `internal/web/frontend_src_test.go` 的 `appBundle()` 清单与 `TestAdminBundleIsNativeESM` 清单。
-- 公开页多语言（v1.62.0 首批 `/status`，v1.63.0 覆盖 `/monitor`）：`i18n.js` 在页面脚本之前加载，提供 `window.RCI18N = { lang, t, tf, trf, setLang, toggle }`；默认中文（中文界面下 `tr` 为恒等函数），`?lang=en` 查询参数或顶栏语言按钮切英文并写入 `localStorage('rollcall-status-lang')`（两页共享，切换后整页刷新）。`/status` 的界面文案写成 `tr('中文原文')` / `trf('{m}月{d}日', …)`；`/monitor` 的模板字符串经 AST 转换把中文文本段/属性值包成 `${tr("…")}`，静态 HTML 外壳由 `initLang()` 就地替换；英文词典 `EN`（≈388 条）按原文查表。`frontend-unit.mjs` 校验两页全部 key 都有非空英文译文、译文无中文残留且占位符一致。默认站点名「服务状态」在英文下显示为 `Service Status`，自定义站点名保持原样。管理台仍为中文（后续批次）。
+- 公开页多语言（v1.62.0 首批 `/status`，v1.63.0 覆盖 `/monitor`）：`i18n.js` 在页面脚本之前加载，提供 `window.RCI18N = { lang, t, tf, trf, setLang, toggle }`；默认中文（中文界面下 `tr` 为恒等函数），`?lang=en` 查询参数或顶栏语言按钮切英文并写入 `localStorage('rollcall-status-lang')`（两页共享，切换后整页刷新）。`/status` 的界面文案写成 `tr('中文原文')` / `trf('{m}月{d}日', …)`；`/monitor` 的模板字符串经 AST 转换把中文文本段/属性值包成 `${tr("…")}`，静态 HTML 外壳由 `initLang()` 就地替换；英文词典 `EN`（388 条）按原文查表。`frontend-unit.mjs` 校验两页全部 key 都有非空英文译文、译文无中文残留且占位符一致。默认站点名「服务状态」在英文下显示为 `Service Status`，自定义站点名保持原样。管理台也已中英双语（v1.73.0 起，词典 2086 条，见 §22）。
 
   `app.js` 暴露只读巡检桥 `window.__rcTestHooks`（`setBusy` / `toast` / `openToastHistory`）供 `tools/ui-check.mjs` 页面内断言调用，不用于业务逻辑。
 - 移动端（≤720px）底部栏只保留 6 个主入口 + 「更多」；状态页 / 审计 / 设置收进浮层，桌面端三项仍为普通侧栏项。
@@ -105,9 +110,12 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 层 | 命令/位置 | 覆盖 |
 |---|---|---|
 | Go 单测 | `go test ./...` / CI `test`、`race` | 存储、鉴权、探测、告警、备份、自更新等 |
+| 远程只读 MCP | `internal/web/mcp_http_test.go`、`internal/mcpserver/mcpserver_test.go`、`cmd/server/configfile_test.go`、`internal/web/web_test.go` | 默认关闭/404、鉴权边界（read 令牌、拒绝 admin scope/管理令牌/会话/Basic）、协议语义（202/400/405/413/429）、路径白名单、限速、审计、并发；`HandleJSONRPC` 单条消息入口；`-mcp-http` 三层优先级；`authMCP` 路由矩阵 |
+| 一键安装脚本离线自测 | `sh tools/install-test.sh`（`TEST_SH=dash` 同；24 项） | stub 化 root/systemd/网络：首次安装、同版本幂等、升级保数据/env、失败回滚、首次失败停用、SHA-256/版本/缺条目失败、latest/镜像/base-url、四架构映射、非 root/systemd 守卫、旧布局拒绝与 `ROLLCALL_DATA` 兼容、已有 env 保留 |
+| Windows 实测 | CI `windows` job | `go test ./internal/collect/... ./internal/model/...`；真实 Windows runner 构建并运行 `rollcall-agent-windows-amd64.exe`（`-version`、MZ 头）；release 以该 job 为依赖 |
 | 前端语法/产物 | CI `frontend syntax`、`monitor-panel --check` | `node --check` 全量 dist JS；生成物与源一致 |
-| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；三端引用共享令牌且外壳加载 tokens.css；校验文档断言数、版本号、Go 版本、入口脚本标签、模块导入目标、import/export 契约、顶层重名、模块卫生（无未使用导入、无死导出）与状态页英文词典覆盖率/占位符（共 37 项） |
-| JS 静态检查 | `npm ci && npm run lint:js`（ESLint 10 + globals，devDependency）/ CI `test` | 管理台 19 个原生 ES 模块与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则聚焦逻辑错误与模块卫生：`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`；不启用风格类规则；公开页经典脚本（`status.js` 等依赖 `tr()` 全局）暂不在配置内；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入 |
+| 前端纯逻辑/文档护栏 | `node tools/frontend-unit.mjs` / CI `test` | `node:vm` 加载 status-ui/ep-shim 测响应式/vnode/组件属性；三端引用共享令牌且外壳加载 tokens.css；校验文档断言数、版本号、Go 版本、入口脚本标签、模块导入目标、import/export 契约、顶层重名、模块卫生（无未使用导入、无死导出）与状态页英文词典覆盖率/占位符（共 44 项） |
+| JS 静态检查 | `npm ci && npm run lint:js`（ESLint 10 + globals，devDependency）/ CI `test` | 管理台 23 个原生 ES 模块（`app.js` + 22 个 `app-*.js`）与 Node 侧脚本（`tools/*.mjs`、`site/*.mjs`、`monitor-panel/build.mjs`）；规则聚焦逻辑错误与模块卫生：`no-undef`、`no-unused-vars`（忽略 `_` 前缀与 rest 兄弟）、`no-redeclare`、`no-dupe-keys`、`no-duplicate-case`、`no-unreachable`、`no-fallthrough`、`no-self-assign`、`no-sparse-arrays`、`no-cond-assign`、`no-func-assign`、`no-import-assign`、`no-loss-of-precision`、`no-unsafe-negation`、`use-isnan`、`valid-typeof`；不启用风格类规则；公开页经典脚本（`status.js` 等依赖 `tr()` 全局）暂不在配置内；`tsc --checkJs` 因管理台无 JSDoc 类型标注不引入 |
 | 浏览器不变量 | `node tools/ui-check.mjs <base>` / CI `ui` job | 分页、详情溢出、公开页渲染、弹窗/页签/排序无障碍、自检规则、告警归档、异地备份面板、心跳/多视角/更新提示、主表桌面适配、检索清空、行内校验、快捷键与 Toast 层级、窄屏滚动提示与卡片分块、共享令牌、Toast 队列与消息记录、命令面板与运行诊断、表头吸顶与边缘渐隐、公开页窄屏折叠（共 64 条断言，示例数据按情形命中 62–64 条，全部通过） |
 | 配色 | `node tools/check-contrast.mjs` | 解析 tokens.css 深浅色板 + style.css 别名做 WCAG 对比度（fail=0） |
 | 生产巡检 | `tools/health-check.mjs`、`tools/audit-headers.mjs` | 健康/版本、安全头 |
@@ -288,14 +296,14 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 
 ## 22. v1.73.0 全量收口：i18n、SMART、持久化演进、SSO 后续、Agent 平台与主题生态
 
-- **i18n**：后端 `internal/web/i18n.go`（`withLang` 包装 ResponseWriter，`fail()` 经 Unwrap 链取语言，177 整句 + 34 前缀 + 动态句式；SSE 的 `http.Flusher` 透传）；`internal/notify/i18n.go`（`Lang=zh|en`，句式规则 + 词表 + 引号保护，`renderLang` 英文标签）；管理台 `app-i18n.js`（localStorage `rollcall-admin-lang` + Cookie `rollcall_lang` + 状态页语言同步），AST 自动包裹 `tr()`（跳过对象键/成员访问/import 源），静态外壳 DOM 翻译仅限 `.app` 内非数据区域；词典由 `.auth/admin_i18n_gen.py` 从键集生成，未收录文案回退中文。
+- **i18n**：后端 `internal/web/i18n.go`（`withLang` 包装 ResponseWriter，`fail()` 经 Unwrap 链取语言，当前 **230 整句 + 40 前缀** + 动态句式，v1.73.0 时为 177 + 34；SSE 的 `http.Flusher` 透传）；`internal/notify/i18n.go`（`Lang=zh|en`，句式规则 + 词表 + 引号保护，`renderLang` 英文标签）；管理台 `app-i18n.js`（localStorage `rollcall-admin-lang` + Cookie `rollcall_lang` + 状态页语言同步），AST 自动包裹 `tr()`（跳过对象键/成员访问/import 源），静态外壳 DOM 翻译仅限 `.app` 内非数据区域；词典由 `.auth/admin_i18n_gen.py` 从键集生成，未收录文案回退中文。
 - **SMART**：`collect/smart_parse.go`（纯解析 + 可注入 reader，全平台单测）与 `collect/smart_linux.go`（ioctl、O_RDONLY 优先失败降级 O_RDWR）；能力头仅在本机真的读到盘时上报 `smart`。
 - **持久化**：series 基础 `.json.gz` + 追加 `.log`（记录自带 nodeId；加载先基础后日志按 TS 覆盖合并；compact 阈值 120 行或单次增量 ≥60 点）；`store/sqlite.go` 定义接口与 Store 分支，`store/sqlite_enabled.go`（`//go:build sqlite`）用 modernc.org/sqlite 实现 kv + series_points；默认构建不含 SQLite 驱动。
 - **SAML 2.0**：`internal/saml` 自带轻量 XML 树（RawToken 保留前缀）+ Exclusive C14N/InclusiveNamespaces + XML DSig 验签（RSA/ECDSA × SHA1/256/384/512，拒绝空 URI/未知变换/DOCTYPE）；`web/saml.go` 以 RelayState + Cookie + 服务端单次表 + 断言 ID 重放表保护 ACS；账号映射与 OIDC 共用 `resolveExternalLogin`。
 - **成员 Passkey**：`TeamUser.Passkeys`（文件级校验条数/长度），登录 finish 先主账号后成员查找凭据，计数更新不改 `UpdatedAt`；`/api/admin/me/passkeys*` 为 authSelf，启用 TOTP 的成员在注册/吊销时校验并消费动态码。
 - **多租户身份接入**：`oidcConfig.Providers`（≤8），`tenantConfig(id)` 解析生效配置并写入登录 state 快照，主体键 `tenant:<id>|sub` 隔离；数据面多租户按报告「明确不跟进」。
 - **管理台主题**：`admin_theme` settings（preset + custom），白名单 9 个 `--rc-*` 变量且 `#RRGGBB` 严格校验；`admin-themes.css` 提供静态预设；前端 `applyAdminTheme` 经 CSSOM 写入并在会话/登录响应中下发。
-- **主题市场**：`themes/index.json`（`tools/theme-registry.mjs` 生成，digest = SHA256(Σ path+"\n"+content+"\n")），`cmd/theme/market.go` 的 `search` / `install` 只接受固定文件集合，摘要不符/校验失败即回滚。
+- **主题注册表（非集中市场）**：`themes/index.json`（`tools/theme-registry.mjs` 生成，digest = SHA256(Σ path+"\n"+content+"\n")；当前仅收录示例主题 `aurora-minimal`），`cmd/theme/market.go` 的 `search` / `install` 只接受固定文件集合，摘要不符/校验失败即回滚；项目不运营集中托管的市场。
 - **按页监控与徽章**：`/monitor/<slug>` 在 HTML 注入 `data-status-page`，`monitor.js` 以 `STATUS_PATH` 切换 API/详情/SSE；`/status/<slug>/badge.svg` 复用 `handleStatusBadgePage`；`withStatusDomainRoot` 增加 `/monitor` 与 `/badge.svg`。
 - **Agent 平台**：`collect/collect_bsd.go`（darwin/freebsd：kern.cp_time、vm.loadavg、页计数、vm.swapusage、statfs、kern.boottime）与 `collect_bsd_parse.go`（解析函数跨平台单测）；`collect_other.go` 收窄为其余平台占位。
 
@@ -418,3 +426,34 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   - `middleware.go`（gzip 与安全响应头）、`respond.go`（`writeJSON` / `fail`）独立文件。新增路由时在对应 `routes_*.go` 登记。
 - **节点 Agent 升级**：生产 12 台在线节点由 v1.41.1 升级到 v1.78.0（10 台经 `curl -fsSL https://<panel>/agent/install.sh | sh -s -- --upgrade`，
   腾讯云-上海到控制端的下载带宽约 5 KB/s 超时后改为本机直传 + SHA-256 校验 + 同样逻辑手动替换；离线约 8 天的棉花云-香港未升级，见 CHANGELOG 验证记录）。
+
+## 29. v1.79.0 信任修复、Windows Agent、一键安装与远程只读 MCP
+
+- **发布计数与签名**：Release 共 32 个二进制（server / server-sqlite / agent / mcp / vantage / theme / rollsign）；
+  `SHA256SUMS` 32 行；CI 先发布 32 个二进制 + `SHA256SUMS` = 33 个资产；签名机补传 8 个服务端 `.sig`
+  （标准版 ×4 + SQLite 变体 ×4）后共 41 个资产。Agent（含 Windows `.exe`）与工具不签发行签名；
+  `release.pub` 公钥在仓库根；Release Notes 由 CI 从 `CHANGELOG.md` 的当前版本段落自动摘取，找不到则失败。
+- **Windows Agent 产物**：Makefile 新增 `cross_build_windows` 宏与 `windows-agent` 目标，`linux` 目标产出
+  `dist/rollcall-agent-windows-amd64.exe`（唯一 `.exe`；`RELEASE_BINARIES=32`）；CI `windows` job 在真实 Windows runner
+  构建并运行 `.exe` 的 `-version`、校验 MZ 头，并加入 release 的 `needs`。仅核心指标 + SMART，仍不支持自更新/回滚、
+  面板 `/agent/install.sh` 或 Windows 服务安装器；需手工下载、校验、配置。
+- **服务端一键安装**：`deploy/rollcall-install.sh`（仅 root + Linux + systemd）下载指定/最新 Release，
+  强制 `SHA256SUMS`、ELF 与 `-version` 校验；安装 `/opt/rollcall/rollcall-server`、`/etc/rollcall/rollcall.env`（0600，
+  已存在不覆盖）、内嵌 systemd 单元与 `/var/lib/rollcall`（0700），创建 `rollcall` 用户；首次生成 48 位随机密码并只打印一次；
+  升级保留数据/env、旧二进制备份 `.prev`、失败自动回滚；同版本重跑幂等；旧布局（仅 `/etc/rollcall/server.env`，或
+  `/opt/rollcall/data` 非空而新数据目录为空）在改动文件前拒绝，不自动迁移。脚本**只校验 SHA-256**，不验 Ed25519。
+  `tools/install-test.sh` 覆盖 24 项离线测试（`sh`/`dash`），不触碰真实系统。
+- **远程只读 MCP**：`internal/web/mcp_http.go` + `routes_mcp.go` 新增 `POST /mcp`（`authMCP`）；默认关闭时任意方法/凭据 404；
+  开启（`-mcp-http` / `ROLLCALL_MCP_HTTP` / 配置 `mcp-http`）后为 MCP Streamable HTTP 无状态 JSON 模式：单条 JSON-RPC 2.0，
+  无 SSE/session/批量；通知 202 空体、非法 JSON/空体/批量 400 + `-32700`、`GET`/`DELETE` 405 + `Allow: POST`、
+  请求体上限 1 MiB（413）、工具失败 HTTP 200 + `result.isError`。`mcpserver.HandleJSONRPC` 复用 11 个只读工具；
+  工具通过 in-process transport 调真实 `s.Handler()`（仅 GET `/api/*`），路径白名单、作用域与 `api.read` 审计沿用。
+  认证仅接受无 admin 作用域的 read `rct_` 令牌；拒绝管理令牌、面板会话、Basic 与无凭据；每令牌 120 次/分钟固定窗口
+  （429 + `Retry-After`）；`tools/call` 记 `mcp.call`（Actor=令牌名、Role=`api-token`、Detail=工具名 ≤64 字符，不含参数/令牌/返回体）；
+  `tokenReadAuditor` 加锁修复并发竞态。未实现令牌级来源 IP 白名单，未做 SSE/session、Origin/CORS；限速为单实例内存态。
+- **路由与配置计数**：路由 152 → **153** 条（新增 `/mcp`）；server flag 36 → **37** 个（新增 `-mcp-http`）；
+  `ROLLCALL_*` 环境变量 23 → **24** 个（新增 `ROLLCALL_MCP_HTTP`）；配置文件对应键 `mcp-http`。
+- **测试与文档**：新增 `internal/web/mcp_http_test.go`；`mcpserver_test.go` 增加 `HandleJSONRPC` 测试；
+  `configfile_test.go` 增加 `-mcp-http` 优先级测试；`web_test.go` 路由鉴权矩阵加入 `authMCP`；`tools/install-test.sh` 24 项。
+  README/README_EN 重构上手路径（Docker、一键安装、手动/legacy、Windows Agent、MCP、ROADMAP），
+  manual / operations / release-checklist / SECURITY / site 首页与 env/TOML 示例同步。

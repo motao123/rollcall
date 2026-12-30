@@ -66,6 +66,7 @@ func main() {
 	allowPrivateNotify := flag.Bool("allow-private-notify", envBool("ROLLCALL_ALLOW_PRIVATE_NOTIFY", false), "允许通知通道、事件订阅（Webhook）与 OIDC / SSO 提供方访问回环/私网目标（自建 Gotify/Bark/Webhook/Keycloak 时使用；可用 ROLLCALL_ALLOW_PRIVATE_NOTIFY）")
 	allowPrivateOffsite := flag.Bool("allow-private-offsite", envBool("ROLLCALL_ALLOW_PRIVATE_OFFSITE", false), "允许异地备份目标访问回环/私网地址（自建 MinIO/Nextcloud/WebDAV 时使用；可用 ROLLCALL_ALLOW_PRIVATE_OFFSITE）")
 	updateCheckFlag := flag.Bool("update-check", envBool("ROLLCALL_UPDATE_CHECK", false), "在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼；可用 ROLLCALL_UPDATE_CHECK）")
+	mcpHTTP := flag.Bool("mcp-http", envBool("ROLLCALL_MCP_HTTP", false), "开启只读 MCP HTTP 端点 POST /mcp（仅接受无 admin 作用域的 read API 令牌；默认关闭；可用 ROLLCALL_MCP_HTTP）")
 	agentDir := flag.String("agent-dir", envStr("ROLLCALL_AGENT_DIR", ""), "Agent 二进制分发目录（放置 rollcall-agent-linux-<arch>，启用「一条命令接入」；可用 ROLLCALL_AGENT_DIR）")
 	backupDir := flag.String("backup-dir", envStr("ROLLCALL_BACKUP_DIR", ""), "自动备份目录（默认 <data>/backups；需同时配置备份密码才启用；可用 ROLLCALL_BACKUP_DIR）")
 	backupEvery := flag.Duration("backup-interval", envDuration("ROLLCALL_BACKUP_INTERVAL", 24*time.Hour), "自动备份间隔（1m–30d；可用 ROLLCALL_BACKUP_INTERVAL）")
@@ -536,8 +537,11 @@ func main() {
 		CNYRate: *cnyRate, Outbox: ob, TrustedProxies: trustedNets, AgentDir: *agentDir,
 		DataDir: *dataDir, SaveInterval: *saveInterval, AutoBackup: autoBackup,
 		Heartbeats: hb, Vantages: vtg, UpdateCheck: newUpdateChecker(*updateCheckFlag),
-		CertPin: certPin, Webhooks: wh, OIDCAllowPrivate: *allowPrivateNotify,
+		CertPin: certPin, Webhooks: wh, OIDCAllowPrivate: *allowPrivateNotify, MCPHTTP: *mcpHTTP,
 	})
+	if *mcpHTTP {
+		log.Printf("只读 MCP HTTP 端点已启用: POST /mcp（仅接受无 admin 作用域的 read API 令牌，每令牌 120 次/分钟）")
+	}
 	if err := ws.NotifyErr(); err != nil {
 		log.Printf("⚠ 已保存的通知配置无法解析，通知已停用: %v", err)
 	}

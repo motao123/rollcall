@@ -226,6 +226,67 @@ func TestProtocolEdges(t *testing.T) {
 	}
 }
 
+// TestHandleJSONRPC 覆盖 HTTP 传输复用的单条消息入口：
+// 请求返回 JSON 响应、通知返回 nil、批量/非法消息按解析错误处理。
+func TestHandleJSONRPC(t *testing.T) {
+	var auth string
+	srv := newTestBackend(t, &auth)
+	s := New(Options{BaseURL: srv.URL, Token: "rct_test"})
+
+	// 带 id 的请求：返回标准 JSON-RPC 响应，且容忍 HTTP 常见的前后空白/换行。
+	raw := s.HandleJSONRPC([]byte("  {\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"initialize\"}\n"))
+	if raw == nil {
+		t.Fatal("initialize 请求应有响应")
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		t.Fatalf("响应应为 JSON: %v (%s)", err, raw)
+	}
+	if resp["jsonrpc"] != "2.0" || resp["id"].(float64) != 7 {
+		t.Fatalf("响应信封异常: %v", resp)
+	}
+	if _, ok := resp["result"].(map[string]any)["serverInfo"]; !ok {
+		t.Fatalf("initialize 应返回 serverInfo: %v", resp)
+	}
+
+	// 通知（无 id）：调用方不应答（HTTP 端点据此返回 202 空体）。
+	if got := s.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)); got != nil {
+		t.Fatalf("通知不应返回响应，实际 %s", got)
+	}
+
+	// 工具调用仍然走同一套工具实现与 Bearer 透传。
+	callRaw := s.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","id":"c1","method":"tools/call","params":{"name":"get_overview"}}`))
+	var call map[string]any
+	if err := json.Unmarshal(callRaw, &call); err != nil {
+		t.Fatalf("工具响应应为 JSON: %v", err)
+	}
+	if call["id"] != "c1" {
+		t.Fatalf("字符串 id 应原样回显: %v", call["id"])
+	}
+	if auth != "Bearer rct_test" {
+		t.Fatalf("应透传 Bearer 令牌，实际 %q", auth)
+	}
+
+	// HTTP 模式只支持单条消息：数组批量请求与非法 JSON 都返回 -32700。
+	for name, body := range map[string]string{
+		"批量数组":    `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`,
+		"非法 JSON": `{not json`,
+		"空请求体":    " \n\t ",
+		"非 2.0":   `{"jsonrpc":"1.0","id":1,"method":"ping"}`,
+	} {
+		raw := s.HandleJSONRPC([]byte(body))
+		var got struct {
+			ID    any `json:"id"`
+			Error *struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil || got.Error == nil || got.Error.Code != -32700 || got.ID != nil {
+			t.Errorf("%s 应返回 id=null 的 -32700 错误，实际 %s", name, raw)
+		}
+	}
+}
+
 func TestRunStdioLoop(t *testing.T) {
 	var auth string
 	srv := newTestBackend(t, &auth)

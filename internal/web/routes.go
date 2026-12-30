@@ -22,6 +22,7 @@ func (s *Server) routes(static http.Handler) []route {
 	out = append(out, s.reportRoutes()...)
 	out = append(out, s.readonlyRoutes()...)
 	out = append(out, s.adminRoutes()...)
+	out = append(out, s.mcpRoutes()...)
 	// /metrics 与静态兜底路由排在最后："/" 兜住所有未登记路径。
 	out = append(out, route{"/metrics", authMetrics, http.HandlerFunc(s.handleMetrics)})
 	out = append(out, route{"/", authPublic, static})

@@ -1,4 +1,5 @@
-// Package mcpserver 实现最小只读 MCP 服务器（stdio 传输）。
+// Package mcpserver 实现最小只读 MCP 服务器（stdio 传输；协议层同时被
+// 服务端可选 HTTP 端点 POST /mcp 通过 HandleJSONRPC 复用）。
 //
 // MCP（Model Context Protocol）在 stdio 传输上是「换行分帧的 JSON-RPC 2.0」：
 // 每条消息一行紧凑 JSON。本包只依赖标准库，与项目零第三方依赖的约束一致。
@@ -335,6 +336,20 @@ func mustJSON(v any) []byte {
 		return []byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error"}}`)
 	}
 	return b
+}
+
+// HandleJSONRPC 处理单条 JSON-RPC 2.0 消息，返回要发送的响应 JSON。
+//
+// 返回值 nil 表示这是一条通知（无 id），调用方不应发送应答：
+// HTTP 传输对应 202 空体，stdio 循环直接跳过。
+// HTTP 传输只接受单条消息：数组批量请求或非法 JSON 会得到 -32700 错误响应。
+func (s *Server) HandleJSONRPC(body []byte) []byte {
+	line := bytes.TrimSpace(body)
+	if len(line) == 0 {
+		return mustJSON(rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"),
+			Error: &rpcError{Code: errParse, Message: "parse error: 不是合法的 JSON-RPC 2.0 消息"}})
+	}
+	return s.handleLine(line)
 }
 
 // Run 进入 stdio 循环：每行一条消息，应答单行 JSON。

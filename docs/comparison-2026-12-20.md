@@ -1,5 +1,6 @@
 # Rollcall 与同类成熟开源项目对比分析（2026-12-20）
 
+> **历史版本**：本报告基线为 Rollcall v1.59.0（2026-12-20）；最新对比与改进优先级见 [comparison-2026-12-30.md](comparison-2026-12-30.md)。
 > 基线：Rollcall **v1.59.0**（`53ed68f`，2026-12-19）。
 > 对标对象：Nezha v2.12.2、Komari 1.7.0、Beszel v0.21.2、Uptime Kuma 2.5.13（辅以 ServerStatus、Netdata）。
 > 数据来源：GitHub REST API（2026-12-20 查询）、仓库源码与 CI 配置静态核查、README/CHANGELOG/`docs/`。

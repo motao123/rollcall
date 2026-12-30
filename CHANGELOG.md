@@ -3,6 +3,30 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.79.0（2026-12-30，信任修复与接入：事实口径校准、Windows Agent、服务端一键安装、远程只读 MCP）
+
+- **对外口径与文档事实校准**：
+  - 修正成员 Passkey（v1.73.0 起已支持）在 README_EN / 功能手册里的多处旧表述；备份统一为 v3（含聚合历史、AES-GCM 完整性、响应 `checksum`，不含原始 24h 环 / 主题文件 / 告警队列 / 审计 / 管理员凭据 / session.key）；SHA256SUMS 行数、管理台模块数、i18n 词典数、env 默认 `-probe-interval=10s`、`ROLLCALL_SQLITE` 文档与示例同步到当前实现。
+  - 官网中文/英文首页从「18 个通知通道」「仅 HTTP/TCP/DNS/ICMP」「go.mod 无 require 行」更新为 21 通道、9 类探测、默认构建零第三方依赖（可选 SQLite 变体需 `-tags sqlite`）；主题统一为「示例主题 + 本地注册表/CLI，暂不运营集中市场」；历史对比报告加基线标注并链到 2026-12-30 最新报告。
+  - 明确发行签名范围：32 个发布二进制 + `SHA256SUMS`，仅 8 个服务端二进制（标准 + SQLite 变体 ×4 架构）附 Ed25519 `.sig`，Agent（含 Windows `.exe`）与其余工具不签发行签名；公钥随仓库发布为 [`release.pub`](release.pub)。
+- **发布可信度**：
+  - CI 的 Release Notes 现在自动从本 CHANGELOG 的当前版块摘取更新摘要，再附构建/验签说明与 SHA-256；找不到当前 tag 的段落会直接失败，不再生成只有哈希的 Release 页。
+  - 签名机在 CI 产物之外补传 8 个 `.sig`；Release 总资产 41 个（32 二进制 + `SHA256SUMS` + 8 `.sig`）。
+- **Windows Agent 正式产物**：
+  - 新增 `rollcall-agent-windows-amd64.exe`（Windows 核心指标 + SMART）；Makefile 的 `linux` 目标与 CI 构建/校验和/Release 上传全部纳入；Windows CI job 在真实 Windows runner 上运行该 `.exe` 的 `-version` 与 MZ 校验，并成为 release 的前置依赖。
+  - 明确边界：Windows Agent 仍不支持自更新/回滚与面板「一条命令接入」；需要手工下载、校验、配置。
+- **服务端一键安装（Linux + systemd）**：
+  - 新增 [`deploy/rollcall-install.sh`](deploy/rollcall-install.sh)：从 GitHub Release 下载指定/最新版本，强制校验 `SHA256SUMS`、ELF 与 `-version`，创建 `rollcall` 系统用户，安装 `/opt/rollcall/rollcall-server`、`/etc/rollcall/rollcall.env`、`/etc/systemd/system/rollcall-server.service`，数据目录 `/var/lib/rollcall`，等待 `/readyz`，升级/启动失败自动回滚；已有 env 不覆盖，旧布局（`/opt/rollcall/data` / `server.env`）拒绝自动切换并提示迁移。
+  - 新增 [`tools/install-test.sh`](tools/install-test.sh)：stub 化 root/systemd/网络的自测，覆盖首次安装、幂等、升级、失败回滚、校验失败、旧布局拒绝、四架构映射等 24 项（`sh` 与 `dash` 各 24/24 通过）。
+- **可选远程只读 MCP**：
+  - 新增 `-mcp-http`（环境变量 `ROLLCALL_MCP_HTTP`，配置文件 `mcp-http`；默认关闭）与 `POST /mcp`：MCP Streamable HTTP 的无状态 JSON 模式，复用现有 11 个只读工具，不新增写工具与 Agent 指令通道。
+  - 仅接受无 admin 作用域的 `rct_` read 令牌；拒绝管理令牌、面板会话、Basic 与 admin API 令牌。工具内部经 in-process 只读 `/api/*` 调用，沿用令牌路径白名单；越权工具以 MCP `isError` 返回。
+  - 新增 `authMCP` 路由级别（关闭时对任意请求 404；GET/DELETE 405、通知 202、请求体上限 1MiB）；每令牌 120 次/分钟固定窗口限速（429 + Retry-After）；`tools/call` 记 `mcp.call` 审计（仅令牌名与工具名，不含参数/令牌/返回体），内部 REST 读沿用 `api.read` 去重审计；顺带为 `tokenReadAuditor` 补互斥锁，修复并发 MCP 调用下的竞态。
+  - MCP 工具被令牌路径白名单拒绝时，内部 401 不计入调用方 IP 的只读鉴权失败限速（避免 AI 反复试错误封同一 IP 的正常只读 API）；内部成功读取也不清零外部失败计数。
+  - 边界：未实现令牌级来源 IP 白名单（仅沿用 LastUsedIP/审计与反向代理限制建议）；未做 SSE/session、Origin/CORS；限速为单实例内存态。
+- **路线图与首发准备**：新增 [`ROADMAP.md`](ROADMAP.md)（公开路线、ICP、决策闸门与明确不做）；内部首发物料不随仓库发布。
+- **文档与构建细节**：主题文档补 `search/install` 说明；发版清单与功能手册同步 32 二进制 / 32 行 SHA / 41 资产口径；`deploy/rollcall.env.example` 与 `rollcall.toml.example` 补 `ROLLCALL_MCP_HTTP` / `mcp-http`、SQLite 与 `probe-interval` 默认值；旧版一键安装脚本文档说明见 README/manual。
+
 ### v1.78.0（2026-12-26，工程结构整理与文档重构：README 精简上手 + 功能手册、internal/web 按域拆分、节点 Agent 升级）
 
 - **文档重构（P1）**：

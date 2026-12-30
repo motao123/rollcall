@@ -72,7 +72,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   长范围自动使用 1m / 5m / 1h 聚合，不会一次返回数十万原始点
 
 ### 2. 服务探测（Nezha 强项）
-- 协议：HTTP(S) / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）** / **TLS（证书探测）** / **域名（RDAP 到期）** / **SNMP v2c**（可配合 `loss`、`latency` 规则）
+- 协议（共 9 种）：HTTP / HTTPS / TCP / **DNS** / **ICMP（ping）** / **NTP（时间同步）** / **TLS（证书探测）** / **域名（RDAP 到期）** / **SNMP v2c**（可配合 `loss`、`latency` 规则）
   · ICMP 回答的是另一个问题：「机器在不在线、往返多久」。服务全挂但机器还在时，
     只有它能区分「网络断了」和「进程挂了」。支持 IPv4 / IPv6（可用 `ipVersion` 限定协议族）；走**非特权** datagram socket，
     只要控制端内核允许（`net.ipv4.ping_group_range` 覆盖服务用户的组）就不需要 root
@@ -245,16 +245,17 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 - **多用户与角色（团队账号，v1.70.0）**：主账号（`admin-user.json`，保留 TOTP / Passkey / 账号资料修改）之外可再建最多 50 个团队成员
   （`data/team-users.json`，0600），角色 `admin`（除主账号安全与成员管理外的全部管理权限）/ `operator`（只读 + 告警确认 / 静默、
   通知重试、维护窗口、人工事件）/ `viewer`（只读）；管理台「设置 → 账号安全 → 团队成员」可新建 / 编辑 / 重置密码 / 删除，
-  管理接口 `/api/admin/users*`（仅主账号或管理令牌）；成员使用独立密码登录（PBKDF2，可在「我的账号」自助启用 TOTP 两步验证，不支持 Passkey），
+  管理接口 `/api/admin/users*`（仅主账号或管理令牌）；成员使用独立密码登录（PBKDF2-HMAC-SHA256，至少 12 位；可在「我的账号」自助启用 TOTP 两步验证，并注册/吊销自己的 Passkey，每个账号最多 20 把）；
   改角色 / 禁用 / 重置密码 / 删除会立即使其旧会话失效；权限由服务端路由表强制（角色不足返回 403 且不会踢出登录），
   审计日志记录操作者用户名；API 令牌不能访问主账号专属接口（防止团队管理员借管理范围令牌提升权限）
 - **单点登录（OIDC / SSO，v1.71.0）**：设置 → 账号安全 → 单点登录可接入任意标准 OpenID Connect 提供方（Keycloak / Authentik / Dex / Okta 等），
   登录页出现 SSO 按钮（文案可配置），走授权码 + PKCE（S256）流程；ID Token 支持 RS* / PS* / ES* 验签（拒绝 none 与 HS*）并校验 iss / aud / exp / nonce；
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
+- **v1.79.0 接入与分发**：① Windows Agent 正式产物 `rollcall-agent-windows-amd64.exe`（核心指标 + SMART）进入 Release，仍需手工下载、校验、配置，不支持自更新/回滚与面板 `/agent/install.sh`；② 服务端一键安装脚本 `deploy/rollcall-install.sh`（Linux + systemd；SHA-256/ELF/`-version` 校验、健康检查、升级失败自动回滚；新布局 `/opt/rollcall/rollcall-server` + `/etc/rollcall/rollcall.env` + `/var/lib/rollcall`）；③ 可选远程只读 MCP `POST /mcp`（`-mcp-http`，默认关闭；仅无 admin 作用域的 `rct_` read 令牌；复用 11 个只读工具；每令牌 120 次/分钟；`mcp.call` 审计）。完整说明见「五、快速开始」「十二、HTTP API」与「九、已知限制」。
 - **v1.77.0 监控对象再扩展**：① 新增 **域名到期探测** `domain`（RDAP 查询到期时间与注册商，进入服务列表「证书 / 域名」列）与告警指标 `domain_days`（默认模板「域名临近过期」30 天）；② 新增 **SNMP v2c 探测**（零依赖 BER 编解码、GetRequest 查询 OID、期望值断言、Counter/Gauge/TimeTicks/Counter64 值格式化）；③ **TLS 最低版本** `tlsMinVersion`（1.2/1.3，握手阶段强制）并在 `detail` 记录协商协议与套件；④ **心跳 Cron 计划**（5 段 Cron，按「下一次计划时刻 + 宽限」判定漏报，管理台表单/列表展示）。
 - **v1.76.0 系统压力诊断与探测深化**：① Linux 采集新增 **PSI 压力指标**（`/proc/pressure/{cpu,memory,io}` 的 `some`/`full` avg10/60/300，能力头 `psi`）、**磁盘繁忙度与平均等待**（`/proc/diskstats` 差分：io_ticks 占墙钟、await、读写吞吐，最多 4 块整盘）与**单核峰值 CPU**（`/proc/stat` 各 `cpuN` 行差分取最大值），节点详情页展示；② 告警新增 6 个指标：`psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core`（无数据不参与评估）；③ 探测新增 **IP 协议族** `ipVersion`（`4` / `6` / 留空自动，HTTP 重定向链 / TCP / TLS / NTP / DNS / ICMP 统一约束）与 **TLS STARTTLS** `tlsStartTls`（smtp / imap / pop3，先协商再升级握手采集证书）；④ 通知新增 **WxPusher / PushDeer / Mattermost** 三个通道（共 21 个）；⑤ 只读 MCP 新增 `get_overview_trend` / `list_rules` / `list_renewals` / `get_compare` 四个工具（共 11 个）。
-- **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、官方主题市场（`rollcall-theme search/install`）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
+- **v1.73.0 全量收口**：SAML 2.0 单点登录、OIDC 多租户身份源、自定义角色（operate/manage/users）、成员级 Passkey、管理台与通知/API 错误英文、磁盘健康 SMART（只读 ioctl）、series 追加日志 + 可选 SQLite 后端（`-tags sqlite` + `-sqlite`）、macOS / FreeBSD Agent、管理台主题预设与白名单自定义色板、主题注册表与 CLI（`rollcall-theme search/install`；当前仅收录示例主题 `aurora-minimal`，项目不运营集中托管市场）、按页 `/monitor/<slug>` 与 `/status/<slug>/badge.svg`。
 - **v1.75.0 拨测、采集与运维再扩展**：① 新增 **TLS 探测类型** `tls`——对任意 TLS 端口完成握手，采集证书剩余天数/颁发者/到期时间（进入现有 `cert_days` 告警与证书展示），支持 `tlsServerName`（SNI/校验主机名）与 `tlsMinDays`（剩余天数下限）；② HTTP 探测补充 `noRedirects`（不跟随 3xx，便于断言 301/302）、`hostHeader`（自定义 Host 头，不改变拨测目标）、`assertHeader`（响应头断言 `Name: value`，值留空仅要求存在）；③ Linux 采集新增 **inode 使用率**（根分区与挂载点）与 **mdadm 软 RAID 状态**（`/proc/mdstat`：`raids` 含阵列名/级别/状态/在线与应有盘数/降级标记），节点详情页展示；④ 告警新增 `inode` 与 `raid_degraded` 指标；⑤ 维护窗口支持**周期重复**（不重复/每天/每周/每月，按开始时间本地时区日历重复）；⑥ 新增 **shields.io endpoint 徽章** `/badge.json`（附加页 `/status/<slug>/badge.json`、自定义域名根 `/badge.json`）。
 - **v1.74.0 探测与采集深度增强**：① 探测引擎 v2——HTTP 方法扩展（PUT/PATCH/DELETE/OPTIONS）、状态码断言 `assertStatus`、慢响应断言 `assertMaxMs`、失败重试 `retries`（0–3，防抖）、DNS 记录类型 `dnsRecord` 与期望值 `dnsExpect`、TCP 发送/期望响应 `tcpSend`/`tcpExpect`、新增 **NTP 探测**（时钟偏移 + stratum + 最大偏移上限）；② Linux 采集新增 **TOP 5 进程**（PID/名称/CPU%/RSS，/proc 只读差分）与 **连接跟踪表用量**（`nf_conntrack_count/max`），节点详情页展示；③ 告警新增 `steal` / `iowait` / `conntrack` / `disk_health` 四类指标；④ 公开状态页新增 **Atom 订阅源** `/status/feed.xml`、`/status/<slug>/feed.xml`（自定义域名根 `/feed.xml`），遵循页面门禁、事件开关与历史天数，HTML 声明 alternate 自动发现，条目 ID 为内容哈希不暴露内部 ID。
 - **v1.73.1 修复与收尾**：① 管理台英文界面修复——`tr()` 改为 HTML 感知（`app-i18n-html.js` 切分片段，只翻译文本节点与 placeholder / title / aria-label 属性值，id / class / data-* 逐字节保留），修复 v1.73.0 中英文词典由整段模板合成导致 `id="restoreFile"` 被拆成 `id="restore File"`、英文模式下初始化早于词典声明触发 `ReferenceError` 的缺陷；词典重建为 2000 条纯文本 key（全部 tr() 文本 100% 覆盖，无中文残留），并加前端护栏锁定往返一致与覆盖率；② Windows Agent 新增 SMART/NVMe 磁盘健康（`IOCTL_STORAGE_QUERY_PROPERTY` / `SMART_RCV_DRIVE_DATA` 只读 ioctl，NVMe 普通权限可读，型号与温度/寿命/通电时长/媒体错误/健康摘要进入 `disks` 与 `smart` 能力头）；③ SQLite 后端发布预编译变体 `rollcall-server-sqlite-linux-<arch>`（`make sqlite` 可本机构建，另含 4 个签名），CI 新增 `-tags sqlite` 测试与 40 节点 × 2880 点（满 24h 原始环）规模回归；④ CI 新增真实 macOS（`macos-latest`）与 FreeBSD 虚拟机任务，执行 `TestCollectLiveBSD` 与 Agent 二进制 `-version`，release 任务以这两项为依赖；⑤ 新增 Windows 实机采集测试 `TestCollectLiveWindows`。
@@ -271,7 +272,9 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   负载近似、运行时长、进程数、TCP 连接数、64 位网卡累计收发字节（`GetIfTable2` / `MIB_IF_ROW2`，不再有 4GB 回绕）与
   最佳努力的磁盘 IO（`IOCTL_DISK_PERFORMANCE`，需管理员或服务权限，否则留空）；v1.73.1 起通过 `smart_windows.go` 的只读 ioctl
   采集 NVMe SMART/Health Log（`IOCTL_STORAGE_QUERY_PROPERTY`，普通权限即可）与 ATA SMART READ DATA（需管理员/服务权限），
-  型号来自 `STORAGE_DEVICE_DESCRIPTOR`，读到时上报 `smart` 能力（`disks` 含温度/通电时长/寿命消耗/媒体错误/健康）。不执行外部命令、不监听端口；CPU 温度与自更新仍仅 Linux
+  型号来自 `STORAGE_DEVICE_DESCRIPTOR`，读到时上报 `smart` 能力（`disks` 含温度/通电时长/寿命消耗/媒体错误/健康）。不执行外部命令、不监听端口；CPU 温度与自更新仍仅 Linux。
+  v1.79.0 起 Release 提供预编译 `rollcall-agent-windows-amd64.exe`（Windows amd64；不签发行签名），但**只支持手工下载、校验、配置**：
+  不支持 `/agent/install.sh` 一键接入、自更新/回滚或 Windows 服务安装器
 - **API v1 扩展与 OpenAPI**：`/api/v1/*` 已覆盖全部只读数据接口（告警 / 告警归档 / 节点台账 / 节点详情与序列 /
   服务 / 规则 / 总览 / 趋势 / 实时 / 资产 / 续费 / 节点对比 / 服务对比 / 通知队列 / 审计），列表接口统一
   `{items,total,limit,offset,hasMore}` 分页信封；公开的 `/api/v1/openapi.json` 与路由表双向比对（新增 v1 路由漏写文档会失败），
@@ -315,12 +318,12 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 
 ### 4.2 加密配置备份
 
-- 设置页可导出**配置级**加密备份（v2 格式）：节点台账、服务、规则、通知配置、
-  状态页、主题、续费记录与令牌摘要；不包含历史指标大文件
-- 备份文件使用 PBKDF2-SHA256 派生密钥 + AES-256-GCM 加密，导出响应附带
-  `filename`、`size` 与 `sha256` 校验值
-- 恢复时必须显式提交 `confirm` 与备份密码，并校验摘要；恢复后会保留节点上报令牌，
-  Agent 无需重新配置
+- 设置页可导出加密备份（**v3 格式**）：节点台账、服务、规则、静默、续费记录、设置（含通知、外观主题、状态页、异地备份与 OIDC/SAML 等配置）、节点上报令牌，以及**三级聚合监控历史**（`HistoryGz`，与 `history.json` 同一快照格式）
+- 备份文件使用 PBKDF2-HMAC-SHA256（600,000 次迭代）派生密钥 + AES-256-GCM 加密；文件头（magic、迭代数、盐）作为附加认证数据参与 GCM 校验，密码错误或密文被篡改都会在解密时被拒绝
+- 导出响应附带 `filename`、`size` 与 `checksum`（密文 SHA-256 的前 8 字节，16 位十六进制），便于核对文件；它不是签名，完整性由 GCM 认证标签保证
+- 恢复时必须显式提交 `confirm` 与备份密码；v3 备份携带聚合历史时，配置与历史**整体替换**为备份时间点的状态；无聚合历史时导出不带 `HistoryGz`，恢复后历史保持本机现状。恢复后保留节点上报令牌，Agent 无需重新配置
+- **不在备份内**：原始 24h 环形缓冲（恢复后随上报在 24 小时内自愈）、主题包文件（`themes/`）、告警记录、通知队列、审计日志（`audit.jsonl`）、管理员与团队成员凭据（`admin-user.json` / `team-users.json`）、管理令牌、API 令牌（`rct_`）与 `session.key`；这些需随整目录备份单独保护
+- v2 及更早的备份仍可导入，只覆盖配置（历史保持还原目标现状）；备份中的历史 schema 高于当前服务端时整份拒绝，不会出现半还原状态
 
 ### 4.3 异地备份（WebDAV / S3 兼容，v1.53.0）
 
@@ -381,7 +384,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 > 一律 **404**，不是 403——403 等于告诉扫描器这里确实有页面），
 > 或配访问令牌把链接变成"知道链接才进得来"的私享页。
 >
-> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台支持中 / 英切换（2052 条英文词典覆盖全部界面文案，登录页与顶栏均有语言按钮，API 错误与通知语言随 Cookie `rollcall_lang` 生效）。
+> 语言：默认简体中文；URL 加 `?lang=en` 或点顶栏语言按钮可切换英文（选择记在浏览器本地，之后访问一直生效）。`/monitor` 控制台式视图与 `/status` 共用同一套语言选择；管理台支持中 / 英切换（2086 条英文词典覆盖全部界面文案，登录页与顶栏均有语言按钮，API 错误与通知语言随 Cookie `rollcall_lang` 生效）。
 >
 > **Atom 订阅源（v1.74.0）**：`GET /status/feed.xml`（附加页 `/status/<slug>/feed.xml`，自定义域名根 `/feed.xml`）输出公开时间线的 Atom 1.0 feed，遵循该页的访问令牌、事件区块开关与历史天数；页面 `<head>` 已声明 `rel="alternate"`，阅读器可直接发现订阅地址。条目 ID 为标题/时间/正文的哈希，不暴露内部事件 ID；仅输出已公开的标题、级别、节点名、正文与最新进展。
 
@@ -596,7 +599,7 @@ Agent 上报只认节点令牌。
 - 令牌通过 `Authorization: Bearer <token>` 使用；`read` 令牌访问管理写接口返回 401
 
 **多用户与角色（团队账号，v1.70.0）**：除主账号外可在「设置 → 账号安全 → 团队成员」新建最多 50 个成员账号，
-各成员用独立密码登录（可在用户菜单「我的账号」自助启用 TOTP 两步验证，不支持 Passkey）。成员账号保存在
+各成员用独立密码登录（PBKDF2-HMAC-SHA256，至少 12 位；可在用户菜单「我的账号」自助启用 TOTP 两步验证，并注册/吊销自己的 Passkey，每个账号最多 20 把；启用 TOTP 后添加/吊销 Passkey 需同时输入当前密码与动态码）。成员账号保存在
 `data/team-users.json`（0600，与 `admin-user.json` 同目录，升级无需迁移），响应与日志永不下发密码哈希。
 
 | 能力 | 主账号 owner | 管理员 admin | 运维 operator | 只读 viewer |
@@ -624,7 +627,7 @@ Agent 上报只认节点令牌。
 # 例：主账号创建一名运维成员（角色 admin / operator / viewer）
 curl -sS -X POST http://127.0.0.1:19080/api/admin/users \
   -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"username":"operator1","email":"ops@example.com","role":"operator","password":"至少10位的初始密码"}'
+  -d '{"username":"operator1","email":"ops@example.com","role":"operator","password":"至少12位的初始密码"}'
 # 禁用成员（旧会话立即失效）
 curl -sS -X PUT http://127.0.0.1:19080/api/admin/users/operator1 \
   -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' -d '{"disabled":true}'
@@ -646,7 +649,7 @@ curl -sS -X PUT http://127.0.0.1:19080/api/admin/users/operator1 \
 - **安全**：配置读写与连通性测试 `/api/admin/oidc*` 为 `authOwner`（仅主账号会话或管理令牌，API 令牌不可访问）；
   Client Secret 永不下发前端（只返回 `clientSecretSet`），保存时留空保持原值；出站请求走 `netguard`，默认拒绝回环 / 私网，
   复用 `-allow-private-notify` 放行（自建 IdP 在同一内网时使用）
-- 主账号的 TOTP / Passkey / 密码登录与成员密码登录都不受影响；成员已支持 TOTP 两步验证（v1.72.0，在「我的账号」自助管理），仍不支持 Passkey
+- 主账号的 TOTP / Passkey / 密码登录与成员密码登录都不受影响；成员已支持 TOTP 两步验证（v1.72.0）与成员级 Passkey（v1.73.0，在「我的账号」自助注册/吊销）。Passkey 登录使用发现式凭据：登录层按钮同时认可主账号与启用成员的凭据，被禁用的成员即使持有 Passkey 也会被拒绝
 
 ```bash
 # 例：启用指向 Keycloak 的 SSO（issuer / clientId / clientSecret 换成自己的）
@@ -714,6 +717,7 @@ curl -sS -X POST http://127.0.0.1:19080/api/admin/oidc/test -H "X-Admin-Token: $
 
 ### 7. Agent 签名自更新（可选，默认关闭）
 
+- **仅 Linux**：Windows / macOS / FreeBSD Agent 不支持自更新或 `-rollback`；Windows 的 `rollcall-agent-windows-amd64.exe` 需手工替换，macOS / FreeBSD 同样手工替换
 - Agent 从配置中的**清单地址主动拉取**更新，不开放入站端口，服务端不参与、也无法下发更新指令
 - 清单是 Ed25519 签名信封，包含版本、平台资产 URL、SHA-256 与大小；签名、哈希或大小不符即拒绝
 - 更新包必须是小端 ELF 且架构匹配，下载到同目录后原子替换，保留 `.prev` 备份
@@ -783,16 +787,18 @@ Windows 不采集温度。`temps` 同为上报体新增字段，需**先升级�
   `-history-1h-retention` 调整（须满足 1m ≤ 5m ≤ 1h，且为对应聚合窗口的整数倍）
 - 聚合桶从 schema 2 起记录内存/磁盘**绝对用量总和**，扩容后不会因
   「最新总量 × 历史百分比」产生系统性偏差；旧桶自动回退到原百分比换算
+- 聚合历史 schema 当前为 **4**：schema 3（v1.37.0）起 5m/1h 桶携带 CPU 直方图（用于长区间 p50/p95），
+  schema 4（v1.39.1）改为两端加密的档位边界并直接丢弃旧版直方图（保留均值/峰值与用量，分位数随后续数据重新积累）；
+  旧 schema 1 可直接载入并自动补齐用量总和字段
 - 默认每 60 秒把状态快照写入 `data/state.json`（`-save-interval` 可调，10s–1h；gzip 压缩 JSON，先写 `.tmp` 再 rename，保证原子性）
 - 聚合历史每 5 分钟单独写入 `data/history.json`，与主快照解耦；主快照体积不随保留期增长
-  （history schema 当前为 2；旧 schema 1 可直接载入并自动补齐用量总和字段）
 - 启动时自动恢复；兼容旧版本写出的明文 JSON，首次保存后自动转为 gzip
 - 历史缺失或损坏时自动用 24h 原始点回填，损坏文件隔离为 `history.json.corrupt-<时间>`；
   正常重启只回放上次落盘之后的原始点，不会重复累计
-- 快照带 `schemaVersion`（当前为 4）：更高版本的快照会被隔离为 `state.json.newer-<时间>` 并拒绝载入，
+- 快照带 `schemaVersion`（当前为 **5**）：更高版本的快照会被隔离为 `state.json.newer-<时间>` 并拒绝载入，
   避免新结构被旧程序静默读成零值；v2 新增通知队列、投递统计与静默期，
   v3 将历史聚合写入独立文件，v4 新增续费记录、API 令牌摘要、活动事件、
-  到期提醒发送记录与流量周期；
+  到期提醒发送记录与流量周期，v5 将探测历史从复用 `Metrics` 字段改为独立的 `ServiceSample`（ts/lat/ok/cert）；
   旧版 v1/v2/v3/无版本快照仍可直接载入
 - 快照损坏会隔离为 `state.json.corrupt-<时间>` 并拒绝启动，
   而不是静默以空库运行（否则全部节点与令牌会凭空消失）
@@ -878,6 +884,7 @@ CI 含 `-tags sqlite` 单测与 40 节点 × 2880 点（满 24h 原始环，约 
 ### 前置条件
 
 - 生产：Linux + systemd
+- 服务端一键安装（方式 0，v1.79.0+）：需要 root、Linux + systemd 与 curl；只支持 systemd 管理的 Linux
 - 构建机：**Go 1.27+**（`go.mod` 声明 `go 1.27.5`；低版本会触发 `GOTOOLCHAIN` 自动下载工具链，
   离线构建机会直接失败）、git、curl、make（构建分发产物时需要）
 - 可选：gcc（仅 `go test -race` 需要；普通构建与交叉编译不需要）
@@ -903,14 +910,33 @@ CI 含 `-tags sqlite` 单测与 40 节点 × 2880 点（满 24h 原始环，约 
 > go version   # 确认 >= 1.27.5
 > ```
 >
-> 不想装 Go 也可以直接用发布包里的预编译二进制，见下一节的「方式 0」；
+> 不想装 Go 也可以直接用发布包里的预编译二进制，见下一节的「方式 1」；
 > 容器环境直接拉取官方镜像 `ghcr.io/motao123/rollcall:latest`（随 tag 由 CI 构建，
 > amd64 / arm64 / armv7，distroless 运行时、nonroot、数据卷 `/data`），
 > 也可用仓库根目录的 `Dockerfile` 自建（`docker build --build-arg VERSION=v1.72.0 -t rollcall .`）。
 
-### 1. 获取源码并构建
+### 1. 获取与安装服务端（一键 / 发布包 / 源码）
 
-**方式 0：不装 Go，直接用发布包**（推荐，`v1.10.5` 起 CI 会随 tag 发布预编译二进制）
+**方式 0：一键安装（Linux + systemd，推荐，v1.79.0+）**
+
+脚本 `deploy/rollcall-install.sh` 从 GitHub Release 下载最新或指定版本的服务端二进制，强制校验 `SHA256SUMS`、ELF 魔数与 `-version`，创建 `rollcall` 系统用户，写入新布局并启动/重启服务，等待 `/readyz`；升级失败自动用 `.prev` 回滚。需要 root、Linux + systemd 与 curl。
+
+```bash
+# 最新 Release
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
+# 固定版本（示例 v1.79.0）；--base-url 可指向镜像，其余选项见 --help
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+# 查看全部选项与安装期环境变量
+sh deploy/rollcall-install.sh --help
+```
+
+新布局（推荐）：`/opt/rollcall/rollcall-server`、`/etc/rollcall/rollcall.env`（0600，已存在不覆盖）、`/var/lib/rollcall`（数据，0700，属主 `rollcall`）、`/etc/systemd/system/rollcall-server.service`（内嵌加固单元，`EnvironmentFile=/etc/rollcall/rollcall.env`，`ReadWritePaths=/var/lib/rollcall`）。首次安装会生成 48 位随机管理员密码并**只打印一次**；也可以传入安装期环境变量指定（如 `curl … | sudo ROLLCALL_ADMIN_PASSWORD='至少12位的密码' sh`，或下载后 `sudo ROLLCALL_ADMIN_PASSWORD='至少12位的密码' sh deploy/rollcall-install.sh`；≥12 位，写入 env，不在输出中显示）。升级保留数据与已有 env；同版本重跑不下载、不替换；旧二进制备份为 `rollcall-server.prev`。
+
+安装期可覆写：`ROLLCALL_VERSION` / `ROLLCALL_RELEASE_BASE_URL`（对应 `--version` / `--base-url`）、`ROLLCALL_ADMIN_USER` / `ROLLCALL_ADMIN_EMAIL` / `ROLLCALL_ADMIN_PASSWORD`、`ROLLCALL_ADDR`、`ROLLCALL_ALLOW_INSECURE`、`ROLLCALL_TRUSTED_PROXIES`、`ROLLCALL_PANEL_LINK`、`ROLLCALL_TIMEZONE`、`ROLLCALL_TLS_CERT` / `ROLLCALL_TLS_KEY`、`ROLLCALL_AGENT_DIR`、`ROLLCALL_ALLOW_PRIVATE_PROBES` / `ROLLCALL_ALLOW_PRIVATE_NOTIFY` / `ROLLCALL_ALLOW_PRIVATE_OFFSITE`、`ROLLCALL_INSECURE_PROBE_TLS`、`ROLLCALL_UPDATE_CHECK`、`ROLLCALL_HEALTH_TIMEOUT`（默认 30s）、`ROLLCALL_DOWNLOAD_TIMEOUT`（默认 600s）。已有 `/etc/rollcall/rollcall.env` 时，**配置类**安装期环境变量（`ROLLCALL_ADMIN_*` / `ROLLCALL_ADDR` 等）被忽略、不覆盖已有配置与密码；`ROLLCALL_VERSION` / `ROLLCALL_RELEASE_BASE_URL` 仍用于选择目标版本与下载源。
+
+> 边界：脚本只强制 SHA-256、ELF 与 `-version`，**不验 Ed25519 发行签名**；需要验签请自行用 `release.pub` 验证 `.sig`，或使用 `deploy/rollcall-server-upgrade.sh`（配置 `/etc/rollcall/release.pub` 后强制验签）。脚本只支持 Linux + systemd，**不会自动接管**旧布局（仅存在 `/etc/rollcall/server.env`，或 `/opt/rollcall/data` 非空而新数据目录为空）：检测到旧布局会在改动任何文件前拒绝并提示。旧布局可以继续按下方手工步骤保留（legacy），或按 [`docs/operations.md`](operations.md)「旧手工布局迁移」做零拷贝迁移（新建 `/etc/rollcall/rollcall.env` 设置 `ROLLCALL_DATA=/opt/rollcall/data`，并迁移必要的 env/drop-in）。
+
+**方式 1：不装 Go，手动使用发布包**（legacy / 自定义布局；`v1.10.5` 起 CI 会随 tag 发布预编译二进制）
 
 ```bash
 VERSION=$(curl -s https://api.github.com/repos/motao123/rollcall/releases/latest | grep -oE '"tag_name": *"v[^"]*"' | cut -d'"' -f4)
@@ -932,10 +958,12 @@ sudo install -m 0755 "rollcall-agent-linux-$ARCH" /usr/local/bin/rollcall-agent
 ```
 
 发布包由 CI 用 `make linux` 构建（`CGO_ENABLED=0 -trimpath -buildvcs=false`，静态链接，无 glibc 版本要求），
-`SHA256SUMS` 覆盖全部 31 个产物（server / mcp / vantage / theme / rollsign × 4 架构 + agent × 7（Linux 4 架构 + macOS amd64/arm64 + FreeBSD amd64）+ SQLite 变体 server-sqlite × 4；v1.56.0 增加 vantage、v1.66.0 增加 theme、v1.73.0 增加 macOS/FreeBSD Agent、v1.73.1 增加 SQLite 变体）。
+`SHA256SUMS` 覆盖全部 32 个发布二进制（server / mcp / vantage / theme / rollsign × 4 架构 + agent × 8（Linux 4 架构 + macOS amd64/arm64 + FreeBSD amd64 + Windows amd64 `rollcall-agent-windows-amd64.exe`）+ SQLite 变体 server-sqlite × 4；v1.56.0 增加 vantage、v1.66.0 增加 theme、v1.73.0 增加 macOS/FreeBSD Agent、v1.73.1 增加 SQLite 变体、v1.79.0 增加 Windows Agent）。其中只有 **8 个服务端二进制**（标准版 `rollcall-server-linux-<arch>` 与 SQLite 变体 `rollcall-server-sqlite-linux-<arch>`，各 4 架构）另附 Ed25519 `.sig` 发行签名；Agent（含 Windows `.exe`）、`rollcall-mcp`、`rollcall-vantage`、`rollcall-theme` 与 `rollsign` 不签发行签名。Release 共 41 个资产（32 二进制 + `SHA256SUMS` + 8 个 `.sig`；CI 先发布 33 个）。发行公钥为仓库根 `release.pub`，可与 `rollsign-linux-<arch>` 一起按[安全策略](../SECURITY.md)「发行完整性」中的命令验证。
 `v1.10.5` 之前的 tag 没有发布资产，只能走下面的源码构建。
 
-**方式 1：从源码构建**
+以上为**手工 / legacy 布局**（`/opt/rollcall/data`、`deploy/rollcall-server.service`、`/etc/rollcall/server.env`）的入口；新部署推荐方式 0 一键安装，旧布局迁移见 [`docs/operations.md`](operations.md)「旧手工布局迁移」。
+
+**方式 2：从源码构建**
 
 ```bash
 git clone https://github.com/motao123/rollcall.git
@@ -948,8 +976,8 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o rollcall-server ./cmd/server
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o rollcall-agent ./cmd/agent
 ```
 
-> 项目零外部依赖，`go build` 不需要联网。`make linux` 会一次构建
-> server/agent/rollsign 并生成 amd64/arm64/arm/386 的分发产物，同时写出
+> 默认构建零外部依赖，`go build` 不需要联网（SQLite 变体需 `-tags sqlite`，会编译 `go.mod` 中的 19 个 indirect 依赖）。`make linux` 会一次交叉构建全部 32 个发布二进制
+> （server / server-sqlite / mcp / vantage / theme / rollsign + Linux/macOS/FreeBSD/Windows Agent，amd64/arm64/arm/386 等；`make windows-agent` 可只构建 Windows `.exe`），同时写出
 > `dist/SHA256SUMS`；只做单机构建时可以不装 make。需要生成自更新签名清单时，
 > 在**签名机**上执行 `make rollsign` 构建 `./rollsign`（不要复制到被监控节点）。
 >
@@ -980,17 +1008,22 @@ ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
 未设置密码时，服务端会随机生成并写入该临时目录的 `initial-admin-password.txt`，
 启动日志会打印完整路径。
 
-### 3. 安装服务端（systemd）
+### 3. 安装服务端（手工 systemd 布局，legacy）
 
-> **三种部署形态**（本小节是 systemd 主线；另两种见 `deploy/`）：
+> **新部署请优先使用方式 0 一键安装**（布局：`/opt/rollcall/rollcall-server` + `/etc/rollcall/rollcall.env` + `/var/lib/rollcall`）。
+> 本节保留给**手工 / legacy 布局**（`/opt/rollcall/data` + `/etc/rollcall/server.env` + `deploy/rollcall-server.service`）与自定义路径；
+> 旧布局的零拷贝迁移或继续保留 legacy 的做法见 [`docs/operations.md`](operations.md)。方式 0 安装后不要按本节重复安装。
+
+> **部署形态**（本小节是手工 systemd 主线；其余见 `deploy/`）：
 >
 > | 形态 | 文件 | 适用 |
 > |---|---|---|
-> | systemd 二进制 | `deploy/rollcall-server.service` + `deploy/rollcall.env.example` | 单机生产，推荐（单元已含 `ProtectSystem` 等加固） |
+> | 一键安装（推荐） | `deploy/rollcall-install.sh` | Linux + systemd 单机生产；新布局 `/var/lib/rollcall` + `/etc/rollcall/rollcall.env`，自动校验与回滚 |
+> | 手工 systemd（legacy） | `deploy/rollcall-server.service` + `deploy/rollcall.env.example` | 既有部署、自定义路径/参数；单元已含 `ProtectSystem` 等加固 |
 > | Docker 官方镜像 / Compose | `ghcr.io/motao123/rollcall:latest` + `deploy/docker-compose.yml` | 最快试用与已有容器编排；含命名卷、时区、`ROLLCALL_*` 环境变量预设（配置项见 `deploy/rollcall.env.example`） |
 > | 反向代理 | `deploy/nginx.conf` | TLS 终结。★ 必须 `proxy_buffering off`（SSE 否则会卡顿），并给服务端配 `-trusted-proxies` |
 >
-> 三种形态的共同约束：**面板不支持子路径部署**（前端使用绝对路径），只能挂在域名根。
+> 各形态的共同约束：**面板不支持子路径部署**（前端使用绝对路径），只能挂在域名根。
 
 ```bash
 sudo useradd --system --home /opt/rollcall --shell /usr/sbin/nologin rollcall
@@ -1013,6 +1046,10 @@ webhook 推送时，用 systemd drop-in 追加 `-allow-private-probes` / `-allow
 > systemd 重启不会丢失最近一次自动保存（60 秒）之后的数据。
 
 ### 4. 首次登录
+
+> 若使用方式 0 一键安装：初始管理员密码已在安装输出中**只打印一次**（并写入 `/etc/rollcall/rollcall.env` 的
+> `ROLLCALL_ADMIN_PASSWORD`，0600），数据目录为 `/var/lib/rollcall`，服务已由脚本启动。可直接打开面板登录，
+> 并跳到下方「重置管理员密码 / 修改密码」说明；本节其余手工步骤仅适用于 legacy 布局。
 
 首次启动时会在 `data/admin-user.json` 创建唯一管理员账号。两种初始化方式任选，
 **方式 A 必须在第一次启动之前完成**：
@@ -1047,9 +1084,9 @@ sudo cat /opt/rollcall/data/initial-admin-password.txt
 保存前必须输入当前密码；修改成功后当前浏览器自动续签，其他设备上的旧会话立即失效。
 首次登录成功后，服务端会自动删除 `initial-admin-password.txt`。
 
-> 环境变量只用于**首次创建**账号。建议登录后立即按下方重置流程换成自己的强密码，
-> 然后删除 `/etc/rollcall/server.env` 中的密码行（单元使用 `EnvironmentFile=-`，
-> 文件缺失不影响启动），避免明文密码长期留在磁盘。
+> 环境变量只用于**首次创建**账号。建议登录后立即按下方重置流程换成自己的强密码：一键布局请清空
+> `/etc/rollcall/rollcall.env` 中的 `ROLLCALL_ADMIN_PASSWORD` 行（保留文件，单元使用非可选 `EnvironmentFile`）；
+> legacy 布局可删除 `/etc/rollcall/server.env` 中的密码行或文件（单元使用 `EnvironmentFile=-`，文件缺失不影响启动）。
 
 > 密码只在创建或显式重置时写入。正常重启不会用环境变量覆盖已保存的密码。
 
@@ -1071,11 +1108,16 @@ sudo systemctl start rollcall-server
 
 - 新密码至少 12 位；重置会更新会话版本，旧 Cookie 全部失效，需用新密码重新登录。
 - 必须以 `rollcall` 用户执行，否则 `admin-user.json` 的属主会变成 root，服务将无法写入。
+- 一键安装布局的数据目录是 `/var/lib/rollcall`：上面命令中的 `-data /opt/rollcall/data` 需替换为 `-data /var/lib/rollcall`。
 - 已登录时无需停服，可在「设置 → 管理员账号」直接修改密码。
 
 更完整的运维说明见 [`docs/operations.md`](operations.md)。
 
 ### 5. 接入一台节点
+
+以下命令以**手工 / legacy 布局**（数据目录 `/opt/rollcall/data`）为例；方式 0 一键安装布局的数据目录是
+`/var/lib/rollcall`，请相应替换。Linux Agent 一键接入需要控制端配置 `-agent-dir`（或 `ROLLCALL_AGENT_DIR`）；
+Windows Agent 不支持该一键接入，见下文「5.2 Windows Agent」。
 
 ```bash
 # 在控制端创建节点（返回 id 与 token）
@@ -1172,7 +1214,8 @@ runuser -u rollcall-agent -- \
 # 控制端：准备分发目录（用 make linux 的产物，四种架构一并放入）
 sudo install -d -o rollcall -g rollcall -m 0755 /opt/rollcall/agent
 sudo install -m 0755 dist/rollcall-agent-linux-{amd64,arm64,arm,386} /opt/rollcall/agent/
-# 在 rollcall-server.service 的 ExecStart 追加 -agent-dir /opt/rollcall/agent
+# 方式 0 布局：在 /etc/rollcall/rollcall.env 设置 ROLLCALL_AGENT_DIR=/opt/rollcall/agent 后重启服务
+# legacy 布局：在 drop-in 中给 ExecStart 追加 -agent-dir /opt/rollcall/agent，或使用 ROLLCALL_AGENT_DIR
 # （drop-in 写法见 docs/operations.md；改完 systemctl daemon-reload && systemctl restart rollcall-server）
 ```
 
@@ -1199,6 +1242,39 @@ curl -fsSL https://你的面板/agent/install.sh | sudo sh -s -- --upgrade
 > 但它以 `curl | sh` 方式执行，**只在 HTTPS 或 SSH 隧道下使用**：明文 HTTP 下中间人
 > 可以替换脚本或二进制。SHA-256 只能防止传输损坏，不是密码学签名——它同样来自
 > 控制端，无法抵御能篡改 HTTPS 响应的攻击者。
+
+### 5.2 Windows Agent（手动安装，v1.79.0+）
+
+Release 提供 `rollcall-agent-windows-amd64.exe`（Windows amd64；核心指标 + SMART）。它**不签发行签名**，**不支持**自更新/回滚、`/agent/install.sh` 一键接入，也没有 Windows 服务安装器；只能手工下载、校验、配置：
+
+1. 在面板创建节点，记下 `nodeId` 与上报令牌。
+2. 在 Windows（PowerShell）下载并校验：
+
+   ```powershell
+   $V="v1.79.0"; $Base="https://github.com/motao123/rollcall/releases/download/$V"
+   Invoke-WebRequest "$Base/rollcall-agent-windows-amd64.exe" -OutFile rollcall-agent-windows-amd64.exe
+   Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
+   (Get-FileHash .\rollcall-agent-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
+   Select-String -Path .\SHA256SUMS -Pattern 'rollcall-agent-windows-amd64.exe'
+   .\rollcall-agent-windows-amd64.exe -version
+   ```
+
+   两处 SHA-256 必须一致；`-version` 应输出目标版本。
+3. 写入 `agent.json`（与 Linux 同格式；`server` 用 HTTPS，仅本机回环可用 `http://127.0.0.1:19080` 并加 `-allow-insecure`）：
+
+   ```json
+   {
+     "server": "https://monitor.example.com",
+     "nodeId": "n_xxxx",
+     "token": "<48位上报令牌>",
+     "interval": 30
+   }
+   ```
+
+4. 先验证一次上报：`.\rollcall-agent-windows-amd64.exe -config .\agent.json -once`；成功后按需要以计划任务、服务包装器或前台方式常驻运行 `.\rollcall-agent-windows-amd64.exe -config .\agent.json`。
+5. 升级：手动下载新 `.exe`、按 `SHA256SUMS` 校验并替换旧文件，重启进程/计划任务；没有 `.prev` 自动回滚。
+
+> 边界：Windows Agent **不支持**签名自更新（`agent.json` 中启用 `update` 会在非 Linux 平台报错退出）；没有 `/agent/install.sh` 与面板「一条命令接入」；采集 Windows 核心集 + SMART，不是 Linux 全量；CPU 温度不采集；磁盘 IO 与 ATA SMART 读取需管理员/服务权限，NVMe SMART 普通权限可读。详见「九、已知限制」与 [`docs/operations.md`](operations.md)。
 
 > **端口约定**：全文统一用 **19080** 作为生产端口（与 `deploy/rollcall-server.service` 一致）。
 >
@@ -1270,6 +1346,7 @@ server {
 | `-allow-private-notify` | false | 允许通知通道访问内网/回环目标（自建 Gotify/Bark/Webhook） |
 | `-allow-private-offsite` | false | 允许异地备份目标访问回环/私网地址（自建内网 MinIO / Nextcloud / WebDAV） |
 | `-update-check` | false | 在设置页提示是否有新版本（查询 GitHub Releases，只提示不自动升级；默认关闭不发起外呼） |
+| `-mcp-http` | false / `ROLLCALL_MCP_HTTP` | 开启可选只读 MCP HTTP 端点 `POST /mcp`（默认关闭；仅接受无 admin 作用域的 `rct_` read 令牌；详见「十二」只读 MCP） |
 | `-notify-plugins` | 空 | 通知插件目录；显式指定后加载顶层 `*.json` 清单 |
 | `-agent-dir` | 空 | Agent 二进制分发目录（内含 `rollcall-agent-linux-{amd64,arm64,arm,386}`），启用面板里的「一条命令接入」与 `/agent/download.sha256`；未配置时 `/agent/*` 返回 404 |
 | `-trusted-proxies` | 空 | 可信反向代理 CIDR（逗号分隔，如 `127.0.0.1/32,10.0.0.0/8`）；留空只信任回环。放在反代后面时必须配置，否则日志与限速会把所有访客当成同一个 IP |
@@ -1280,6 +1357,7 @@ server {
 | `-backup-interval` | `24h` | 自动备份间隔（1m–30d） |
 | `-backup-keep` | `14` | 自动备份保留份数（1–365） |
 | `-backup-password-file` | 空 / `ROLLCALL_BACKUP_PASSWORD` | 自动备份加密密码（文件需 0600，内容至少 8 字符）；留空则关闭自动备份 |
+| `-sqlite` | 空 / `ROLLCALL_SQLITE` | 可选 SQLite 后端数据库文件路径；需用 `-tags sqlite` 构建（预编译 `rollcall-server-sqlite-linux-<arch>`）；留空使用默认文件后端 |
 | `-history-1m-retention` | `168h` | 1 分钟聚合保留期（≥1m、为 60s 整数倍） |
 | `-history-5m-retention` | `720h` | 5 分钟聚合保留期（≥5m、为 300s 整数倍） |
 | `-history-1h-retention` | `8760h` | 1 小时聚合保留期（≥1h、为 3600s 整数倍） |
@@ -1289,8 +1367,10 @@ server {
 | `-admin-password` | 空 / `ROLLCALL_ADMIN_PASSWORD` | 初始密码（至少 12 位）；仅在首次创建或重置时生效，留空则随机生成并写入 `data/initial-admin-password.txt`（0600，首次登录后自动删除） |
 | `-reset-admin-password` | false | 用上面的密码重置管理员密码后退出；重启服务后旧会话失效 |
 | `-admin-token` | 自动生成 | 管理 API 令牌（供自动化/监控使用），显式指定时至少 16 字符 |
-| `-data` | `./data` | 数据目录（state.json / history.json / admin.token / admin-user.json / session.key） |
+| `-data` | `./data` | 数据目录（state.json / history.json / series/ / audit.jsonl / admin.token / admin-user.json / team-users.json / session.key / themes/ 等） |
 | `-version` | false | 打印版本号后退出 |
+
+> 当前 server 共 **37 个 flag**（含已废弃的 `-allow-public`、`-version` 等）与 **24 个 `ROLLCALL_*` 环境变量**；`deploy/rollcall.toml.example` 列出常用项，完整定义以 `rollcall-server -h` 与 `cmd/server/main.go` 为准。`-mcp-http` / `ROLLCALL_MCP_HTTP` / 配置键 `mcp-http` 同样遵循「显式参数 > 环境变量 > 配置文件 > 默认值」。
 
 ### 管理 API
 
@@ -1487,8 +1567,8 @@ TLS（或 `X-Forwarded-Proto: https`）下自动加 `Secure`；会话签名密�
 
 | 对象 | 更新方式 | 需要保留的东西 |
 |---|---|---|
-| 控制端 `rollcall-server` | 替换二进制并重启 | `data/` 目录（使用前先备份） |
-| 被控端 `rollcall-agent` | `install.sh --upgrade`（推荐）或手动替换 | `/etc/rollcall/agent.json`、systemd 单元 |
+| 控制端 `rollcall-server` | 一键安装布局：重跑 `deploy/rollcall-install.sh`；legacy 布局：替换二进制并重启 | 数据目录（使用前先备份；一键布局 `/var/lib/rollcall`，legacy `/opt/rollcall/data`） |
+| 被控端 `rollcall-agent` | Linux：`install.sh --upgrade`（推荐）或手动替换；Windows：手动替换 `.exe` | `/etc/rollcall/agent.json`、systemd 单元（Windows 为 `agent.json` 与进程/计划任务） |
 | `/agent/install.sh` | 随控制端二进制自动更新 | —（由运行中的服务端实时生成） |
 | `-agent-dir` 分发的 Agent | 每个版本替换分发目录里的文件 | —（仅影响后续安装/升级拉取） |
 
@@ -1496,6 +1576,22 @@ TLS（或 `X-Forwarded-Proto: https`）下自动加 `Secure`；会话签名密�
 > Agent 的可选签名自更新是另一条独立路径（由本机配置的清单触发），见「二、核心功能」第 7 节。
 
 ### 1. 控制端
+
+**一键安装布局（方式 0，推荐）**：重跑安装脚本即可升级，保留 `/var/lib/rollcall` 数据与已有 `/etc/rollcall/rollcall.env`；
+旧二进制备份为 `/opt/rollcall/rollcall-server.prev`，启动或 `/readyz` 失败自动回滚；同版本重跑不下载、不替换。需要 root 与 Linux + systemd：
+
+```bash
+# 最新 Release
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
+# 固定版本（示例 v1.79.0）
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+```
+
+> 一键安装脚本只强制 SHA-256/ELF/`-version`，**不验 Ed25519 发行签名**。需要验签时请按本节下方安装 `release.pub`/`rollsign`，
+> 自行用 `rollsign verify-release` 验证 `.sig`，或使用 `deploy/rollcall-server-upgrade.sh`（配置 `/etc/rollcall/release.pub` 后强制验签）。
+> 旧布局仍可使用下方方式 A/B 手工升级与 `rollcall-server-upgrade.sh`。
+
+以下为**手工 / legacy 布局**（`/opt/rollcall/data`）的升级步骤：
 
 面板、API、公开状态页和 `/agent/install.sh` 都编译在同一个 `rollcall-server` 二进制里，
 因此升级控制端只需要换二进制：
@@ -1538,21 +1634,28 @@ sudo systemctl start rollcall-server
 unit 文件只有在该版本明确要求时才需要同步替换；替换后执行 `systemctl daemon-reload`。
 
 **一键升级/回滚脚本**（可选）：`deploy/rollcall-server-upgrade.sh` 把上面的步骤收敛为一条命令，
-适合脚本化发布。**先配置发行签名（推荐，首次升级前完成）**：
+适合脚本化发布。**先配置发行签名（推荐，首次升级前完成）**：官方 Release 的 8 个服务端二进制由项目离线私钥签名，
+公钥在仓库根 [`release.pub`](../release.pub)（`Kio4NqDhZtaBmIeOsopAG1s7G315DVhR3AkGhXaZYmQ=`）：
 
 ```bash
-# 签名机（不要放在被监控节点）：生成独立的发行密钥并签名发布产物
+# 控制端（一次性）：安装官方公钥与验签工具
+sudo install -d -m 0755 /etc/rollcall
+sudo install -m 0644 release.pub /etc/rollcall/release.pub
+sudo install -m 0755 rollsign-linux-amd64 /opt/rollcall/rollsign
+# rollsign 取同一 Release 的 rollsign-linux-<arch>，也可用 make rollsign 自建
+```
+
+自建并自签发行包时才需要生成独立密钥并签名（官方 Release 已由项目密钥签好，无需重签）：
+
+```bash
+# 签名机（不要放在被监控节点）
 make rollsign
 ./rollsign keygen -out /root/rollcall-release.key
 ./rollsign pubkey -key /root/rollcall-release.key -out /root/rollcall-release.pub
-make linux VERSION=v1.14.0
-make sign-release ROLLSIGN_KEY=/root/rollcall-release.key VERSION=v1.14.0
-# dist/rollcall-server-linux-<arch>.sig 与二进制一起分发
-
-# 控制端（一次性）：安装公钥与验签工具
-sudo install -d -m 0755 /etc/rollcall
-sudo install -m 0644 rollcall-release.pub /etc/rollcall/release.pub
-sudo install -m 0755 rollsign-linux-amd64 /opt/rollcall/rollsign
+make linux VERSION=vX.Y.Z
+make sign-release ROLLSIGN_KEY=/root/rollcall-release.key VERSION=vX.Y.Z
+# 只为 8 个服务端二进制生成 dist/rollcall-server-linux-<arch>.sig 与
+# dist/rollcall-server-sqlite-linux-<arch>.sig；Agent 与工具不签发行签名
 ```
 
 ```bash
@@ -1630,8 +1733,14 @@ Agent 在每次上报时通过 `X-Agent-Version` 请求头上报版本，**下�
 节点列表与详情页会在 Agent 低于控制端时标记「可升级」；老 Agent 不上报版本时显示 `—`。
 该请求头对旧服务端无影响，先升级 Agent、后升级控制端也不会被拒收。
 
+**Windows Agent（手动升级）**：没有自更新/回滚，也没有 `/agent/install.sh`。从 Release 下载新的
+`rollcall-agent-windows-amd64.exe` 与 `SHA256SUMS`，按「5.2 Windows Agent」校验 SHA-256 后停止正在运行的
+Agent，替换 `.exe` 并重新启动（或重启计划任务）；保留原有 `agent.json`。面板版本会在下一轮上报后更新。
+
 ### 3. 安装脚本与分发的二进制
 
+- 服务端一键安装 `deploy/rollcall-install.sh`（Linux + systemd，v1.79.0+）与本节 `/agent/install.sh` 是两套独立脚本：
+  前者安装/升级**服务端**，后者由运行中的控制端生成、安装/升级 **Linux Agent**；Windows Agent 不走 `/agent/install.sh`。
 - `/agent/install.sh` 由运行中的服务端实时生成，**升级控制端后脚本即为最新版**，不需要单独维护；
 - 使用 `-agent-dir` 时，Agent 二进制不在服务端二进制里，每个版本都要同步替换，否则新安装的节点仍会拉到旧版本：
 
@@ -1656,6 +1765,9 @@ sudo install -m 0755 dist/rollcall-agent-linux-{amd64,arm64,arm,386} \
 ### 5. 卸载
 
 先备份 `data/`（账号、令牌、历史都在里面），再停止并删除。**删除数据目录不可恢复**。
+
+> 一键安装布局的数据目录是 `/var/lib/rollcall`、配置是 `/etc/rollcall/rollcall.env`；确认已备份后卸载时一并删除
+> （`sudo rm -rf /var/lib/rollcall`、`sudo rm -f /etc/rollcall/rollcall.env`）。以下命令以 legacy 布局（`/opt/rollcall/data`）为例。
 
 ```bash
 # 控制端
@@ -1690,18 +1802,18 @@ rollcall/
 ├── cmd/
 │   ├── server/main.go       服务端入口（启动时独占数据目录锁）
 │   ├── agent/main.go        只读 Agent 入口
-│   ├── mcp/main.go          只读 MCP stdio 服务
+│   ├── mcp/main.go          只读 MCP stdio 客户端（服务端 HTTP 端点复用 mcpserver.HandleJSONRPC）
 │   ├── vantage/main.go      多视角探测 worker（独立令牌，只拉目标并上报结果）
-│   ├── theme/main.go        公开页主题包 CLI（init / validate / list，复用 themepack 校验）
+│   ├── theme/main.go        公开页主题包 CLI（init / validate / list / search / install，复用 themepack 校验；search/install 读取 themes/index.json 注册表）
 │   └── rollsign/main.go     发布签名工具（keygen / pubkey / sign / sign-release / verify-release）
 ├── internal/
 │   ├── model/               数据结构（无依赖）
-│   ├── store/               环形缓冲 + 分层聚合 + JSON 快照
+│   ├── store/               环形缓冲 + 分层聚合 + JSON 快照 + series 追加日志 + 可选 SQLite
 │   ├── collect/             指标采集（linux /proc；windows 系统 API；其余占位）
 │   ├── agentwire/           Agent 上报协议：签名、采集能力、证书指纹
 │   ├── logins/              SSH 登录事件解析
 │   ├── netguard/            出站地址策略（SSRF 防护，探测/通知共用）
-│   ├── probe/               HTTP/TCP/DNS/ICMP 探测
+│   ├── probe/               HTTP/HTTPS、TCP、DNS、ICMP、NTP、TLS、域名、SNMP 探测
 │   ├── alert/               告警引擎
 │   ├── auth/                管理员账号（PBKDF2 哈希）、会话、TOTP
 │   ├── webauthn/            零依赖 WebAuthn（Passkey）ES256/P-256
@@ -1718,10 +1830,13 @@ rollcall/
 │   ├── schedule/ sanitize/  调度与文本清洗
 │   ├── theme/               受限主题模型与校验
 │   ├── themepack/           公开页主题包发现与清单校验
-│   ├── mcpserver/           MCP 协议实现
+│   ├── mcpserver/           MCP 协议实现（stdio + HandleJSONRPC 单条消息入口）
 │   ├── version/             构建版本号（ldflags 注入）
 │   └── web/
-│       ├── web.go           管理/公开 API + 内嵌静态资源
+│       ├── web.go           Server/Config 构造与通知配置
+│       ├── routes.go        路由表装配与校验（routes_*.go 按域登记；authz.go 鉴权级别）
+│       ├── routes_mcp.go    可选只读 MCP HTTP 路由 /mcp（authMCP；默认关闭）
+│       ├── mcp_http.go      MCP HTTP 无状态 JSON 模式、鉴权/限速/审计/进程内 REST 客户端
 │       ├── statuspub.go     公开状态页数据：脱敏、可见性、区间聚合、服务延迟
 │       ├── statuspage.go    公开页 HTML/CSS 外壳（深色优先、响应式、CSP 兼容）
 │       ├── auth.go          登录 / 会话 / 退出端点
@@ -1737,18 +1852,19 @@ rollcall/
 │       └── dist/            go:embed 前端产物
 │           ├── index.html   管理后台外壳
 │           ├── tokens.css   三端共享设计令牌（颜色 / 字体栈 / 圆角 / 动效，v1.59.0）
-│           ├── app.js       管理台入口模块 + 其余 18 个原生 ES 模块（零打包）
+│           ├── app.js       管理台入口模块 + 其余 22 个原生 ES 模块（共 23 个，零打包）
 │           ├── style.css    管理后台样式
 │           ├── status.js    公开页渲染（status-ui.js 轻量运行时 + ep-shim.js 纯函数组件）
 │           ├── i18n.js      公开页（/status 与 /monitor）中/英多语言运行时（中文原文作词典 key，~388 条）
 │           └── monitor.{html,css,js}  控制台式监控页（由 monitor-panel/ 生成）
 ├── monitor-panel/           /monitor 页唯一源（node build.mjs 拆分生成 dist 产物）
-├── deploy/                  systemd 单元、Docker Compose 与配置样例
+├── deploy/                  rollcall-install.sh（Linux 一键安装）、systemd 单元、Docker Compose 与配置样例
 ├── tools/                   ui-check / check-contrast / audit-headers 等校验脚本
 ├── docs/operations.md       备份、升级、插件、自更新与故障排查
 ├── docs/themes.md           公开状态页主题包开发指南（规范 / CLI / 令牌 / 分发）
 ├── docs/release-checklist.md 发版验收清单
 ├── examples/themes/         示例主题包（aurora-minimal，随校验测试守卫）
+├── ROADMAP.md               公开路线、决策闸门与明确不做
 ├── .github/workflows/ci.yml gofmt / vet / test / -race / 交叉编译 / 前端检查
 └── LICENSE                  MIT
 ```
@@ -1780,6 +1896,8 @@ rollcall/
 | 探测 TLS 降级 | 默认严格校验证书；跳过校验必须显式 `-insecure-probe-tls` |
 | Agent 传输窃听 | 非本机服务端强制 HTTPS（或显式 `-allow-insecure`）；不跟随 3xx |
 | 服务端升级被投毒 | 升级脚本用本机公钥验签（Ed25519 绑定版本/哈希/大小），再核对 `-version` 与 `/readyz`；失败自动回滚 |
+| 一键安装脚本被投毒 / 装错版本 | `rollcall-install.sh` 从 Release 下载，强制校验 `SHA256SUMS`、ELF 与 `-version`；升级失败自动回滚 `.prev`（首次安装失败停止并禁用）；**不验 Ed25519**，需要时自行验签或改用升级脚本；旧布局不自动接管 |
+| 远程 MCP 被滥用 / 数据出域 | 默认关闭；仅接受无 admin 作用域的 `rct_` read 令牌，拒绝管理令牌、面板会话、Basic 与无凭据；工具调用沿用令牌 `paths` 白名单；每令牌 120 次/分钟；`mcp.call` 只记工具名。未实现令牌级 IP 白名单，需用反代/网络策略；只读不等于数据不出域 |
 | 时序数据被污染 | 服务端覆盖 Agent 时间戳；时间倒退的样本直接丢弃 |
 | 快照损坏 | 自动隔离为 `state.json.corrupt-<时间>` 并拒绝以空库启动，避免令牌/台账静默丢失 |
 | 双实例写同一数据目录 | 启动时对 `-data` 独占加锁（`.instance.lock`，Linux `flock` / Windows `LockFileEx`），第二个实例直接拒绝启动；快照/历史/审计落盘前 fsync 再 rename，降低掉电后留下零长文件的风险 |
@@ -1802,8 +1920,9 @@ rollcall/
 4. 数据面多租户明确不跟进（保持单实例）：身份侧支持主账号 + 最多 50 名团队成员，v1.70.0 起内置 admin / operator / viewer 角色，
    v1.71.0 起支持 OIDC/SSO，v1.72.0 起成员可自助启用 TOTP，v1.73.0 起支持自定义角色、SAML 2.0 SSO、成员级 Passkey 与最多 8 个额外租户 OIDC 身份源；
    多副本部署与每租户独立数据面仍未支持
-5. Agent 自更新仅支持 Linux（Windows / macOS / FreeBSD Agent 采集指标但不支持自更新），且要求对二进制目录有写权限；控制端升级由运维执行，
-   可用 `deploy/rollcall-server-upgrade.sh` 一键完成，但**不支持**远程下发升级
+5. Agent 自更新仅支持 Linux（Windows / macOS / FreeBSD Agent 采集指标但不支持自更新），且要求对二进制目录有写权限；
+   Windows Agent 从 v1.79.0 起有预编译 `rollcall-agent-windows-amd64.exe`，但**只支持手工下载、校验、配置**：没有 `/agent/install.sh` 一键接入、自更新/回滚或 Windows 服务安装器；
+   控制端升级由运维执行，一键安装布局重跑 `rollcall-install.sh`，legacy 布局可用 `deploy/rollcall-server-upgrade.sh`，均**不支持**远程下发升级
 6. 外观主题只有固定字段；公开页主题包（`status.css`/`status.js`）与站点同源，等同管理员权限；
    通知插件是本机受信任扩展而非沙箱；两者都需要管理权限才能配置
 7. Windows Agent 的 Swap 指标用系统提交内存（Commit Charge = 物理内存 + 页面文件，`GetPerformanceInfo`）近似，并非页面文件单独
@@ -1819,14 +1938,25 @@ rollcall/
     网络、进程与 SMART；探测 `ipVersion=6` 需要控制端本机具备 IPv6 出口，`ipVersion=4` 时访问仅 AAAA 的目标会直接失败并提示原因
 11. 域名到期探测依赖 RDAP：默认经 `rdap.org` 引导到各注册局，不提供 RDAP 的后缀（少数 ccTLD）无法查询；SNMP 仅实现 v2c 单 OID Get
    （不支持 v3 加密鉴权与 walk 遍历），团体字明文保存在服务定义中；Cron 心跳使用服务器本地时区、5 段表达式（不支持秒级与 L/W/# 扩展语法）
+12. 服务端一键安装脚本仅支持 root + Linux + systemd，不适用于 macOS / Windows / 无 systemd 容器；只强制 SHA-256、ELF 与版本校验，
+   **不验 Ed25519**，也不自动迁移旧手工布局（仅存在 `/etc/rollcall/server.env` 或旧数据目录非空而新目录为空时拒绝）。迁移与保留 legacy 的步骤见
+   [`docs/operations.md`](operations.md)
+13. 远程只读 MCP 默认关闭，只实现 MCP Streamable HTTP 的无状态 JSON 模式：单条 JSON-RPC 2.0，不支持 SSE、session、批量请求或 Origin/CORS；
+   仅接受无 admin 作用域的 `rct_` read 令牌；**没有令牌级来源 IP 白名单**（仅 LastUsedIP/审计与鉴权失败限速），请用反向代理/网络策略限制来源。
+   限速为每令牌 120 次/分钟、单实例内存态（重启清零、不跨实例共享）；只读不代表数据不能离开你的网络，请使用最小权限令牌与 HTTPS
 
 ---
 
 ## 十、容量基线
 
 以下数据由本仓库 `bench/bench_steady.py` 实测（Windows 11 开发机 + Ubuntu 22.04 VPS，单实例回环）：
-先构造"每节点 24h 原始环已满（2880 点）"的 `state.json`，再启动服务端测量，
+先构造"每节点 24h 原始环已满（2880 点）"的数据，再启动服务端测量，
 这样才能反映稳态，而不是空环下偏乐观的数字。
+
+> **口径提示**：表中 `state.json` 与「快照耗时」两列沿用 v1.12 分片拆分前/拆分初期的压测口径；
+> 当前主快照约 3 KB，历史已拆为 `series/` 基础分片 + 追加日志（v1.73.0 起），写入路径见下文
+> 「快照耗时花在哪」。RSS、CPU 与接口延迟仍可作容量量级参考，但后续版本增加了 PSI、CPU 直方图等字段，
+> 上线前请用自己使用的版本与真实数据重跑 `bench_steady.py`。
 
 | 平台 | 节点数 | state.json | RSS | CPU 核数 | /api/nodes p50/p95 | /api/status p50/p95 | 快照耗时 |
 |---|---|---|---|---|---|---|---|
@@ -1874,10 +2004,11 @@ v1.12 把历史点从主快照里拆成 `data/series/<id>.json.gz` 分片，并�
    拆成 40 个小文件后甚至多了约 14% 的文件开销（247 ms vs 224 ms）。
    所以分片必须**降频**——每 5 分钟一次，平均摊到每次保存约 50 ms，
    且崩溃最多丢 5 分钟历史（配置与当前态从不丢）。
-3. **增量在同一节奏下不起作用**：30 秒上报 + 60 秒保存意味着每次保存
-   几乎所有节点都变了。真正让增量有意义的是"分片降频"本身。
-   想让历史写入再降一个数量级，只能改成**追加写**（只 append 新点），
-   那需要处理环形缓冲绕回与定期 compact，留作后续。
+3. **追加写已落地（v1.73.0）**：不再每次整份重写每节点的 24h 环——已落盘基础分片的节点只把新增点
+   逐行追加到 `series/<id>.log`，累计 120 条或单次增量 ≥60 点时 compact 回 `.json.gz` 并删除日志；
+   加载时合并基础与日志（同一 TS 以日志中靠后的记录为准，覆盖同秒重报）并容忍末尾半行损坏。
+   因此当前写入成本是「每次 flush 只追加新增点 + 定期 compact」；上表的 247 ms 是 v1.12 重写分片时的实测，
+   不是追加日志路径的数字。
 
 分片还顺带解决了三件事：单个分片损坏只影响那台机器的历史图（不再整份判损坏）、
 删除节点时磁盘即刻清理、`state.json` 从 6.7 MB 降到 3 KB（备份/传输/打开都更快）。
@@ -1890,15 +2021,19 @@ v1.12 把历史点从主快照里拆成 `data/series/<id>.json.gz` 分片，并�
 ```
 data/
   state.json              配置 + 当前态（约 3 KB，60 秒一次）
-  series/<id>.json.gz     每节点 24h 原始点（5 分钟一次，增量）
-  history.json            1m/5m/1h 三级聚合
-  admin.token / session.key / admin-user.json
+  series/<id>.json.gz     每节点 24h 原始点基础快照（compact 时改写）
+  series/<id>.log         基础快照之后的追加日志（v1.73.0 起；compact 后删除）
+  history.json            1m/5m/1h 三级聚合（schema 4）
+  audit.jsonl             审计日志（0600，按保留期/大小重写）
+  admin.token / session.key / admin-user.json / team-users.json
+  themes/                 公开状态页主题包（不随加密备份迁移）
 ```
 
 升级时会自动迁移：第一次启动读旧快照（`series` 内嵌在 `state.json` 里），
 第一次保存写出分片并从主快照里移除 `series`。
 **回滚到 v1.11 及更早版本会读不到历史**（它们只认 `state.json` 里的 `series`），
-回滚前请先备份 `data/series/`。
+回滚前请先备份 `data/series/`；**回滚到 v1.73 之前只会读 `.json.gz` 基础分片，可能缺少尚未 compact 的
+`.log` 追加段**，升级/回滚前请保留升级前备份，或先等待一次 compact。
 
 **复现方式**
 
@@ -1987,31 +2122,6 @@ certificate_days_remaining,uptime_percent_24h}`
 `rollcall_notify_suppressed_total`、`rollcall_notify_rejected_total`、
 `rollcall_notify_last_success_timestamp_seconds`、`rollcall_notify_silences_active`
 
-*只读 MCP 服务器*（v1.21.0 起，`rollcall-mcp`，随发布包分发）
-
-让 Claude Desktop 等 MCP 客户端直接查询机群状态。stdio 传输、换行分帧 JSON-RPC 2.0，
-零第三方依赖；它是面板的普通 HTTP 客户端——**只读、不下发任何指令、不接触节点**。
-11 个工具：`get_overview` / `list_nodes` / `get_node` / `get_node_series` / `list_services` /
-`list_alerts` / `list_assets`，以及 v1.76.0 新增的 `get_overview_trend`（24h/7d 机群趋势）/ `list_rules` / `list_renewals` / `get_compare`，
-全部映射到 `authReadonly` GET 端点。
-
-令牌在面板「设置 → API 令牌」创建：`scopes=["read"]`，`paths` 限定到上述端点前缀。
-客户端配置示例：
-
-```json
-{
-  "mcpServers": {
-    "rollcall": {
-      "command": "/path/to/rollcall-mcp",
-      "env": { "ROLLCALL_URL": "http://127.0.0.1:19080", "ROLLCALL_TOKEN": "rct_…" }
-    }
-  }
-}
-```
-
-也可用命令行参数 `-url` / `-token`。stdout 是协议通道，日志一律走 stderr；
-令牌明文会存进 MCP 客户端配置，请用只读作用域令牌而非管理令牌。
-
 ---
 
 ## 十二、HTTP API（v1 分页约定）
@@ -2079,6 +2189,103 @@ certificate_days_remaining,uptime_percent_24h}`
 **检索在后端做**：`q` 在分页之前过滤，`total` 反映全量命中数。若先取一页再在客户端过滤，
 用户会看到"只有几十条历史"的错觉——这正是改造前的实际表现。
 
+### 只读 MCP（stdio 与可选 HTTP，v1.79.0+）
+
+MCP 服务器复用同一份 11 个只读工具：`get_overview` / `list_nodes` / `get_node` / `get_node_series` /
+`list_services` / `list_alerts` / `list_assets` / `get_overview_trend`（24h/7d 机群趋势）/ `list_rules` /
+`list_renewals` / `get_compare`，全部映射到 `authReadonly` GET 端点；**只读、不下发任何指令、不接触节点**，不提供写工具。
+服务端路由表由 152 条增至 **153 条**（新增 `/mcp`），鉴权级别新增 `authMCP`；实现见 `internal/web/routes_mcp.go` 与
+`internal/web/mcp_http.go`，协议层 `internal/mcpserver.HandleJSONRPC`；测试见 `internal/web/mcp_http_test.go` 等。
+
+**两种传输**
+
+| 传输 | 入口 | 说明 |
+|---|---|---|
+| 本地 stdio | `rollcall-mcp`（随发布包分发） | 换行分帧 JSON-RPC 2.0；配置 `ROLLCALL_URL` / `ROLLCALL_TOKEN` 或 `-url` / `-token`；不需要开启 HTTP MCP |
+| 可选远程 HTTP | 服务端 `POST /mcp` | MCP Streamable HTTP 的**无状态 JSON 模式**，v1.79.0 起；默认关闭 |
+
+**开启 HTTP MCP**
+
+- `-mcp-http`（默认 false）、环境变量 `ROLLCALL_MCP_HTTP=true`、配置文件 `mcp-http = true`；优先级 **flag > 环境变量 > 配置文件 > 默认值**。
+- 默认关闭时 `/mcp` 对任意方法、任意凭据返回 **404**；开启后启动日志会打印「只读 MCP HTTP 端点已启用」一行。
+- 令牌在面板「设置 → API 令牌」创建：**只勾选 `read` scope，不要包含 `admin`**；按需用 `paths` 限定到允许的端点前缀。
+
+**客户端示例**
+
+```bash
+# Claude Code（本机已有 claude CLI）
+claude mcp add --transport http rollcall https://monitor.example.com/mcp \
+  --header "Authorization: Bearer $ROLLCALL_READ_TOKEN"
+```
+
+Cursor / VS Code 等 JSON 配置（`~/.cursor/mcp.json` 或对应 MCP 配置）：
+
+```json
+{
+  "mcpServers": {
+    "rollcall": {
+      "type": "http",
+      "url": "https://monitor.example.com/mcp",
+      "headers": { "Authorization": "Bearer rct_..." }
+    }
+  }
+}
+```
+
+手工验证：
+
+```bash
+curl -sS https://monitor.example.com/mcp \
+  -H "Authorization: Bearer $ROLLCALL_READ_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -sS https://monitor.example.com/mcp \
+  -H "Authorization: Bearer $ROLLCALL_READ_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_overview","arguments":{}}}'
+```
+
+本地 stdio 客户端配置（`rollcall-mcp`）：
+
+```json
+{
+  "mcpServers": {
+    "rollcall": {
+      "command": "/path/to/rollcall-mcp",
+      "env": { "ROLLCALL_URL": "http://127.0.0.1:19080", "ROLLCALL_TOKEN": "rct_…" }
+    }
+  }
+}
+```
+
+**HTTP 协议语义**
+
+- 每个 `POST /mcp` 只接受**单条 JSON-RPC 2.0** 消息；不支持 SSE、session 与批量数组。
+- 带 `id` 的请求返回 `application/json`（`Cache-Control: no-store`）；通知（无 `id`）返回 **202 空体**。
+- `tools/call` 的工具执行失败返回 HTTP **200** + `result.isError=true`；未知工具返回 JSON-RPC `-32602`，未知方法返回 `-32601`；
+  非法 JSON、空体或批量数组返回 **400** + `-32700`。
+- 只接受 `POST`：开启后 `GET` / `DELETE` / `PUT` 等返回 **405** + `Allow: POST`（方法检查在鉴权之前）；请求体上限 **1 MiB**（超限 413）；
+  `Content-Type` 不强制。开启后的 HTTP 层错误响应（401/405/413/429 等）同样是 `application/json`（如 `{"error":"..."}`）；关闭时的 404 为普通 NotFound 文本。
+
+**认证、限速与路径白名单**
+
+- 仅接受 `Authorization: Bearer rct_...` 且 **read scope、无 admin scope**、有效未过期的 API 令牌。
+  **拒绝** 管理令牌（`X-Admin-Token` / Basic）、面板 Cookie/会话、其他 Basic 凭据与无凭据请求（401）。
+- `/mcp` 自身不套路径白名单；工具内部以**同一令牌**经 in-process REST 调用真实 `/api/*`，因此仍受该令牌 `paths` 限制——
+  越权工具返回 `isError`，不会绕过白名单。
+- 每令牌 **120 次/分钟**固定窗口（通过鉴权的所有 POST 都计数）；超限返回 **429** + `Retry-After`（1–60 秒）。
+  限速为单实例内存态，重启清零，不跨实例共享。
+- **未实现令牌级来源 IP 白名单**：仅有 LastUsedIP/审计与鉴权失败限速。建议用反向代理、网络策略限制来源，并用 HTTPS 与最小权限令牌。
+
+**审计**
+
+- 带 `id` 的 `tools/call` 记一条 `mcp.call`：Actor=令牌名、Role=`api-token`、来源 IP、`POST /mcp`、HTTP 状态、
+  Detail=工具名（≤64 字符，不含参数、令牌或返回体）；`isError` 也记。
+- 通知、`initialize`、`tools/list` 不记 `mcp.call`；工具内部的真实 REST 读仍记 `api.read`（同令牌同路径 5 分钟合并去重），
+  `/mcp` 本身不会记成 `api.read`。`tokenReadAuditor` 已加锁修复并发竞态。
+
+> **边界**：只读不等于数据不出域——持有 read 令牌的客户端仍可读取令牌允许的监控数据。请按最小权限令牌（`read` + `paths`）、HTTPS、
+> 反代访问控制与令牌保管来使用；不要为 MCP 创建含 `admin` 作用域的令牌（会被 401 拒绝）。不支持 SSE/session/批量/Origin/CORS；
+> 限速与 IP 限制建议见上。另可用命令行参数 `-url` / `-token` 启动 `rollcall-mcp`；其 stdout 是协议通道，日志走 stderr。
+
 ## 十三、开发与验证工具
 
 `tools/` 是可复跑的验证工具（入库、零依赖、只读公开接口；凭据走环境变量）。
@@ -2090,9 +2297,12 @@ certificate_days_remaining,uptime_percent_24h}`
 | `tools/health-check.mjs` | **运行状态巡检**：端点可达性、**服务端时钟偏差**（>120s 会让上报签名整批被拒）、节点在线构成、**上报新鲜度**（单台超时=节点问题，全台超时=服务端停摆）、24h 可用率、活跃告警、历史层天数。不需要凭据 | `node tools/health-check.mjs [url] [--json]` |
 | `tools/ui-session.mjs` | **管理面板校验会话**：cookie 持久化到 `.auth/cookies.json`（登录一次复用），失败自动截图，统一 `goto/eval/shot/ok` 封装；`waitStableView({selector})` 等页面稳定（SSE 会触发整页重渲染，固定 sleep 会撞上中间态造成假失败） | 作为库使用：`openSession()` / `withSession()` |
 | `tools/ui-check.mjs` | **UI 关键不变量**（64 条断言）：分页器生效、可见行 ≤10、「自定义列」按钮、详情页系统信息**真的可见**、公开页渲染与无横向溢出、共享令牌、Toast 队列与消息记录、命令面板与运行诊断、表头吸顶与边缘渐隐、公开页窄屏折叠 | `RCP_PASSWORD=... node tools/ui-check.mjs` |
+| `tools/install-test.sh` | **一键安装脚本离线自测**：stub 化 root/systemd/网络，覆盖首次安装、同版本幂等、升级、失败回滚、SHA-256/版本校验失败、旧布局拒绝、四架构映射等 24 项（`sh` 与 `dash` 均可跑；不触碰真实系统） | `sh tools/install-test.sh`（`TEST_SH=dash sh tools/install-test.sh`） |
 
 凭据约定：`RCP_PASSWORD` 环境变量，或 `.auth/password`（该目录已 gitignore）。
 `tools/` 与 `scripts/` 的区别：前者入库、可给 CI 与开源用户复跑；后者是个人的运维临时脚本（含真实主机与凭据，不入库）。
+
+当前可复跑护栏：`node tools/frontend-unit.mjs` 共 **44 项**（含文档版本/断言数/模块与词典校验）；`sh tools/install-test.sh` 共 **24 项**（一键安装离线自测）；`tools/ui-check.mjs` 64 条 UI 断言；远程只读 MCP 的鉴权、协议、限速、审计与并发测试见 `internal/web/mcp_http_test.go`（另含 `internal/mcpserver`、`cmd/server`、`internal/web` 的配套测试）。
 
 当前基线（2026-12-19）：对比度 fail=0、安全头 12/12、UI 不变量全绿（64 条断言定义，示例数据按情形命中 62–64 条）、健康巡检 10/10。
 巡检工具的分工：`health-check` 看「数据是否在动」，`audit-headers` 看「配置还对不对」，
@@ -2102,5 +2312,4 @@ certificate_days_remaining,uptime_percent_24h}`
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 v1.78.0）。
-
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 v1.79.0）。

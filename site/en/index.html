@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Rollcall — Lightweight Fleet Monitoring</title>
-<meta name="description" content="Rollcall is a zero-dependency, self-hosted server monitoring platform with a read-only agent: host metrics, service probes, alerts, an asset ledger and public status pages in a single binary.">
+<meta name="description" content="Rollcall is a self-hosted server monitoring platform with a read-only agent and a zero-third-party-dependency default build: host metrics, service probes, alerts, an asset ledger and public status pages in a single binary.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5d8a'/><path d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -27,6 +27,7 @@
       <a href="#docs">Docs</a>
       <a href="../api.html">API</a>
       <a href="https://github.com/motao123/rollcall/releases/latest">Releases</a>
+      <a href="https://github.com/motao123/rollcall/blob/main/ROADMAP.md">Roadmap</a>
       <a class="nav-cta" href="https://github.com/motao123/rollcall">GitHub</a>
     </nav>
   </div>
@@ -39,9 +40,9 @@
       <div>
         <p class="eyebrow">Self-hosted · Go standard library · Single binary</p>
         <h1>Lightweight fleet monitoring<br>with a read-only agent.</h1>
-        <p class="lead">Rollcall packs host metrics, service probes, alert de-duplication, an asset ledger and public status pages into one zero-dependency binary. Agents only collect and report — the panel can never push commands to your nodes.</p>
+        <p class="lead">Rollcall packs host metrics, service probes, alert de-duplication, an asset ledger and public status pages into one binary whose default build has zero third-party dependencies. Agents only collect and report — the panel can never push commands to your nodes.</p>
         <ul class="tag-row" aria-label="Highlights">
-          <li class="tag">Zero third-party dependencies</li>
+          <li class="tag">Zero third-party dependencies (default build)</li>
           <li class="tag">Read-only agent</li>
           <li class="tag">Embedded UI, no build chain</li>
           <li class="tag">MIT License</li>
@@ -73,7 +74,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2>Why Rollcall</h2>
-        <p>Nezha-style service probing plus Komari-style single-binary operations — without the "run commands on nodes" attack surface.</p>
+        <p>Service probing and single-binary operations, with a read-only agent that reports but never runs commands.</p>
       </div>
       <div class="card-grid">
         <article class="card">
@@ -82,9 +83,9 @@
           <span class="card-meta">Verifiable via dependency and symbol tables</span>
         </article>
         <article class="card">
-          <h3>Zero third-party dependencies</h3>
-          <p>Server, agent and tools use only the Go standard library; the frontend is embedded with <code>go:embed</code>. No bundler, no CDN, and <code>go build</code> works offline.</p>
-          <span class="card-meta">No require lines in go.mod</span>
+          <h3>Zero third-party dependencies in the default build</h3>
+          <p>The default binaries use only the Go standard library; the frontend is embedded with <code>go:embed</code>. No bundler, no CDN, and <code>go build</code> works offline. The optional SQLite variant (<code>-tags sqlite</code>, pure-Go <code>modernc.org/sqlite</code>) is the one exception.</p>
+          <span class="card-meta">The 19 indirect requirements in go.mod serve only the SQLite variant</span>
         </article>
         <article class="card">
           <h3>A complete loop for small fleets</h3>
@@ -99,21 +100,21 @@
     <div class="wrap">
       <div class="section-head">
         <h2>Features</h2>
-        <p>Everything essential lives inside the main binary — no external database or message queue.</p>
+        <p>Everything essential lives inside the main binary — no external database or message queue by default; the optional SQLite variant also compiles into a single binary.</p>
       </div>
       <div class="card-grid">
         <article class="card">
           <h3>Host monitoring</h3>
-          <p>CPU, memory/swap, load, per-mount disks, per-NIC traffic, disk I/O, TCP connections, process count, uptime and named temperature sensor details (chip + label); Docker container summaries on Linux cgroup v2 hosts (CPU%, memory vs limit, OOM kills); tiered 1m/5m/1h history with 1h–365d ranges.</p>
+          <p>CPU, memory/swap, load, per-mount disks and inodes, per-NIC traffic, disk I/O, TCP connections, process count, uptime, named temperature sensor details (chip + label), top 5 processes, conntrack, mdadm software RAID, PSI pressure, disk busy/await and per-core peak CPU; Docker container summaries on Linux cgroup v2 hosts (CPU%, memory vs limit, OOM kills); Windows core set + SMART with a prebuilt <code>rollcall-agent-windows-amd64.exe</code> since v1.79.0 (manual install); tiered 1m/5m/1h history with 1h–365d ranges.</p>
         </article>
         <article class="card">
           <h3>Service probes with assertions</h3>
-          <p>Server-side HTTP(S), TCP, DNS and ICMP (IPv4 + IPv6) probes. HTTP probes support custom methods, headers, a POST body, substring assertions and JSON dot-path existence/equality checks.</p>
+          <p>Nine server-side probe types: HTTP, HTTPS, TCP, DNS, ICMP (IPv4 + IPv6), NTP, TLS, domain expiry (RDAP) and SNMP v2c. HTTP probes support custom methods, headers, a POST body, substring assertions and JSON dot-path existence/equality checks.</p>
           <span class="card-meta">SSRF guard · per-hop redirect checks</span>
         </article>
         <article class="card">
-          <h3>Alerts with 18 notification channels</h3>
-          <p>Sustained-duration suppression, per-service targeting, certificate expiry, traffic quotas, trend prediction, silences and quiet hours, digests and escalation, persistent outbox retries, plus local notification plugins.</p>
+          <h3>Alerts with 21 notification channels</h3>
+          <p>Sustained-duration suppression, per-service targeting, certificate/domain expiry, traffic quotas, trend prediction, silences and quiet hours, digests and escalation, persistent outbox retries, plus local notification plugins.</p>
           <span class="card-meta">Telegram · Slack · Teams · Matrix · PagerDuty · Email · Webhook …</span>
         </article>
         <article class="card">
@@ -126,7 +127,7 @@
         </article>
         <article class="card">
           <h3>Backup and restore</h3>
-          <p>Encrypted in-panel backups, scheduled automatic backups, WebDAV or S3-compatible offsite sync; restore requires explicit confirmation, and a corrupt snapshot refuses to boot as an empty database.</p>
+          <p>Encrypted in-panel backups (format v3 carries aggregated 1m/5m/1h history; PBKDF2 + AES-256-GCM integrity), scheduled automatic backups, WebDAV or S3-compatible offsite sync; restore requires explicit confirmation and replaces configuration and history as a unit when the backup carries aggregated history, while corrupt or incompatible backups are rejected.</p>
         </article>
         <article class="card">
           <h3>Multi-vantage and push heartbeats</h3>
@@ -134,12 +135,12 @@
         </article>
         <article class="card">
           <h3>Automation interfaces</h3>
-          <p>Scoped API tokens, paginated <code>/api/v1</code> with public OpenAPI 3.0.3, Prometheus <code>/metrics</code>, CSV exports and a read-only MCP stdio server.</p>
+          <p>Scoped API tokens, paginated <code>/api/v1</code> with public OpenAPI 3.0.3, Prometheus <code>/metrics</code>, CSV exports and a read-only MCP server (11 tools): local stdio plus an optional remote <code>POST /mcp</code> (off by default, read <code>rct_</code> tokens only; no token-level IP allowlist — restrict access with a reverse proxy).</p>
           <a class="card-meta" href="../api.html">Open API Reference →</a>
         </article>
         <article class="card">
           <h3>Secure defaults</h3>
-          <p>Strict CSP with no inline scripts or styles, TOTP and Passkey, outbound SSRF guards, PBKDF2 admin credentials, Ed25519-signed releases and agent self-update rollback.</p>
+          <p>Strict CSP with no inline scripts or styles, TOTP and Passkey (owner and team members), outbound SSRF guards, PBKDF2 admin credentials, 32 release binaries + <code>SHA256SUMS</code> (Ed25519 release signatures for the 8 server binaries, public key <code>release.pub</code>; 41 release assets) and agent self-update rollback. The one-command installer verifies SHA-256 only (not Ed25519); remote MCP is off by default.</p>
         </article>
       </div>
     </div>
@@ -149,7 +150,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2>Quick start</h2>
-        <p>Official images are built by CI on every tag for <code>linux/amd64</code>, <code>linux/arm64</code> and <code>linux/arm/v7</code>.</p>
+        <p>Use the official image for a quick trial (<code>linux/amd64</code> / <code>linux/arm64</code> / <code>linux/arm/v7</code>); the one-command installer is recommended for Linux + systemd production.</p>
       </div>
       <div class="start-grid">
         <div class="step">
@@ -158,11 +159,18 @@
 <pre><code>docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
   -e ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars' \
   ghcr.io/motao123/rollcall:latest</code></pre>
-          <h3>2. Add your first node</h3>
+          <h3>2. One-command production install (Linux + systemd, recommended)</h3>
+          <p>Enforces <code>SHA256SUMS</code>/ELF/version, creates the <code>rollcall</code> user, keeps data in <code>/var/lib/rollcall</code> and config in <code>/etc/rollcall/rollcall.env</code>; prints a random 48-character initial password once and rolls back failed upgrades. It does not take over the legacy manual layout (see the operations runbook for migration).</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
+# Pin a version (example):
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+# Boundary: SHA-256 only (no Ed25519 check here); Linux + systemd only</code></pre>
+          <h3>3. Add your first node</h3>
           <p>Use <strong>Overview → ＋ Add node</strong> in the panel to get a one-line install command, run it on a Linux host, and watch the node come online within seconds.</p>
-          <h3>3. Or use Compose for persistent setups</h3>
+          <h3>4. Or use Compose for persistent setups</h3>
 <pre><code>export ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars'
 docker compose -f deploy/docker-compose.yml up -d</code></pre>
+          <p><strong>Windows nodes:</strong> download <code>rollcall-agent-windows-amd64.exe</code> from the release, verify it against <code>SHA256SUMS</code> and configure <code>agent.json</code> manually. It supports neither self-update/rollback nor the panel's <code>/agent/install.sh</code> one-line installer (see manual section 5.2).</p>
           <div class="btn-row">
             <a class="btn" href="https://github.com/motao123/rollcall/releases/latest">Download binaries</a>
             <a class="btn" href="https://github.com/motao123/rollcall/blob/main/README_EN.md">Full English guide</a>
@@ -174,6 +182,8 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
             <ul>
               <li>The container publishes port 19080 on host loopback only. For public access, terminate TLS in a reverse proxy or set <code>ROLLCALL_TLS_CERT</code> / <code>ROLLCALL_TLS_KEY</code>.</li>
               <li>Probes to loopback, private ranges and metadata addresses are denied by default; opt in with <code>ROLLCALL_ALLOW_PRIVATE_PROBES=1</code> when you really need internal targets.</li>
+              <li>The one-command installer listens on loopback by default and verifies SHA-256/ELF/version only; verify Ed25519 yourself with <code>release.pub</code> or use the upgrade script when needed.</li>
+              <li>Remote read-only MCP is off by default; when enabled it accepts only read tokens without admin scope, limits each token to 120 req/min and has no token-level IP allowlist (restrict access at the proxy or network layer).</li>
               <li>Ports, timezone, trusted proxies and backups are configurable via <code>ROLLCALL_*</code> environment variables; explicit CLI flags always win.</li>
             </ul>
           </div>
@@ -199,7 +209,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
         <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/README_EN.md">
           <span class="doc-lang">EN</span>
           <strong>English guide</strong>
-          <span>Positioning, features, architecture, Docker quick start, configuration reference and limitations</span>
+          <span>Positioning, features, architecture, Docker / one-command / manual installs, Windows Agent, MCP, configuration reference and limitations</span>
         </a>
         <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/README.md">
           <span class="doc-lang">中文</span>
@@ -214,17 +224,17 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
         <a class="doc-card" href="../docs/architecture.html">
           <span class="doc-lang">中文</span>
           <strong>Architecture</strong>
-          <span>Process boundaries, data flow, storage layout, route auth levels and verification matrix</span>
+          <span>Process boundaries, data flow, storage layout, route auth levels (incl. authMCP), 37 flags / 24 env vars and verification matrix</span>
         </a>
         <a class="doc-card" href="../docs/operations.html">
           <span class="doc-lang">中文</span>
           <strong>Operations runbook</strong>
-          <span>Deployment layout, upgrades and rollback, signing keys, backup/restore, accounts and tokens</span>
+          <span>Both deployment layouts and legacy migration, one-command upgrades, signing keys and rollback, backup/restore, accounts and tokens</span>
         </a>
         <a class="doc-card" href="../docs/themes.html">
           <span class="doc-lang">中文</span>
           <strong>Theme packs</strong>
-          <span>Public status page theme pack spec, the rollcall-theme CLI (init / validate / list), example theme and sharing conventions</span>
+          <span>Public status page theme pack spec, the rollcall-theme CLI (init / validate / list / search / install), example theme and the local registry (currently aurora-minimal only)</span>
         </a>
         <a class="doc-card" href="../docs/contributing.html">
           <span class="doc-lang">中文</span>
@@ -235,6 +245,11 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
           <span class="doc-lang">中文</span>
           <strong>Security policy</strong>
           <span>How to report vulnerabilities and the design boundaries of the read-only agent</span>
+        </a>
+        <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/ROADMAP.md">
+          <span class="doc-lang">EN</span>
+          <strong>Roadmap</strong>
+          <span>Public roadmap, ICP, decision gates and explicit non-goals</span>
         </a>
         <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/CHANGELOG.md">
           <span class="doc-lang">中文</span>
@@ -249,7 +264,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
 
 <footer class="footer">
   <div class="footer-inner">
-    <span>Rollcall · MIT License · Self-hosted fleet monitoring with zero third-party dependencies</span>
+    <span>Rollcall · MIT License · Self-hosted fleet monitoring with a zero-third-party-dependency default build</span>
     <nav aria-label="Footer">
       <a href="https://github.com/motao123/rollcall">GitHub</a>
       <a href="https://github.com/motao123/rollcall/issues">Issues</a>

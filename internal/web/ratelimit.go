@@ -382,6 +382,7 @@ func (s *Server) withAuthGuard(h http.Handler, routeOf func(*http.Request) (auth
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r, s.trustedProxies)
 		level, route := routeOf(r)
+		internal := isMCPInternalRequest(r.Context())
 		// 按「来源 IP + 路由鉴权级别」分桶：否则只读面板或 /metrics 的
 		// 正常轮询成功后，会把同一 IP 上针对 admin token 的失败计数一并
 		// 清零，攻击者每轮试 9 次再等一次正常请求即可无限重试。
@@ -414,11 +415,23 @@ func (s *Server) withAuthGuard(h http.Handler, routeOf func(*http.Request) (auth
 		s.auditTokenRead(r, route, rec.status, time.Since(start))
 		switch {
 		case rec.status == http.StatusUnauthorized:
+			if internal {
+				// MCP 工具被令牌路径白名单拒绝时返回 401；这是授权范围
+				// 而非凭据错误，不计入调用方 IP 的鉴权失败限速。
+				s.limiter.release(scope)
+				break
+			}
 			s.limiter.fail(scope)
 			log.Printf("鉴权失败 ip=%s level=%s method=%s path=%q", ip, level, r.Method, r.URL.Path)
 		case rec.status >= 200 && rec.status < 300 && level.protected():
 			// 只认 2xx：3xx 不代表鉴权通过（例如登录跳转），
 			// 用它清零会让攻击者在拿到重定向后继续重试。
+			if internal {
+				// 内部读取成功也不主动清零外部同 IP 的失败计数；
+				// 只归还本次在途名额，保持两条链路隔离。
+				s.limiter.release(scope)
+				break
+			}
 			s.limiter.succeed(scope)
 		default:
 			// 公开页 2xx、404/400、3xx 等都归还名额，只是不清零失败计数。

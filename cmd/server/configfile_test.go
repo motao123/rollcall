@@ -85,6 +85,7 @@ func newTestFlagSet() *flag.FlagSet {
 	fs.Int("backup-keep", envInt("ROLLCALL_BACKUP_KEEP", 14), "")
 	fs.Duration("backup-interval", envDuration("ROLLCALL_BACKUP_INTERVAL", 24*time.Hour), "")
 	fs.Bool("allow-private-probes", envBool("ROLLCALL_ALLOW_PRIVATE_PROBES", false), "")
+	fs.Bool("mcp-http", envBool("ROLLCALL_MCP_HTTP", false), "")
 	fs.Float64("cny-rate", 7.2, "")
 	fs.Bool("demo", false, "")
 	return fs
@@ -98,7 +99,7 @@ func clearTestEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
 		"ROLLCALL_ADDR", "ROLLCALL_BACKUP_KEEP", "ROLLCALL_BACKUP_INTERVAL",
-		"ROLLCALL_ALLOW_PRIVATE_PROBES", "ROLLCALL_CONFIG",
+		"ROLLCALL_ALLOW_PRIVATE_PROBES", "ROLLCALL_CONFIG", "ROLLCALL_MCP_HTTP",
 	} {
 		t.Setenv(k, "")
 	}
@@ -206,12 +207,69 @@ func TestApplyConfigFileErrors(t *testing.T) {
 
 // TestFlagEnvKeysSanity 防止 env 映射表被写成大写键名或漏掉常见项。
 func TestFlagEnvKeysSanity(t *testing.T) {
-	if len(flagEnvKeys) != 17 {
-		t.Fatalf("flagEnvKeys 应有 17 项（与 main.go 的环境变量映射同步），实际 %d", len(flagEnvKeys))
+	if len(flagEnvKeys) != 18 {
+		t.Fatalf("flagEnvKeys 应有 18 项（与 main.go 的环境变量映射同步），实际 %d", len(flagEnvKeys))
 	}
 	for k, env := range flagEnvKeys {
 		if !validConfigKey(k) || !strings.HasPrefix(env, "ROLLCALL_") {
 			t.Fatalf("映射不合法: %s -> %s", k, env)
 		}
+	}
+}
+
+// TestMCPHTTPConfigFlagAndEnv 锁定 -mcp-http 的默认关闭与三层优先级：
+// 显式命令行参数 > ROLLCALL_MCP_HTTP > 配置文件 > 内置默认值。
+func TestMCPHTTPConfigFlagAndEnv(t *testing.T) {
+	clearTestEnv(t)
+
+	// 默认关闭
+	fsDefault := newTestFlagSet()
+	if err := fsDefault.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if flagString(fsDefault, "mcp-http") != "false" {
+		t.Fatalf("-mcp-http 默认应关闭，实际 %s", flagString(fsDefault, "mcp-http"))
+	}
+
+	// 配置文件可开启
+	fsConfig := newTestFlagSet()
+	if err := fsConfig.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	cfgOn := writeConfig(t, "mcp-http = true\n")
+	if n, err := applyConfigFile(cfgOn, fsConfig); err != nil || n != 1 {
+		t.Fatalf("配置文件 mcp-http = true 应应用 1 项，实际 %d, err=%v", n, err)
+	}
+	if flagString(fsConfig, "mcp-http") != "true" {
+		t.Fatalf("配置文件应开启 mcp-http，实际 %s", flagString(fsConfig, "mcp-http"))
+	}
+
+	// 环境变量优先于配置文件（包括显式 false 覆盖文件里的 true）
+	t.Setenv("ROLLCALL_MCP_HTTP", "false")
+	fsEnv := newTestFlagSet()
+	if err := fsEnv.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if flagString(fsEnv, "mcp-http") != "false" {
+		t.Fatalf("ROLLCALL_MCP_HTTP=false 应生效，实际 %s", flagString(fsEnv, "mcp-http"))
+	}
+	if n, err := applyConfigFile(cfgOn, fsEnv); err != nil || n != 0 {
+		t.Fatalf("环境变量已设置时配置文件不应覆盖 mcp-http，实际应用 %d 项, err=%v", n, err)
+	}
+	if flagString(fsEnv, "mcp-http") != "false" {
+		t.Fatalf("环境变量应优先于配置文件，实际 %s", flagString(fsEnv, "mcp-http"))
+	}
+
+	// 显式命令行参数优先于环境变量与配置文件
+	t.Setenv("ROLLCALL_MCP_HTTP", "true")
+	fsCLI := newTestFlagSet()
+	if err := fsCLI.Parse([]string{"-mcp-http=false"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := applyConfigFile(cfgOn, fsCLI); err != nil || n != 0 {
+		t.Fatalf("显式参数已设置时配置文件不应覆盖 mcp-http，实际应用 %d 项, err=%v", n, err)
+	}
+	if flagString(fsCLI, "mcp-http") != "false" {
+		t.Fatalf("显式 -mcp-http=false 应优先，实际 %s", flagString(fsCLI, "mcp-http"))
 	}
 }

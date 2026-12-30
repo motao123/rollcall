@@ -2,6 +2,11 @@ BINARY_SERVER := rollcall-server
 BINARY_AGENT  := rollcall-agent
 BINARY_SIGN   := rollsign
 
+# 发布二进制总数：32 = Linux 服务端/工具 5×4（server / mcp / vantage / theme / rollsign）
+# + SQLite 变体 server-sqlite ×4 + Agent ×8（Linux ×4 + macOS ×2 + FreeBSD ×1 + Windows ×1）。
+# 新增/移除产物时，与 linux 目标、SHA256SUMS 列表和 CI 的行数断言一起更新。
+RELEASE_BINARIES := 32
+
 # 版本号注入：优先使用环境变量 VERSION，否则取 git 描述。
 # 用 ifeq 而不是 ?=：?= 是递归赋值，每次展开都会重新执行 git describe。
 ifeq ($(origin VERSION),undefined)
@@ -48,10 +53,18 @@ GOOS=linux GOARCH=$(3) CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags
 endef
 
 # $(1)=产物名  $(2)=命令目录  $(3)=架构  $(4)=目标系统（darwin / freebsd）
-# 非 Linux 目前只发布 Agent（v1.73.0 起 macOS / FreeBSD 核心采集可用）。
+# 非 Linux 目前只发布 Agent：macOS / FreeBSD 用本宏，Windows 用 cross_build_windows。
 define cross_build_os
 GOOS=$(4) GOARCH=$(3) CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS_CROSS)" \
 	-o dist/$(1)-$(4)-$(3) ./cmd/$(2)
+endef
+
+# Windows Agent：唯一的 .exe 产物，文件名必须保留 .exe 后缀（下载后可直接运行）。
+# 构建参数与其它交叉产物一致（CGO_ENABLED=0 / -trimpath / -buildvcs=false / VERSION ldflags）。
+# $(1)=产物名  $(2)=命令目录  $(3)=架构
+define cross_build_windows
+GOOS=windows GOARCH=$(3) CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS_CROSS)" \
+	-o dist/$(1)-windows-$(3).exe ./cmd/$(2)
 endef
 
 # SQLite 变体：同一服务端加 -tags sqlite（modernc.org/sqlite，纯 Go 无 CGO），
@@ -65,7 +78,7 @@ endef
 # 发行签名私钥路径（仅 `make sign-release` 使用；私钥绝不能提交）
 ROLLSIGN_KEY ?=
 
-.PHONY: all server agent rollsign sqlite linux sign-release clean clean-data demo fmt vet test
+.PHONY: all server agent rollsign sqlite linux windows-agent sign-release clean clean-data demo fmt vet test
 
 all: server agent rollsign
 
@@ -82,13 +95,15 @@ rollsign:
 sqlite:
 	go build -tags sqlite -trimpath -buildvcs=false -ldflags "$(VERSION_FLAG)" -o $(BINARY_SERVER)-sqlite ./cmd/server
 
-# 交叉编译到 Linux。
+# 交叉编译全部发布产物：Linux（server/sqlite/mcp/vantage/theme/rollsign）+ Linux/macOS/FreeBSD/Windows Agent。
+# 目标名沿用 linux（CI 与文档都调用 make linux）；Windows Agent（.exe）也在此一并产出。
 # 先清空 dist：否则上一轮/其它目标的旧产物会混进发布包。
-# 所有架构都由 cross_build 生成，避免手写多行时漏掉某个组合
+# 所有产物都由 cross_build 系列宏生成，避免手写多行时漏掉某个组合
 # （此前 rollsign 只出了 amd64，arm64 节点上无法签发清单）。
 # SHA256SUMS 必须逐个列出全部产物：写成 rollcall-* 会漏掉 rollsign-linux-*
 # 与 rollcall-mcp-linux-*，而 rollsign 正是签发 Agent 更新清单的工具 ——
 # 分发渠道被篡改时，最先该被校验和发现的恰恰是它。
+# Windows Agent 是唯一的 .exe，单独用 rollcall-agent-windows-*.exe 列出。
 linux:
 	rm -rf dist
 	mkdir -p dist
@@ -107,6 +122,7 @@ linux:
 	$(call cross_build_os,rollcall-agent,agent,amd64,darwin)
 	$(call cross_build_os,rollcall-agent,agent,arm64,darwin)
 	$(call cross_build_os,rollcall-agent,agent,amd64,freebsd)
+	$(call cross_build_windows,rollcall-agent,agent,amd64)
 	$(call cross_build,rollcall-mcp,mcp,amd64)
 	$(call cross_build,rollcall-mcp,mcp,arm64)
 	$(call cross_build,rollcall-mcp,mcp,arm)
@@ -125,11 +141,19 @@ linux:
 	$(call cross_build,rollsign,rollsign,386)
 	# 先写临时文件再原子替换：`> SHA256SUMS` 会在 sha256sum 报错（产物缺失）
 	# 之前就把上一次的校验和截断，留下一个空文件却仍然继续往下走。
-	@cd dist && sha256sum rollcall-server-linux-* rollcall-server-sqlite-linux-* rollcall-agent-linux-* rollcall-agent-darwin-* rollcall-agent-freebsd-* rollcall-mcp-linux-* rollcall-vantage-linux-* rollcall-theme-linux-* rollsign-linux-* > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS
+	@cd dist && sha256sum rollcall-server-linux-* rollcall-server-sqlite-linux-* rollcall-agent-linux-* rollcall-agent-darwin-* rollcall-agent-freebsd-* rollcall-agent-windows-*.exe rollcall-mcp-linux-* rollcall-vantage-linux-* rollcall-theme-linux-* rollsign-linux-* > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS
+	# 生成后自检行数：产物清单与断言不同步时 make linux 先红，而不是等只在 tag 上跑的 CI。
+	@test "$$(wc -l < dist/SHA256SUMS)" -eq $(RELEASE_BINARIES) || { echo "SHA256SUMS 应为 $(RELEASE_BINARIES) 行（$(RELEASE_BINARIES) 个二进制），实际 $$(wc -l < dist/SHA256SUMS) 行；请同步 linux 目标、SHA256SUMS 列表与本断言"; exit 1; }
 	@ls -lh dist/
 	@cat dist/SHA256SUMS
 
+# 只构建 Windows Agent（本地快速验证 .exe 用）；完整发布仍走 make linux。
+windows-agent:
+	mkdir -p dist
+	$(call cross_build_windows,rollcall-agent,agent,amd64)
+
 # 为 dist/ 中的服务端二进制（标准 4 个 + SQLite 变体 4 个）生成 Ed25519 发行签名（<文件>.sig）。
+# Agent（含 Windows .exe）不签发行签名：Agent 自更新走清单签名，发布包只有这 8 个 .sig。
 # 先执行 make linux VERSION=v1.14.0，再在签名机上：
 #   make sign-release ROLLSIGN_KEY=/root/rollcall-release.key VERSION=v1.14.0
 # 私钥只留在签名机；公钥安装到控制端 /etc/rollcall/release.pub。
@@ -143,6 +167,8 @@ sign-release: rollsign
 		./$(BINARY_SIGN) sign-release -key "$(ROLLSIGN_KEY)" -version "$(VERSION)" \
 			-file dist/rollcall-server-sqlite-linux-$$arch -out dist/rollcall-server-sqlite-linux-$$arch.sig || exit 1; \
 	done
+	@test "$$(ls dist/*.sig 2>/dev/null | wc -l)" -eq 8 || { echo "dist/ 应恰好有 8 个服务端 .sig（server ×4 + server-sqlite ×4）；Agent（含 Windows）不签发行签名"; exit 1; }
+	@echo "已生成 8 个服务端 .sig；Agent（含 rollcall-agent-windows-amd64.exe）未签发行签名。"
 
 # -demo 模式会忽略 -data 并改用临时目录，这里不再传 -data。
 demo: server

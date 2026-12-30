@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/motao123/rollcall/internal/model"
@@ -28,6 +29,7 @@ const (
 
 // tokenReadAuditor 记住每个（令牌, 路由）上次记录的时刻。
 type tokenReadAuditor struct {
+	mu   sync.Mutex
 	seen map[string]int64
 }
 
@@ -40,6 +42,8 @@ func (a *tokenReadAuditor) allow(key string, now int64) bool {
 	if a == nil {
 		return false
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if prev, ok := a.seen[key]; ok && now-prev < tokenAuditWindowSec {
 		return false
 	}
@@ -75,6 +79,11 @@ func (s *Server) auditTokenRead(r *http.Request, route string, status int, dur t
 	}
 	// SSE 是长连接，连接存活时间没有意义；而且它本来也不会被 MCP 使用。
 	if isStreamRoute(route) {
+		return
+	}
+	// /mcp 的 POST 工具调用由 mcp.call 单独审计；GET /mcp 只是 405 探测，
+	// 不该在 api.read 里留下「读过 /mcp」的误导记录。
+	if route == "/mcp" {
 		return
 	}
 	t, ok := s.matchAPIToken(r)

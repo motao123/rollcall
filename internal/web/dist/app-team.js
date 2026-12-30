@@ -3,7 +3,7 @@ import { tr } from './app-i18n.js';
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  *
  * 仅主账号可见（设置 → 账号安全 → 团队成员）：新建 / 编辑 / 重置密码 / 删除。
- * 团队成员走独立密码登录（无 TOTP / Passkey），角色决定权限边界（服务端强制）：
+ * 团队成员走独立密码登录（可自助启用 TOTP / Passkey），角色决定权限边界（服务端强制）：
  *   admin    除主账号安全与团队成员管理外的全部管理权限
  *   operator 只读 + 告警确认/静默、通知重试、维护窗口、人工事件
  *   viewer   仅只读仪表盘
@@ -35,7 +35,7 @@ function teamFormHTML(m, options) {
       ${selectField(tr("角色"), 'role', m ? m.role : 'viewer', options || ROLE_OPTIONS)}
       ${editing
     ? `${tr("<div class=\"field\"><span class=\"field-label\">状态</span>\n          <label class=\"check\"><input type=\"checkbox\" name=\"disabled\" ")}${m && m.disabled ? 'checked' : ''}${tr("><span>禁用该账号（立即无法登录，旧会话失效）</span></label>\n        </div>")}`
-    : field(tr("初始密码 *"), 'password', '', { type: 'password', required: true, placeholder: tr("至少 10 位"), hint: tr("成员首次登录用；之后可在列表中重置") })}
+    : field(tr("初始密码 *"), 'password', '', { type: 'password', required: true, placeholder: tr("至少 12 位"), hint: tr("成员首次登录用；之后可在列表中重置") })}
     </div>
     ${editing ? tr("<p class=\"field-hint\">修改角色、邮箱或禁用状态后，该成员已登录的会话立即失效，需要用新角色重新登录。</p>") : ''}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">")}${editing ? tr("保存修改") : tr("创建成员")}</button>
     </div>
@@ -83,7 +83,7 @@ function openTeamUserDialog(member, options) {
 // openTeamPasswordDialog 为成员重置密码（提交后旧会话立即失效）。
 function openTeamPasswordDialog(member) {
   const dlg = openDialog(`${tr("重置密码：")}${member.username}`, `<form id="teamPwdForm" class="form-stack">
-    ${field(tr("新密码 *"), 'password', '', { type: 'password', required: true, placeholder: tr("至少 10 位"), hint: tr("保存后该成员已登录的会话立即失效，需用新密码重新登录") })}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">重置密码</button>\n    </div>\n  </form>")}`);
+    ${field(tr("新密码 *"), 'password', '', { type: 'password', required: true, placeholder: tr("至少 12 位"), hint: tr("保存后该成员已登录的会话立即失效，需用新密码重新登录") })}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"submit\">重置密码</button>\n    </div>\n  </form>")}`);
   const form = dlg.querySelector('#teamPwdForm');
   form.onsubmit = async (ev) => {
     ev.preventDefault();

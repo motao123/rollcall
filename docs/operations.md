@@ -6,17 +6,72 @@
 
 ## 1. 部署布局
 
+Rollcall 当前有两种服务端布局，**不要混用**：
+
+- **一键安装布局（v1.79.0+，推荐）**：由 `deploy/rollcall-install.sh`（Linux + systemd）创建并管理；
+- **手工 / legacy 布局**：当前既有生产多数仍使用 `deploy/rollcall-server.service`、`/opt/rollcall/data` + `/etc/rollcall/server.env` 的布局，继续支持，但一键安装脚本**不会自动接管**。
+
+### 1.1 一键安装布局（v1.79.0+，推荐）
+
+| 项目 | 默认位置 | 说明 |
+|---|---|---|
+| 服务端二进制 | `/opt/rollcall/rollcall-server` | root:root 0755；升级时旧版本备份为 `/opt/rollcall/rollcall-server.prev`（自动回滚用） |
+| 服务端数据 | `/var/lib/rollcall` | rollcall:rollcall 0700；`state.json`、`history.json`、`series/<id>.json.gz` + `.log`、`audit.jsonl`、`admin.token`、`admin-user.json` / `team-users.json`、`session.key`、`themes/` 等（敏感文件 0600） |
+| 配置文件 | `/etc/rollcall/rollcall.env` | root:root 0600；首次安装生成，**已存在不覆盖**；systemd `EnvironmentFile` |
+| 初始密码 | `/etc/rollcall/rollcall.env` 的 `ROLLCALL_ADMIN_PASSWORD` | 首次安装随机生成 48 位并**只打印一次**；安装前可用 `ROLLCALL_ADMIN_PASSWORD` 指定（≥12 位）。建号后应修改并清空该行 |
+| 服务端单元 | `/etc/systemd/system/rollcall-server.service` | `User=rollcall`；`EnvironmentFile=/etc/rollcall/rollcall.env`；`ExecStart=/opt/rollcall/rollcall-server`；`ReadWritePaths=/var/lib/rollcall`；替换下的旧单元备份为 `/etc/rollcall/rollcall-server.service.bak` |
+| 安装互斥锁 | `/run/rollcall-install.lock` | 并发安装/升级互斥；异常遗留按 pid/启动时间回收 |
+
+Agent 的二进制、配置、systemd 单元与分发目录在两种布局下相同（见 1.2 的下半表）。判断当前服务端布局：看 `rollcall-server.service` 是否使用 `EnvironmentFile=/etc/rollcall/rollcall.env` 且数据目录为 `/var/lib/rollcall`（或迁移时显式设置的 `ROLLCALL_DATA`）。
+
+### 1.2 手工 / legacy 布局（既有部署保留）
+
 | 项目 | 默认位置 | 说明 |
 |---|---|---|
 | 服务端二进制 | `/opt/rollcall/rollcall-server` | systemd 单元 `rollcall-server.service` |
-| 服务端数据 | `/opt/rollcall/data` | `state.json`（主快照）、`history.json`（分层历史）、`admin.token`（自动化令牌）、`admin-user.json`（面板账号 PBKDF2 哈希）、`session.key`（会话签名密钥），权限 0600 |
+| 服务端数据 | `/opt/rollcall/data` | `state.json`（主快照）、`history.json`（分层历史）、`series/<id>.json.gz` + `.log`（历史基础分片与追加日志）、`audit.jsonl`（审计）、`admin.token`（自动化令牌）、`admin-user.json` / `team-users.json`（主账号与成员凭据）、`session.key`（会话签名密钥）、`themes/`（主题包）等；敏感文件权限 0600 |
 | 初始密码 | `/opt/rollcall/data/initial-admin-password.txt` | 仅在未提供初始密码时生成（0600）；首次成功登录后自动删除 |
-| 服务端单元 | `/etc/systemd/system/rollcall-server.service` | 以 `rollcall` 用户运行 |
+| 服务端单元 | `/etc/systemd/system/rollcall-server.service` | 由 `deploy/rollcall-server.service` 安装，以 `rollcall` 用户运行；`ExecStart` 显式带 `-addr` / `-data`，参数可用 drop-in 调整 |
+| 配置（可选） | `/etc/rollcall/server.env` | 手工创建，经 drop-in `EnvironmentFile=-/etc/rollcall/server.env` 引入 |
 | Agent 二进制 | `/usr/local/bin/rollcall-agent` | systemd 单元 `rollcall-agent.service` |
 | Agent 配置 | `/etc/rollcall/agent.json` | `root:rollcall-agent 0640` |
 | Agent 单元 | `/etc/systemd/system/rollcall-agent.service` | 以 `rollcall-agent` 用户运行 |
-| Agent 分发目录 | `/opt/rollcall/agent` | 仅启用 `-agent-dir` 时存在；含 amd64/arm64/arm/386 二进制，供一键安装与升级下载 |
-| TLS 证书（v1.29.0+） | `/etc/rollcall/tls/` | **当前生产（2026-10-26 起）已改由 Caddy 终止 TLS**（ACME 自动签发续期，见 7.6 末尾），本目录证书与 `tls.conf` drop-in 已移除（恢复内置 TLS 见该节回滚说明） |
+| Agent 分发目录 | `/opt/rollcall/agent` | 仅启用 `-agent-dir` 时存在；含 amd64/arm64/arm/386 二进制，供 Linux 一键安装与升级下载（**不含** Windows `.exe`） |
+| TLS 证书（v1.29.0+） | `/etc/rollcall/tls/` | **legacy 生产（2026-10-26 起）已改由 Caddy 终止 TLS**（ACME 自动签发续期，见 7.6 末尾），本目录证书与 `tls.conf` drop-in 已移除（恢复内置 TLS 见该节回滚说明） |
+
+### 1.3 旧手工布局迁移（零拷贝或保留 legacy）
+
+一键安装脚本在改动任何文件前会拒绝以下旧布局：
+
+- 仅有 `/etc/rollcall/server.env`、没有 `/etc/rollcall/rollcall.env`；
+- `/opt/rollcall/data` 非空，而 `ROLLCALL_DATA` 未指向它且新数据目录为空。
+
+**选项 A：保留 legacy（风险最低）**
+
+不运行 `rollcall-install.sh`，继续使用现有 `/opt/rollcall/data`、`/etc/rollcall/server.env`、drop-in 与 `deploy/rollcall-server.service`。升级用 `deploy/rollcall-server-upgrade.sh`（配置 `/etc/rollcall/release.pub` 后强制 Ed25519 验签）或手工替换；本文其余章节未特别注明时，`/opt/rollcall/data`、`server.env` 等路径均指此 legacy 布局。
+
+**选项 B：零拷贝迁移到一键安装布局（数据留在 `/opt/rollcall/data`，不搬历史）**
+
+1. 备份 `/etc/rollcall/server.env`、`deploy` 单元与 `/etc/systemd/system/rollcall-server.service.d/`、数据目录。
+2. 新建 `/etc/rollcall/rollcall.env`（0600），至少设置 `ROLLCALL_DATA=/opt/rollcall/data`，并把旧 `server.env` 与旧 `ExecStart`/drop-in 中的参数迁成 `ROLLCALL_*` 等价变量（管理员、反代/面板地址/时区、TLS、`ROLLCALL_AGENT_DIR`、`ROLLCALL_ALLOW_PRIVATE_*`、`ROLLCALL_UPDATE_CHECK` 等）。`ROLLCALL_ADMIN_PASSWORD` 在账号已创建后不会重置密码，确认可登录后建议清空该行；`-save-interval` / `-probe-interval` / `-cny-rate` 等无环境变量映射的 flag 继续用 drop-in 或 TOML 配置。
+
+   ```bash
+   sudo install -d -m 0755 /etc/rollcall
+   sudo sh -c 'umask 077; cat > /etc/rollcall/rollcall.env' <<'EOF'
+   ROLLCALL_DATA=/opt/rollcall/data
+   ROLLCALL_ADMIN_USER=admin
+   ROLLCALL_ADMIN_EMAIL=you@example.com
+   ROLLCALL_TRUSTED_PROXIES=127.0.0.1/32
+   ROLLCALL_PANEL_LINK=https://monitor.example.com
+   # 其余旧参数按需迁移为 ROLLCALL_* 等价变量
+   EOF
+   ```
+
+3. 检查 `/etc/systemd/system/rollcall-server.service.d/`。新单元已经包含 `EnvironmentFile=/etc/rollcall/rollcall.env` 与 `ExecStart=/opt/rollcall/rollcall-server`；旧 drop-in 若用 `ExecStart=` 覆盖参数（`-addr` / `-data` / `-agent-dir` / `-allow-private-*` 等），建议把这些参数迁入 `rollcall.env` 后删除该覆盖；仅设置 `LimitNOFILE` 等资源限制的 drop-in 可保留。
+4. 运行 `sudo sh deploy/rollcall-install.sh --version v1.79.0`。脚本识别到已有 `/etc/rollcall/rollcall.env`、读取 `ROLLCALL_DATA=/opt/rollcall/data`，安装新二进制和新单元（旧单元备份为 `/etc/rollcall/rollcall-server.service.bak`），启动并等待 `/readyz`；失败自动回滚 `.prev`。
+5. 确认节点、历史、成员与登录都正常后，再删除旧的 `/etc/rollcall/server.env` 和不再需要的 `ExecStart` 覆盖。`/opt/rollcall/data` 保持原位；不要同时运行两套实例。
+
+> 一键安装脚本**不会改写或导入** `/etc/rollcall/server.env`，**不会搬迁** `/opt/rollcall/data`，也不会合并旧 drop-in；以上迁移必须人工完成。**选项 C（非零拷贝）**：停服并把 `/opt/rollcall/data` 复制到 `/var/lib/rollcall`（`chown -R rollcall:rollcall`、`chmod 0700`）后按全新一键安装执行；保留旧目录作为回退。
 
 ### 容量基线
 
@@ -27,9 +82,9 @@
 | >40 节点 / 更短 interval | 2 vCPU | 4GB+ | 按实测 | 先用满环数据压测，再评估拆分实例 |
 
 内存必须按**满环稳态**估算：空环会低估一个数量级，原始点约 5–9MB/节点。
-磁盘占用主要由 `history.json` 与快照频率决定，长期运行建议给 `data/` 单独挂载数据盘，
+磁盘占用主要由 `history.json`、`series/`（基础分片 + 追加日志）与备份保留份数决定，长期运行建议给 `data/` 单独挂载数据盘，
 并监控 `data/` 体积与 `/readyz`（数据目录不可写会直接返回 503）。
-仓库内 `bench/bench_steady.py` 可复现完整数据，README「十、容量基线」有 Linux 实测表。
+仓库内 `bench/bench_steady.py` 可复现完整数据，[功能手册](manual.md)「十、容量基线」有 Linux 实测表（其中写入成本按历史口径标注，当前写入路径见该节）。
 
 查看状态与日志：
 
@@ -43,9 +98,29 @@ journalctl -u rollcall-agent -n 100 --no-pager
 
 ## 2. 版本与升级
 
+### 一键安装 / 升级（v1.79.0+，推荐）
+
+Linux + systemd 生产环境优先使用 `deploy/rollcall-install.sh`。首次安装与升级是同一条命令：
+
+```bash
+# 最新 Release
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
+# 固定版本（示例 v1.79.0）
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+# 查看全部选项与安装期环境变量
+sh deploy/rollcall-install.sh --help
+```
+
+- 行为：下载指定/最新 Release 的 `rollcall-server-linux-<arch>`，强制校验 `SHA256SUMS` 对应条目、ELF 魔数与 `-version`；创建 `rollcall` 用户；安装 `/opt/rollcall/rollcall-server`、`/etc/rollcall/rollcall.env`（0600，已存在不覆盖）、内嵌加固 systemd 单元（`EnvironmentFile=/etc/rollcall/rollcall.env`、`ExecStart=/opt/rollcall/rollcall-server`、`ReadWritePaths=<数据目录>`）；启动/重启并等待 `/readyz` 返回 200 且版本一致。
+- 首次安装生成 48 位随机管理员密码并只打印一次；安装期可用 `ROLLCALL_ADMIN_PASSWORD` 指定（≥12 位）。升级保留数据与 env，旧二进制备份为 `/opt/rollcall/rollcall-server.prev`；启动/健康检查失败自动回滚并重启旧版（原本在运行）；首次安装失败停止并禁用服务。相同版本重跑不下载、不替换；已有 env 不覆盖。升级/回滚细节以脚本 `--help` 输出为准。
+- **边界**：脚本只强制 SHA-256、ELF 与 `-version`，**不验 Ed25519 发行签名**；需要验签请用 `release.pub` 自行核对 `.sig`，或使用下方 `deploy/rollcall-server-upgrade.sh`。只支持 root + Linux + systemd（不支持 macOS / Windows / 无 systemd 容器）；旧布局不会自动迁移，见 1.3。
+- 升级失败排查：`journalctl -u rollcall-server -n 100 --no-pager`；脚本失败时会打印服务状态与日志尾部。`ROLLCALL_DOWNLOAD_TIMEOUT`（默认 600s）、`ROLLCALL_HEALTH_TIMEOUT`（默认 30s）可按链路/机器速度调整。
+
+以下为**手工 / legacy 布局**的构建、下载与升级流程。
+
 ```bash
 # 构建时注入版本号（默认取 git describe）
-make linux VERSION=v1.13.1
+make linux VERSION=v1.79.0
 (cd dist && sha256sum -c SHA256SUMS)
 # 或直接使用：
 ./rollcall-server -version
@@ -55,7 +130,7 @@ make linux VERSION=v1.13.1
 不想在目标机上装 Go，也可以直接取 CI 随 tag 发布的预编译产物（`v1.10.5` 起）：
 
 ```bash
-VERSION=v1.13.1; ARCH=amd64
+VERSION=v1.79.0; ARCH=amd64
 BASE="https://github.com/motao123/rollcall/releases/download/${VERSION}"
 curl -fsSLO "$BASE/rollcall-server-linux-$ARCH"
 curl -fsSLO "$BASE/rollcall-agent-linux-$ARCH"
@@ -95,23 +170,30 @@ curl -fsS http://127.0.0.1:19080/readyz
 `deploy/rollcall-server-upgrade.sh` 封装了「校验 → 备份 `.prev` → 原子替换 → 重启 → 健康检查 → 失败自动回滚」。
 v1.14 起，配置了发行公钥的实例会在替换前强制校验 Ed25519 发行签名。
 
-**一次性配置发行签名**（签名机与控制端分开）：
+**一次性配置发行签名**（签名机与控制端分开）：官方 Release 的 8 个服务端二进制由项目离线私钥签名，
+公钥在仓库根 [`release.pub`](../release.pub)（`Kio4NqDhZtaBmIeOsopAG1s7G315DVhR3AkGhXaZYmQ=`）。
 
 ```bash
-# 签名机：生成独立的发行密钥（不要复用 Agent 更新私钥，也不要把私钥放到控制端）
+# 控制端：安装官方公钥与本机验签工具
+sudo install -d -m 0755 /etc/rollcall
+sudo install -m 0644 release.pub /etc/rollcall/release.pub
+sudo install -m 0755 rollsign-linux-amd64 /opt/rollcall/rollsign
+# rollsign 取同一 Release 的 rollsign-linux-<arch>，也可用 make rollsign 自建
+```
+
+只有自建并自签发行包时才需要生成独立密钥并签名（官方 Release 已由项目密钥签好，无需重签）：
+
+```bash
+# 签名机（不要放在被监控节点，也不要复用 Agent 更新私钥）
 make rollsign
 ./rollsign keygen -out /root/rollcall-release.key
 ./rollsign pubkey -key /root/rollcall-release.key -out /root/rollcall-release.pub
 
 # 构建并签名服务端产物；-version 必须与 VERSION 完全一致（含 v 前缀）
-make linux VERSION=v1.15.0
-make sign-release ROLLSIGN_KEY=/root/rollcall-release.key VERSION=v1.15.0
-# 生成 dist/rollcall-server-linux-<arch>.sig，与对应二进制一起分发
-
-# 控制端：安装公钥与本机验签工具
-sudo install -d -m 0755 /etc/rollcall
-sudo install -m 0644 rollcall-release.pub /etc/rollcall/release.pub
-sudo install -m 0755 rollsign-linux-amd64 /opt/rollcall/rollsign
+make linux VERSION=vX.Y.Z
+make sign-release ROLLSIGN_KEY=/root/rollcall-release.key VERSION=vX.Y.Z
+# 只为 8 个服务端二进制生成 dist/rollcall-server-linux-<arch>.sig 与
+# dist/rollcall-server-sqlite-linux-<arch>.sig；Agent 与工具不签发行签名
 ```
 
 装好公钥后**升级流程会变**，先确认这两点再动手：
@@ -119,7 +201,7 @@ sudo install -m 0755 rollsign-linux-amd64 /opt/rollcall/rollsign
 - 每次升级必须带 `--signature`（签名文件随发布页提供，或自己用 `make sign-release` 生成）；
   忘带会直接失败，`--allow-unsigned` 也会因为"与公钥冲突"被拒绝 —— 这是设计如此
 - 每次发版都要同步维护签名：CI 只产二进制与 `SHA256SUMS`，`.sig` 只能在签名机上生成，
-  **私钥丢了就只能换一把新的公钥**（旧签名全部失效，需重新分发 `release.pub`）
+  **私钥丢了就只能换一把新的公钥**（旧签名全部失效，需重新分发 `release.pub`）；当前发行公钥见仓库根 `release.pub`
 - **发版时序（v1.21.0 起已由 CI 保障，仍建议遵守）**：先推 tag 等流水线全绿，再由签名机
   `gh release create/upload` 上传本地构建 + `.sig`。签名机构建与 CI 构建可能字节不同
   （Go 版本差异），CI 一旦 `--clobber` 覆盖已签名的二进制，release 上就会出现
@@ -226,15 +308,24 @@ sudo install -m 0755 dist/rollcall-agent-linux-{amd64,arm64,arm,386} \
                         /opt/rollcall/agent/
 ```
 
+**Windows Agent（手动升级，v1.79.0+）**：`/agent/install.sh`、`-agent-dir` 分发与自更新均只覆盖 Linux Agent。
+Windows Agent（`rollcall-agent-windows-amd64.exe`）需要从 Release 重新下载、用 `SHA256SUMS` 中该文件行校验 SHA-256，
+停止正在运行的 Agent 后替换 `.exe` 并重启（计划任务/服务包装器/前台），保留 `agent.json`；
+它没有自更新、`.prev` 自动回滚或 Windows 服务安装器，也不签发行签名。面板的「可升级」提示出现时按此手动处理。
+
 ### 快照版本与回滚
 
-`state.json` 带 `schemaVersion`（当前为 4；v4 新增续费记录、API 令牌摘要、活动事件、
-到期提醒记录与流量周期；v3 起历史聚合存放在独立的 `history.json`），
-`history.json` 自带独立版本号（当前为 2；schema 2 为聚合桶增加内存/磁盘绝对用量总和，
-v1.7 可直接读取 schema 1 并自动补齐）。旧程序遇到更高版本时会：
+`state.json` 带 `schemaVersion`（当前为 5；v4 新增续费记录、API 令牌摘要、活动事件、
+到期提醒记录与流量周期，v5 把探测历史改为独立的 `ServiceSample`（ts/lat/ok/cert）；
+v3 起历史聚合存放在独立的 `history.json`），
+`history.json` 自带独立版本号（当前为 4；schema 2 为聚合桶增加内存/磁盘绝对用量总和，
+schema 3（v1.37.0）增加 CPU 直方图，schema 4（v1.39.1）改用两端加密的档位边界并在加载时丢弃旧直方图，
+保留均值/峰值与用量；旧 schema 1 可直接读取并自动补齐）。
 
-1. 把文件改名为 `state.json.newer-<时间>` / `history.json.newer-<时间>`；
-2. 拒绝启动并在日志中说明需要升级服务端。
+服务端遇到更高版本时会拒绝启动并在日志中说明需要升级服务端；处理方式不同：
+
+1. `state.json` 会被改名隔离为 `state.json.newer-<时间>`，然后拒绝启动；
+2. `history.json` **不会改名**，而是保留文件并在每次启动时拒绝加载，直到升级服务端——避免改名后第二次启动从 24h 原始点重建、永久覆盖新版历史。
 
 因此**回滚旧二进制前，必须先恢复升级前备份的两份文件**，否则旧程序会拒绝载入新格式数据：
 
@@ -399,13 +490,18 @@ sudo systemctl start rollcall-server
 
 ### 面板内加密备份（v1.10+；v1.42.0 起含监控历史）
 
-「设置 → 备份」导出加密备份：节点台账、服务、规则、通知通道、状态页、主题、
-续费记录、令牌摘要，**v1.42.0 起另含聚合监控历史**（365 天可用率/负载曲线，
-格式 v3，`HistoryGz`）。文件用 PBKDF2-SHA256 + AES-256-GCM 加密，响应同时返回
-`size` 与 `sha256`。建议在每次大改配置前导出一份并离线保存。
+「设置 → 备份」导出加密备份（格式 **v3**）：节点台账、服务、规则、静默、续费记录、
+设置（含通知、外观主题、状态页、异地备份与 OIDC/SAML 等配置）、节点上报令牌，
+**v1.42.0 起另含聚合监控历史**（365 天可用率/负载曲线，`HistoryGz`）。文件用
+PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM 加密，文件头（magic、迭代数、盐）
+作为附加认证数据参与 GCM 校验——密码错误或密文被篡改都会在解密时被拒绝。导出响应返回
+`filename`、`size` 与 `checksum`（密文 SHA-256 前 8 字节，16 位十六进制；它不是签名，
+完整性由 GCM 保证）。建议在每次大改配置前导出一份并离线保存。
 
-还原语义（v3）：配置与历史**整体替换**为备份时间点的状态；原始 24h 环形不在
-备份内，恢复后 24 小时内随上报自愈；告警记录与通知队列不在备份内。
+还原语义（v3）：配置与聚合历史**整体替换**为备份时间点的状态（备份不含 `HistoryGz` 时历史保持现状）；
+原始 24h 环形不在备份内，恢复后 24 小时内随上报自愈。
+**不在备份内**：告警记录、通知队列、审计日志、管理员与团队成员凭据（`admin-user.json` /
+`team-users.json`）、管理令牌、`rct_` API 令牌、`session.key` 与主题包文件（`themes/`）。
 v2 及更早的备份仍只覆盖配置（历史保持还原目标的现状）。历史快照 schema 高于
 当前服务端时，整个导入被拒绝（先升级服务端再还原），不会出现半还原状态。
 
@@ -426,8 +522,8 @@ curl -sS -X POST http://127.0.0.1:19080/api/admin/restore \
 rm -f /tmp/restore.json backup.json
 ```
 
-备份密码至少 8 位且不会被保存；忘记密码只能重新导出。管理令牌、账号哈希与
-`session.key` 不在配置备份中，仍应随整目录备份一起保护。
+备份密码至少 8 位且不会被保存；忘记密码只能重新导出。管理员/团队成员账号文件、管理令牌、
+API 令牌与 `session.key` 不在配置备份中，仍应随整目录备份一起保护。
 > 容量提示：v1.42.0 起备份含聚合历史，单份体积约等于 `history.json`（几 MB 级），
 > 自动备份按保留份数 × 单份估算磁盘占用。
 
@@ -481,7 +577,7 @@ curl -s -X POST -H "X-Admin-Token: $TOKEN" http://127.0.0.1:19080/api/admin/back
 
 > **密码丢了备份就解不开。** 密码文件与备份放在同一台机器只能防"备份文件单独泄露"，
 > 建议复制到密码管理器后删除本机副本，并把 `.rcbk` 同步到异地（`rsync`/对象存储）。
-> 主题包（`data/themes/`）与指标历史**不在**配置备份内，需单独同步。
+> 主题包（`data/themes/`）与原始 24h 环形**不在**配置备份内（聚合历史 v3 起已含），两者需单独同步/备份。
 
 ### 历史数据分层
 
@@ -506,14 +602,15 @@ curl -s -X POST -H "X-Admin-Token: $TOKEN" http://127.0.0.1:19080/api/admin/back
 - 调整保留期后历史文件立即按新上限裁剪；调大不会凭空补出旧数据
 - 聚合桶在内存中惰性分配，40 节点满保留期约占 70MB；大幅调大前先确认内存
 - schema 2 起桶内保存内存/磁盘绝对用量总和，扩容后长范围平均值仍然准确；
-  旧桶自动回退到百分比换算，无需迁移
+  旧桶自动回退到百分比换算，无需迁移；schema 3（v1.37.0）起 5m/1h 桶携带 CPU 直方图，
+  schema 4（v1.39.1）起改用两端加密的档位边界，旧直方图在加载时丢弃（保留均值/峰值，分位数随新数据重新积累）
 - 历史每 5 分钟写入 `history.json`；进程崩溃最多丢失该窗口的聚合点，
   重启时会用 `state.json` 中的 24h 原始点回放补齐
 - `history.json` 缺失或损坏时，会自动从 24h 原始点重建；损坏文件隔离为
   `history.json.corrupt-<时间>`，无需人工干预
 - 节点被删除时，其聚合历史一并删除
-- 回滚到 v1.6 或更早版本前，必须同时恢复备份的 `state.json` 与 `history.json`（见上一节）；
-  v1.6 不识别 history schema 2，会将其隔离并重建
+- 回滚到旧版本前，必须同时恢复备份的 `state.json` 与 `history.json`（见上一节）；
+  当前 `history.json` 为 schema 4、`state.json` 为 schema 5，旧程序可能拒绝加载或丢失新字段
 
 ---
 
@@ -636,6 +733,8 @@ sudo systemctl start rollcall-server
   按路径段边界匹配，`/api/nodes/n1` 不会放行 `/api/nodes/n10`；留空表示全部
 - 使用 `Authorization: Bearer rct_...`；令牌摘要随快照持久化，**重启后仍然有效**
 - 怀疑泄露时立即删除对应令牌，删除即时生效
+- **可选远程只读 MCP**（v1.79.0+，`-mcp-http`）只接受无 `admin` 作用域的 `rct_` read 令牌；管理令牌、面板会话与 Basic 都会被 401 拒绝。
+  `/mcp` 自身不套路径白名单，但工具内部用同一令牌调用 REST 时仍受 `paths` 限制；每令牌 120 次/分钟，未实现令牌级来源 IP 白名单（用反代/网络策略限制来源）。
 
 自动化脚本建议使用 `read` 令牌；给 AI 或临时任务可再叠加路径限定和分钟级有效期。
 只有确实需要写配置时才创建 `admin` 令牌。
@@ -673,6 +772,7 @@ sudo runuser -u rollcall-agent -- \
   返回 `entries` / `total` / `stats`（`count`、`earliest`、`latest`、`retentionDays`）
 - 容量与保留策略可看 `GET /api/admin/storage`
 - 审计文件**不在**加密配置备份内（它是日志而非配置）；需要长期留存时随整目录备份一起归档
+- 范围化 API 令牌的读取按「同令牌同路径 5 分钟」合并记 `api.read`；启用远程只读 MCP 时，带 `id` 的 `tools/call` 另记 `mcp.call`（Actor=令牌名、Role=`api-token`、Detail=工具名，不含参数/令牌/返回体），通知与 `initialize`/`tools/list` 不记
 
 ```bash
 TOKEN=$(sudo cat /opt/rollcall/data/admin.token)
@@ -1189,15 +1289,20 @@ curl -fsS http://127.0.0.1:19080/metrics \
 ## 10. 上线后检查清单
 
 - [ ] `rollcall-server -version` / `rollcall-agent -version` 与发布版本一致，产物的 SHA-256 与发布记录一致
-- [ ] `dist/SHA256SUMS` 恰好 24 行（server/agent/mcp/vantage/theme/rollsign × amd64/arm64/arm/386）；
-      少了 `rollsign-linux-*` 就等于发布包里留了一个没人核对的二进制，而它正是签发 Agent 更新清单的工具
-- [ ] 如启用服务端发行签名：`dist/rollcall-server-linux-*.sig` 由离线私钥生成，
-      控制端 `/etc/rollcall/release.pub` 与 `/opt/rollcall/rollsign` 已就位；
+- [ ] 若使用一键安装布局：`/etc/rollcall/rollcall.env` 为 0600、数据目录 `/var/lib/rollcall` 为 0700、单元含 `EnvironmentFile=/etc/rollcall/rollcall.env` / `ReadWritePaths=/var/lib/rollcall`；旧手工布局未被脚本自动改动
+- [ ] 若启用远程只读 MCP：`-mcp-http`/`ROLLCALL_MCP_HTTP` 已开启且 `/mcp` 仅接受无 admin 作用域的 read 令牌；`GET /mcp` 返回 405、未开启时 404；审计页可见 `mcp.call`；已用反代/网络策略限制来源
+- [ ] `dist/SHA256SUMS` 恰好 32 行，对应 32 个发布二进制（server / server-sqlite / agent / mcp / vantage / theme / rollsign；
+      其中 server 与 server-sqlite 各 4 架构、agent 为 Linux 4 架构 + macOS amd64/arm64 + FreeBSD amd64 + Windows amd64 `.exe`，
+      其余工具各 4 架构）；少了 `rollsign-linux-*` 就等于发布包里留了一个没人核对的二进制，而它正是签发 Agent 更新清单的工具
+- [ ] Release 资产：CI 初始 **33 个**（32 二进制 + `SHA256SUMS`）且含 `rollcall-agent-windows-amd64.exe`；签名机补传 8 个 `.sig` 后共 **41 个**
+- [ ] 如启用服务端发行签名：8 个服务端二进制的 `dist/rollcall-server-linux-*.sig` 与
+      `dist/rollcall-server-sqlite-linux-*.sig` 由离线私钥生成（Agent 与工具不签发行签名），
+      控制端 `/etc/rollcall/release.pub`（内容同仓库根 `release.pub`）与 `/opt/rollcall/rollsign` 已就位；
       升级日志中能看到「发行签名校验通过」（临时跳过必须显式 `--allow-unsigned` 并记录原因）
 - [ ] 面板节点列表的 Agent 版本与 `rollcall-agent -version` 一致，无意外「可升级」标记
 - [ ] 两个 systemd 单元均为 `active (running)` 且已 `enable`；无 systemd 时确认 `runuser` 后台进程与日志
 - [ ] `/healthz` 返回 `ok`、`/readyz` 返回 200 且版本号与目标版本一致，`/status` 可匿名访问且不含主机名/IP/价格
-- [ ] 首次登录成功后 `data/initial-admin-password.txt` 已自动删除；`/etc/rollcall/server.env` 中不再保留明文密码
+- [ ] 首次登录成功后 `initial-admin-password.txt` 已自动删除；`/etc/rollcall/rollcall.env`（一键布局）或 `/etc/rollcall/server.env`（legacy）中不再保留明文密码
 - [ ] 目标节点在线，30–60 秒内有新采样
 - [ ] 可用用户名与邮箱分别登录面板；错误密码被拒绝；设置页修改账号/密码需当前密码，改后当前浏览器续签、其他设备旧会话失效；刷新与重启服务后登录态保持；退出后回到登录页
 - [ ] 管理令牌 API 与 `/metrics` 抓取仍可用，`data/admin.token` 权限为 0600
@@ -1222,6 +1327,8 @@ curl -fsS http://127.0.0.1:19080/metrics \
 > `/etc/rollcall` 同时被控制端（`server.env`、TLS 证书）和被控端（`agent.json`）使用。
 > 同机部署时**不要**在卸载其中一个组件时删掉这个目录——里面有另一组件的凭据。
 > 只有确认这台机器上不再运行任何 Rollcall 组件时，才执行最后那条 `rm -rf /etc/rollcall`。
+> 一键安装布局另外使用 `/etc/rollcall/rollcall.env`（0600）与数据目录 `/var/lib/rollcall`；确认备份后一并删除：
+> `sudo rm -rf /var/lib/rollcall`、`sudo rm -f /etc/rollcall/rollcall.env`。
 
 ```bash
 # 控制端
@@ -1231,6 +1338,8 @@ sudo rm -rf /etc/systemd/system/rollcall-server.service.d
 sudo systemctl daemon-reload
 sudo rm -rf /opt/rollcall                 # 确认备份完成后再执行（含 rollsign 验签工具）
 sudo rm -f /etc/rollcall/server.env       # 可能仍留有明文初始密码行
+sudo rm -f /etc/rollcall/rollcall.env     # 一键安装布局的配置（0600）
+sudo rm -rf /var/lib/rollcall             # 一键安装布局的数据目录（先确认已备份）
 sudo rm -f /etc/rollcall/release.pub      # 服务端发行验签公钥（公钥不敏感，但已无用途）
 sudo userdel rollcall 2>/dev/null || true
 ```

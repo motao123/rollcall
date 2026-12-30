@@ -110,6 +110,11 @@ type Server struct {
 	// tokenFails 是公开页访问令牌的失败限速（在线枚举防护，独立桶）。
 	tokenFails *tokenFailLimiter
 
+	// mcpHTTP 控制是否开放只读 MCP HTTP 端点（-mcp-http）。
+	// false 时 /mcp 对任何请求返回 404；mcpLimiter 按令牌限制 MCP 调用频率。
+	mcpHTTP    bool
+	mcpLimiter *mcpRateLimiter
+
 	// dataDir 与 saveInterval 用于 /readyz 判断磁盘可写与快照是否新鲜。
 	dataDir      string
 	saveInterval time.Duration
@@ -192,6 +197,8 @@ type Config struct {
 	Vantages *vantage.Manager
 	// UpdateCheck 为版本更新提示检查器；nil 表示未开启。
 	UpdateCheck *updatecheck.Checker
+	// MCPHTTP 开启只读 MCP HTTP 端点 POST /mcp（默认关闭，-mcp-http / ROLLCALL_MCP_HTTP）。
+	MCPHTTP bool
 }
 
 func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
@@ -220,6 +227,8 @@ func New(st storeAPI, r *probe.Runner, e *alert.Engine, cfg Config) *Server {
 		webhooks:       cfg.Webhooks,
 		vantages:       cfg.Vantages,
 		updateCheck:    cfg.UpdateCheck,
+		mcpHTTP:        cfg.MCPHTTP,
+		mcpLimiter:     newMCPRateLimiter(mcpRateLimit, mcpRateWindow, mcpRateMaxKeys),
 		oidcClient:     newOIDCHTTPClient(cfg.OIDCAllowPrivate),
 		events:         newEventHub(),
 		http:           newHTTPMetrics(),

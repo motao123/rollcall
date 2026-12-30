@@ -34,6 +34,7 @@ var flagEnvKeys = map[string]string{
 	"allow-private-offsite": "ROLLCALL_ALLOW_PRIVATE_OFFSITE",
 	"insecure-probe-tls":    "ROLLCALL_INSECURE_PROBE_TLS",
 	"update-check":          "ROLLCALL_UPDATE_CHECK",
+	"mcp-http":              "ROLLCALL_MCP_HTTP",
 	"agent-dir":             "ROLLCALL_AGENT_DIR",
 	"backup-dir":            "ROLLCALL_BACKUP_DIR",
 	"backup-interval":       "ROLLCALL_BACKUP_INTERVAL",

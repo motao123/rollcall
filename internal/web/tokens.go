@@ -193,17 +193,38 @@ func newAPIToken() (string, error) {
 	return APITokenPrefix + hex.EncodeToString(raw), nil
 }
 
-// matchAPIToken 解析并校验 Authorization: Bearer rct_... 令牌。
-func (s *Server) matchAPIToken(r *http.Request) (*model.APIToken, bool) {
+// rawAPIToken 从 Authorization: Bearer rct_... 中取出明文令牌。
+// 只认 Bearer 方案：X-Admin-Token、Basic、面板 Cookie 都不算 API 令牌。
+func rawAPIToken(r *http.Request) (string, bool) {
 	h := strings.TrimSpace(r.Header.Get("Authorization"))
 	if len(h) < 8 || !strings.EqualFold(h[:7], "Bearer ") {
-		return nil, false
+		return "", false
 	}
 	raw := strings.TrimSpace(h[7:])
 	if !strings.HasPrefix(raw, APITokenPrefix) {
-		return nil, false
+		return "", false
+	}
+	return raw, true
+}
+
+// lookupAPIToken 校验令牌本身（摘要匹配、未过期），**不检查路径白名单**，
+// 并返回明文供 in-process MCP 客户端以同一令牌调用 REST。
+// 普通 REST 鉴权必须继续走 matchAPIToken，避免绕过路径限定。
+func (s *Server) lookupAPIToken(r *http.Request) (string, *model.APIToken, bool) {
+	raw, ok := rawAPIToken(r)
+	if !ok {
+		return "", nil, false
 	}
 	t, ok := s.st.MatchAPIToken(hashAPIToken(raw), time.Now().Unix(), clientIP(r, s.trustedProxies))
+	if !ok {
+		return "", nil, false
+	}
+	return raw, t, true
+}
+
+// matchAPIToken 解析并校验 Authorization: Bearer rct_... 令牌（含路径白名单）。
+func (s *Server) matchAPIToken(r *http.Request) (*model.APIToken, bool) {
+	_, t, ok := s.lookupAPIToken(r)
 	if !ok {
 		return nil, false
 	}

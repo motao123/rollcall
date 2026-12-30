@@ -516,14 +516,16 @@ func TestValidateRoutesFailsClosed(t *testing.T) {
 // TestRouteAuthMatrix 对路由表逐项验证鉴权边界：
 // 公开端点不要求凭据；登录端点自身公开（handler 内校验）；
 // 只读接口接受管理令牌、Basic 或面板会话；管理写操作只认管理令牌或会话 + 同源头；
-// /metrics 接受管理令牌或面板凭据。
+// /metrics 接受管理令牌或面板凭据；/mcp 只接受无 admin 作用域的 read API 令牌，
+// 且非 POST 方法一律 405。
 func TestRouteAuthMatrix(t *testing.T) {
 	const adminTok = "test-admin-token-1234567890"
 	st := store.New(t.TempDir())
 	srv := New(st, nil, nil, Config{
-		AdminToken: adminTok, AuthUser: "panel", AuthPass: "panel-password-123",
+		AdminToken: adminTok, AuthUser: "panel", AuthPass: "panel-password-123", MCPHTTP: true,
 	})
 	h := srv.Handler()
+	readTok := createToken(t, h, adminTok, `{"name":"route-matrix-read","scopes":["read"]}`)
 
 	// 每次请求换一个来源 IP，避免 401 触发爆破限速后干扰后续断言
 	ipSeq := 0
@@ -634,6 +636,32 @@ func TestRouteAuthMatrix(t *testing.T) {
 			}
 			if code := do(http.MethodGet, path, false, true, nil); code != http.StatusOK {
 				t.Errorf("%s 带面板凭据应 200，实际 %d", rt.pattern, code)
+			}
+		case authMCP:
+			// /mcp 只接受无 admin 作用域的 read API 令牌：
+			// 无凭据、管理令牌、面板 Basic 凭据都应在 POST 上得到 401。
+			initBody := `{"jsonrpc":"2.0","id":1,"method":"initialize"}`
+			if code := do(http.MethodPost, path, false, false, strings.NewReader(initBody)); code != http.StatusUnauthorized {
+				t.Errorf("%s 无凭据 POST 应 401，实际 %d", rt.pattern, code)
+			}
+			if code := do(http.MethodPost, path, true, false, strings.NewReader(initBody)); code != http.StatusUnauthorized {
+				t.Errorf("%s 带管理令牌 POST 应 401，实际 %d", rt.pattern, code)
+			}
+			if code := do(http.MethodPost, path, false, true, strings.NewReader(initBody)); code != http.StatusUnauthorized {
+				t.Errorf("%s 带面板凭据 POST 应 401，实际 %d", rt.pattern, code)
+			}
+			// 合法 read 令牌可完成 initialize。
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(initBody))
+			req.RemoteAddr = "10.88.0.1:1234"
+			req.Header.Set("Authorization", "Bearer "+readTok)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Errorf("%s 带 read 令牌 POST 应 200，实际 %d: %s", rt.pattern, w.Code, w.Body.String())
+			}
+			// 非 POST 方法在鉴权之前就返回 405 + Allow: POST。
+			if code := do(http.MethodGet, path, false, false, nil); code != http.StatusMethodNotAllowed {
+				t.Errorf("%s GET 应 405，实际 %d", rt.pattern, code)
 			}
 		default:
 			t.Errorf("%s 出现未分类路由级别 %d", rt.pattern, rt.level)

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Rollcall — 轻量机群监控平台</title>
-<meta name="description" content="Rollcall 是零外部依赖、Agent 只读的自托管服务器监控平台：主机监控、服务探测、告警通知、资产台账与公开状态页，单二进制开箱即用。">
+<meta name="description" content="Rollcall 是默认构建零第三方依赖、Agent 只读的自托管服务器监控平台：主机监控、服务探测、告警通知、资产台账与公开状态页，单二进制开箱即用。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5d8a'/><path d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="assets/site.css">
 </head>
@@ -27,6 +27,7 @@
       <a href="api.html">API 参考</a>
       <a href="en/index.html">English</a>
       <a href="https://github.com/motao123/rollcall/releases/latest">发布版</a>
+      <a href="https://github.com/motao123/rollcall/blob/main/ROADMAP.md">路线图</a>
       <a class="nav-cta" href="https://github.com/motao123/rollcall">GitHub</a>
     </nav>
   </div>
@@ -40,9 +41,9 @@
       <div>
         <p class="eyebrow">自托管 · Go 标准库 · 单二进制</p>
         <h1>轻量机群监控，<br>Agent 只能上报。</h1>
-        <p class="lead">Rollcall 把主机监控、服务探测、告警降噪、资产台账与公开状态页装进一个零第三方依赖的二进制里。被控端只读采集、单向汇报，面板无法向节点下发任何命令。</p>
+        <p class="lead">Rollcall 把主机监控、服务探测、告警降噪、资产台账与公开状态页装进一个默认构建零第三方依赖的二进制里。被控端只读采集、单向汇报，面板无法向节点下发任何命令。</p>
         <ul class="tag-row" aria-label="项目特点">
-          <li class="tag">零第三方依赖</li>
+          <li class="tag">默认构建零第三方依赖</li>
           <li class="tag">Agent 只读</li>
           <li class="tag">单二进制 + 内嵌前端</li>
           <li class="tag">MIT 许可</li>
@@ -75,7 +76,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2>为什么是 Rollcall</h2>
-        <p>融合 Nezha 的服务探测能力与 Komari 的单二进制体验，并砍掉“在节点上执行命令”的攻击面。</p>
+        <p>把服务探测、单二进制运维与“Agent 只读”放在一起：被控端只上报，服务端不下发命令。</p>
       </div>
       <div class="card-grid">
         <article class="card">
@@ -84,9 +85,9 @@
           <span class="card-meta">可用依赖表与符号表验证</span>
         </article>
         <article class="card">
-          <h3>零外部依赖</h3>
-          <p>服务端、Agent 与工具链只用 Go 标准库；前端通过 <code>go:embed</code> 内嵌，没有打包器、没有 CDN。<code>go build</code> 离线可用。</p>
-          <span class="card-meta">go.mod 无 require 行</span>
+          <h3>默认构建零第三方依赖</h3>
+          <p>默认二进制只用 Go 标准库；前端通过 <code>go:embed</code> 内嵌，没有打包器、没有 CDN，<code>go build</code> 离线可用。可选 SQLite 变体（<code>-tags sqlite</code>，纯 Go 的 <code>modernc.org/sqlite</code>）是唯一例外。</p>
+          <span class="card-meta">go.mod 的 19 个 indirect 依赖只服务 SQLite 变体</span>
         </article>
         <article class="card">
           <h3>为小机群配齐的运维闭环</h3>
@@ -102,21 +103,21 @@
     <div class="wrap">
       <div class="section-head">
         <h2>功能总览</h2>
-        <p>核心能力都在主二进制内，不依赖外部数据库或消息队列。</p>
+        <p>核心能力都在主二进制内，默认不依赖外部数据库或消息队列；可选 SQLite 变体同样编译进单个二进制。</p>
       </div>
       <div class="card-grid">
         <article class="card">
           <h3>主机监控</h3>
-          <p>CPU、内存/Swap、负载、多挂载点磁盘、多网卡流量、磁盘 I/O、TCP 连接、进程数、运行时长与带名称的温度传感器明细（chip + label）；Linux cgroup v2 主机附带 Docker 容器摘要（CPU%、内存/上限、OOM 次数）；1m/5m/1h 分层历史，支持 1h–365d 区间。</p>
+          <p>CPU、内存/Swap、负载、多挂载点磁盘与 inode、多网卡流量、磁盘 I/O、TCP 连接、进程数、运行时长、带名称的温度传感器明细（chip + label）、TOP 5 进程、conntrack、mdadm 软 RAID、PSI 压力、磁盘繁忙度/await 与单核峰值；Linux cgroup v2 主机附带 Docker 容器摘要（CPU%、内存/上限、OOM 次数）；Windows 为核心集 + SMART（v1.79.0 起 Release 提供 <code>rollcall-agent-windows-amd64.exe</code>，手动安装）；1m/5m/1h 分层历史，支持 1h–365d 区间。</p>
         </article>
         <article class="card">
           <h3>服务探测与响应断言</h3>
-          <p>服务端发起 HTTP(S) / TCP / DNS / ICMP（IPv4+IPv6）探测。HTTP 支持自定义方法、请求头、POST 请求体，以及关键字与 JSON 点路径断言（存在/等于）。</p>
+          <p>服务端发起 9 种探测：HTTP / HTTPS / TCP / DNS / ICMP（IPv4+IPv6）/ NTP / TLS / 域名到期（RDAP）/ SNMP v2c。HTTP 支持自定义方法、请求头、POST 请求体，以及关键字与 JSON 点路径断言（存在/等于）。</p>
           <span class="card-meta">SSRF 防护 · 逐跳校验跳转</span>
         </article>
         <article class="card">
-          <h3>告警与 18 个通知通道</h3>
-          <p>持续时长抑制、按服务定向、证书临期、流量配额、趋势预测、静默与免打扰、摘要与升级、持久化 outbox 退避重试；支持本地通知插件。</p>
+          <h3>告警与 21 个通知通道</h3>
+          <p>持续时长抑制、按服务定向、证书/域名临期、流量配额、趋势预测、静默与免打扰、摘要与升级、持久化 outbox 退避重试；支持本地通知插件。</p>
           <span class="card-meta">Telegram · Slack · Teams · Matrix · PagerDuty · 邮件 · Webhook …</span>
         </article>
         <article class="card">
@@ -129,7 +130,7 @@
         </article>
         <article class="card">
           <h3>备份与恢复</h3>
-          <p>面板内加密备份、定时自动备份、WebDAV 或 S3 兼容异地同步；恢复接口带二次确认，损坏快照拒绝以空库启动。</p>
+          <p>面板内加密备份（v3 起含 1m/5m/1h 聚合历史，PBKDF2 + AES-256-GCM 完整性校验）、定时自动备份、WebDAV 或 S3 兼容异地同步；恢复接口带二次确认，备份含聚合历史时配置与历史整体替换，损坏或不兼容的备份拒绝导入。</p>
         </article>
         <article class="card">
           <h3>多视角与被动心跳</h3>
@@ -137,12 +138,12 @@
         </article>
         <article class="card">
           <h3>自动化接口</h3>
-          <p>范围化 API 令牌、分页 <code>/api/v1</code> 与公开 OpenAPI 3.0.3、Prometheus <code>/metrics</code>、CSV 导出，以及只读 MCP stdio 服务。</p>
+          <p>范围化 API 令牌、分页 <code>/api/v1</code> 与公开 OpenAPI 3.0.3、Prometheus <code>/metrics</code>、CSV 导出，以及只读 MCP（11 个工具）：本地 stdio + 可选远程 <code>POST /mcp</code>（默认关闭，仅 read <code>rct_</code> 令牌；无令牌级 IP 白名单，建议反代限制来源）。</p>
           <a class="card-meta" href="api.html">查看 API 参考 →</a>
         </article>
         <article class="card">
           <h3>安全默认</h3>
-          <p>严格 CSP（无 inline 脚本与样式）、TOTP 与 Passkey、出站 SSRF 防护、PBKDF2 管理口令、Ed25519 签名发布与 Agent 自更新回滚。</p>
+          <p>严格 CSP（无 inline 脚本与样式）、TOTP 与 Passkey（主账号与团队成员均可注册）、出站 SSRF 防护、PBKDF2 管理口令、32 个发布二进制 + <code>SHA256SUMS</code>（8 个服务端二进制附 Ed25519 发行签名，公钥 <code>release.pub</code>；Release 共 41 个资产）与 Agent 自更新回滚。一键安装只验 SHA-256（不验 Ed25519），远程 MCP 默认关闭。</p>
         </article>
       </div>
     </div>
@@ -153,7 +154,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2>最快跑起来</h2>
-        <p>官方镜像随 tag 由 CI 构建，支持 <code>linux/amd64</code>、<code>linux/arm64</code> 与 <code>linux/arm/v7</code>。</p>
+        <p>快速试用用官方镜像（<code>linux/amd64</code> / <code>linux/arm64</code> / <code>linux/arm/v7</code>）；Linux + systemd 生产推荐一键安装。</p>
       </div>
       <div class="start-grid">
         <div class="step">
@@ -162,11 +163,18 @@
 <pre><code>docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
   -e ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars' \
   ghcr.io/motao123/rollcall:latest</code></pre>
-          <h3>② 接入第一台节点</h3>
+          <h3>② 一键生产安装（Linux + systemd，推荐）</h3>
+          <p>强制校验 <code>SHA256SUMS</code>/ELF/版本，创建 <code>rollcall</code> 用户，数据 <code>/var/lib/rollcall</code>、配置 <code>/etc/rollcall/rollcall.env</code>；首次安装打印一次 48 位初始密码；升级失败自动回滚。旧手工布局不会自动接管（迁移见运维手册）。</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
+# 固定版本示例：
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+# 边界：只验 SHA-256（不验 Ed25519 发行签名），仅支持 Linux + systemd</code></pre>
+          <h3>③ 接入第一台节点</h3>
           <p>面板「概览 → ＋ 接入节点」会生成一条安装命令，在目标 Linux 机器上执行，几秒后节点上线。</p>
-          <h3>③ 需要持久编排时用 Compose</h3>
+          <h3>④ 需要持久编排时用 Compose</h3>
 <pre><code>export ROLLCALL_ADMIN_PASSWORD='change-me-to-12+chars'
 docker compose -f deploy/docker-compose.yml up -d</code></pre>
+          <p>Windows 节点：从 Release 下载 <code>rollcall-agent-windows-amd64.exe</code>，按 <code>SHA256SUMS</code> 手工校验并配置 <code>agent.json</code>。它不支持自更新/回滚，也不支持面板 <code>/agent/install.sh</code> 一键接入（见功能手册 5.2）。</p>
           <div class="btn-row">
             <a class="btn" href="https://github.com/motao123/rollcall/releases/latest">下载二进制发布版</a>
             <a class="btn" href="docs/manual.html">功能手册</a>
@@ -178,6 +186,8 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
             <ul>
               <li>容器端口只绑定宿主回环 <code>127.0.0.1</code>；对外请经反向代理终结 TLS，或设置 <code>ROLLCALL_TLS_CERT</code> / <code>ROLLCALL_TLS_KEY</code>。</li>
               <li>探测回环、私网与 metadata 地址默认拒绝；需要内网目标时显式开启 <code>ROLLCALL_ALLOW_PRIVATE_PROBES=1</code>。</li>
+              <li>一键安装默认只监听回环，只强制 SHA-256/ELF/版本校验；需要 Ed25519 时自行用 <code>release.pub</code> 验签或使用升级脚本。</li>
+              <li>远程只读 MCP 默认关闭；开启后仅接受无 admin 作用域的 read 令牌，每令牌 120 次/分钟，无 IP 白名单（用反代/网络策略限制来源）。</li>
               <li>自定义端口、时区、反代网段、备份均可用 <code>ROLLCALL_*</code> 环境变量配置，显式命令行参数优先。</li>
             </ul>
           </div>
@@ -198,14 +208,15 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
     <div class="wrap">
       <div class="section-head">
         <h2>部署形态</h2>
-        <p>三种方式共用同一个二进制与数据布局，按环境选择即可。</p>
+        <p>推荐 Linux + systemd 一键安装；既有手工布局、Docker 与反代继续支持，按环境选择即可。</p>
       </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>形态</th><th>入口</th><th>适用场景</th></tr></thead>
           <tbody>
             <tr><td>Docker / Compose</td><td><code>ghcr.io/motao123/rollcall</code> · <code>deploy/docker-compose.yml</code></td><td>最快试用与已有容器编排，配置走 <code>ROLLCALL_*</code> 环境变量</td></tr>
-            <tr><td>systemd 二进制</td><td><code>deploy/rollcall-server.service</code> · <code>deploy/rollcall.env.example</code></td><td>单机生产，单元已含 <code>ProtectSystem</code> 等加固</td></tr>
+            <tr><td>一键安装（Linux + systemd，推荐）</td><td><code>deploy/rollcall-install.sh</code> · <code>/etc/rollcall/rollcall.env</code></td><td>单机生产；数据 <code>/var/lib/rollcall</code>，内嵌加固单元；SHA-256 校验、健康检查、失败回滚</td></tr>
+            <tr><td>手工 systemd（legacy）</td><td><code>deploy/rollcall-server.service</code> · <code>deploy/rollcall.env.example</code></td><td>既有部署/自定义路径；数据 <code>/opt/rollcall/data</code> + <code>/etc/rollcall/server.env</code> 布局，保留支持</td></tr>
             <tr><td>反向代理</td><td><code>deploy/nginx.conf</code></td><td>TLS 终结；需关闭 <code>proxy_buffering</code> 以支持 SSE，并配置可信代理网段</td></tr>
           </tbody>
         </table>
@@ -224,12 +235,12 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
         <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/README.md">
           <span class="doc-lang">中文</span>
           <strong>快速上手</strong>
-          <span>项目定位、Docker / 二进制 3 分钟启动、核心能力速览与文档地图</span>
+          <span>项目定位、Docker / 一键安装 / 手动二进制、Windows Agent、MCP 与文档地图</span>
         </a>
         <a class="doc-card" href="docs/manual.html">
           <span class="doc-lang">中文</span>
           <strong>功能手册</strong>
-          <span>完整功能说明、采集来源、界面设计、安装接入、更新升级、HTTP API、容量基线与已知限制</span>
+          <span>完整功能说明、采集来源、界面设计、一键/手动安装、Windows Agent、更新升级、HTTP API 与 MCP、容量基线与已知限制</span>
         </a>
         <a class="doc-card" href="en/index.html">
           <span class="doc-lang">EN</span>
@@ -244,27 +255,32 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
         <a class="doc-card" href="docs/architecture.html">
           <span class="doc-lang">中文</span>
           <strong>架构说明</strong>
-          <span>进程边界、数据流、持久化布局、路由鉴权级别与验证体系</span>
+          <span>进程边界、数据流、持久化布局、153 条路由与 authMCP、37 flags / 24 env 与验证体系</span>
         </a>
         <a class="doc-card" href="docs/operations.html">
           <span class="doc-lang">中文</span>
           <strong>运维手册</strong>
-          <span>部署布局、升级与回滚、签名密钥、备份恢复、账号与令牌</span>
+          <span>两种部署布局与旧布局迁移、一键安装升级、验签与回滚、备份恢复、账号与令牌</span>
         </a>
         <a class="doc-card" href="docs/themes.html">
           <span class="doc-lang">中文</span>
           <strong>主题包开发</strong>
-          <span>公开状态页主题包规范、rollcall-theme CLI（init / validate / list）、示例主题与分发约定</span>
+          <span>公开状态页主题包规范、rollcall-theme CLI（init / validate / list / search / install）、示例主题与本地注册表（当前仅 aurora-minimal）</span>
         </a>
         <a class="doc-card" href="docs/comparison.html">
           <span class="doc-lang">中文</span>
           <strong>同类项目对比</strong>
-          <span>对照 Nezha / Komari / Beszel / Uptime Kuma 的差距分析与优先级路线</span>
+          <span>2026-12-30 最新：对照 8 个高星项目的差距分析与改进优先级</span>
+        </a>
+        <a class="doc-card" href="https://github.com/motao123/rollcall/blob/main/ROADMAP.md">
+          <span class="doc-lang">中文</span>
+          <strong>路线图</strong>
+          <span>公开路线、ICP、决策闸门与明确不做的事</span>
         </a>
         <a class="doc-card" href="docs/contributing.html">
           <span class="doc-lang">双语</span>
           <strong>贡献指南</strong>
-          <span>开发环境、测试命令、代码约束（Agent 只读、零依赖、严格 CSP）与 PR 流程</span>
+          <span>开发环境、测试命令、代码约束（Agent 只读、默认构建零依赖、严格 CSP）与 PR 流程</span>
         </a>
         <a class="doc-card" href="docs/security.html">
           <span class="doc-lang">中文</span>
@@ -284,7 +300,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
 
 <footer class="footer">
   <div class="footer-inner">
-    <span>Rollcall · MIT License · 零第三方依赖的自托管机群监控</span>
+    <span>Rollcall · MIT License · 默认构建零第三方依赖的自托管机群监控</span>
     <nav aria-label="页脚链接">
       <a href="https://github.com/motao123/rollcall">GitHub</a>
       <a href="https://github.com/motao123/rollcall/issues">问题反馈</a>

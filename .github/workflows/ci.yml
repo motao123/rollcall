@@ -125,6 +125,8 @@ jobs:
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           "$(go env GOPATH)/bin/staticcheck" ./...
 
+      # make linux 现在同时交叉构建 Windows Agent（dist/rollcall-agent-windows-amd64.exe），
+      # Windows 编译回归在常规 test 阶段就会暴露；真实 Windows 上的构建/运行见 windows job。
       - name: cross build
         run: make linux
 
@@ -231,7 +233,9 @@ jobs:
 
   # Windows 目标此前只在 linux 上做 `GOOS=windows go vet`，带 windows 构建标签的
   # 采集/模型代码从未真正跑过测试。这里在真实 Windows runner 上补跑这两个包，
-  # 覆盖 /proc 之外的 syscall 分支（其余依赖 POSIX 权限位的用例不在本 job 范围）。
+  # 覆盖 /proc 之外的 syscall 分支（其余依赖 POSIX 权限位的用例不在本 job 范围），
+  # 并实际构建、运行 Windows Agent（.exe）。release 依赖本 job，Windows 产物不再
+  # 「只编译不运行」。
 
   windows:
     runs-on: windows-latest
@@ -245,6 +249,18 @@ jobs:
 
       - name: go test on Windows (collect + model)
         run: go test ./internal/collect/... ./internal/model/...
+
+      # 与 Makefile 的 Windows 目标使用同一组构建参数（CGO 关闭、-trimpath、
+      # -buildvcs=false、VERSION ldflags），并在真实 Windows 内核上运行产物。
+      - name: build and run Windows Agent
+        run: |
+          go build -trimpath -buildvcs=false -ldflags "-s -w -X 'github.com/motao123/rollcall/internal/version.Version=$env:VERSION'" -o rollcall-agent-windows-amd64.exe ./cmd/agent
+          $got = & .\rollcall-agent-windows-amd64.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "Windows Agent -version 退出码 $LASTEXITCODE" }
+          if ($got -ne "rollcall-agent $env:VERSION") { throw "版本输出不符: [$got]（期望 [rollcall-agent $env:VERSION]）" }
+          $magic = [System.IO.File]::ReadAllBytes((Join-Path $PWD 'rollcall-agent-windows-amd64.exe'))[0..1]
+          if ($magic[0] -ne 0x4D -or $magic[1] -ne 0x5A) { throw 'Windows Agent 缺少 MZ 头' }
+          Write-Host "Windows Agent 运行正常: $got（MZ 头 OK）"
 
   # 官方镜像：main/tag 上由 CI 构建发布到 GHCR（amd64 / arm64 / armv7）。
   # main 分支只验证 Dockerfile 可构建（push=false）；tag 才推送，保证镜像与
@@ -293,13 +309,16 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # 打 tag 时发布预编译产物。仓库此前只有源码：宝塔/1Panel 这类面板用户
-  # 机器上没有 Go 工具链，照 README 部署第一步就得先装 Go 1.24+，
-  # 这是整个上手流程里最大的断点。
+  # 打 tag 时发布预编译产物（Linux 服务端/工具 + macOS/FreeBSD/Windows Agent）。
+  # 仓库此前只有源码：宝塔/1Panel 这类面板用户机器上没有 Go 工具链，
+  # 照 README 部署第一步就得先装 Go 1.24+，这是整个上手流程里最大的断点。
+  # CI 先创建 release（32 个二进制 + SHA256SUMS = 33 个资产），签名机随后补传
+  # 8 个服务端 .sig，最终 41 个资产；Agent（含 Windows .exe）不签发行签名。
   release:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    needs: [test, race, ui, macos-agent, freebsd-agent]
+    # windows：Windows Agent 必须在真实 Windows runner 上构建并运行通过才允许发布。
+    needs: [test, race, ui, macos-agent, freebsd-agent, windows]
     timeout-minutes: 30
     permissions:
       contents: write
@@ -313,6 +332,7 @@ jobs:
         with:
           go-version: "1.27.5"
 
+      # make linux 产出 32 个二进制（含 rollcall-agent-windows-amd64.exe）与 SHA256SUMS。
       - name: build dist
         run: make linux VERSION="$VERSION"
 
@@ -320,25 +340,58 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS
-          # 31 = server/mcp/vantage/theme/rollsign × amd64/arm64/arm/386（24）
+          # 32 = server/mcp/vantage/theme/rollsign × amd64/arm64/arm/386（5×4 = 20）
           #    + server-sqlite × 4（v1.73.1 起发布 SQLite 变体）
-          #    + agent × 7（linux×4 + darwin amd64/arm64 + freebsd amd64）。
+          #    + agent × 8（linux×4 + darwin amd64/arm64 + freebsd amd64 + windows amd64）。
+          # Windows Agent 是唯一的 .exe：rollcall-agent-windows-amd64.exe。
           # rollsign 是签发 Agent 更新清单的工具，少一条校验和就等于
           # 发布包里留了一个没人核对的二进制（Makefile 曾用 rollcall-*
           # 通配，正好把它漏掉）。
           # ★ 这里的计数必须与 Makefile linux 目标的产物清单同步改，
           #   v1.21.0 加 rollcall-mcp 时漏改导致 tag CI 红而 main 绿
-          #   （该 job 只在 tag 上跑）。
-          test "$(wc -l < SHA256SUMS)" -eq 31
+          #   （该 job 只在 tag 上跑）；Makefile 生成 SHA256SUMS 后也会自检行数。
+          test "$(wc -l < SHA256SUMS)" -eq 32
+          # CI 产物 = 32 个二进制 + SHA256SUMS = 33 个文件；8 个服务端 .sig 由签名机
+          # 在 CI 之后补传（CI 没有私钥，Agent 也不签发行签名），最终 release 41 个资产。
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 33
+          test "$(find . -maxdepth 1 -type f -name '*.sig' | wc -l)" -eq 0
+          grep -q '  rollcall-agent-windows-amd64\.exe$' SHA256SUMS
+          test "$(head -c 2 rollcall-agent-windows-amd64.exe)" = "MZ"
 
       - name: publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Release 页必须能直接看到本版变化，而不是只有一段哈希。摘要从
+          # CHANGELOG.md 的「### <tag>（...）」段落自动摘取；找不到或缺内容
+          # 直接失败，倒逼每次发版先写 CHANGELOG（此前最新 6 个版本只有校验和）。
+          awk -v tag="$GITHUB_REF_NAME" '
+            $0 ~ "^### " tag "（" { show=1 }
+            show && /^### v/ && $0 !~ "^### " tag "（" { exit }
+            show { print }
+          ' CHANGELOG.md > /tmp/rollcall-changelog.md
+          if [ ! -s /tmp/rollcall-changelog.md ]; then
+            echo "::error::CHANGELOG.md 中未找到 $GITHUB_REF_NAME 的版本段落；请先补写发布说明再打 tag"
+            exit 1
+          fi
           {
-            echo "构建：Go $(go version | awk '{print $3}')，linux，CGO_ENABLED=0，-trimpath -buildvcs=false"
+            echo "# Rollcall $GITHUB_REF_NAME"
             echo
-            echo "SHA-256："
+            echo "## 更新摘要 / Highlights"
+            echo
+            echo "> 以下摘要自动摘自 [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md)；完整验证与部署记录以仓库为准。"
+            echo
+            cat /tmp/rollcall-changelog.md
+            echo
+            echo "## 验证与签名"
+            echo
+            echo "- 32 个发布二进制 + \`SHA256SUMS\`；其中 8 个服务端二进制（server ×4 + server-sqlite ×4）附 Ed25519 \`.sig\`，Agent（含 Windows \`.exe\`）不签发行签名。"
+            echo "- 发行公钥：[release.pub](https://github.com/$GITHUB_REPOSITORY/blob/main/release.pub)（Ed25519 base64）。"
+            echo "- 验签：\`rollsign verify-release -pubkey release.pub -signature <file>.sig -file <file>\`；Agent 更新清单使用独立密钥，见功能手册。"
+            echo "- 构建：Go $(go version | awk '{print $3}')，CGO_ENABLED=0，-trimpath -buildvcs=false；Windows Agent 为交叉编译。"
+            echo
+            echo "## SHA-256"
+            echo
             echo '```'
             cat dist/SHA256SUMS
             echo '```'
@@ -353,8 +406,17 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "release 已存在（签名机上传过），跳过 CI 产物上传"
           else
+            # dist/* 为非递归通配，包含 rollcall-agent-windows-amd64.exe；上面的 verify
+            # 已确认 dist 内恰好是 32 个二进制 + SHA256SUMS，且没有任何 .sig。
             gh release create "$GITHUB_REF_NAME" dist/* \
               --title "Rollcall $GITHUB_REF_NAME" \
               --notes-file /tmp/rollcall-notes.md \
               --verify-tag
+            # 断言上传结果：33 个资产（32 个二进制 + SHA256SUMS）且 Windows Agent 在列。
+            # 8 个 .sig 由签名机随后补传，最终 41 个资产。
+            asset_count=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')
+            test "$asset_count" -eq 33 || { echo "::error::release 资产数应为 33，实际 $asset_count"; exit 1; }
+            gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -qx 'rollcall-agent-windows-amd64.exe' \
+              || { echo "::error::release 缺少 rollcall-agent-windows-amd64.exe"; exit 1; }
+            echo "已上传 33 个资产（32 个二进制含 Windows Agent + SHA256SUMS）；待签名机补传 8 个 .sig 后共 41 个"
           fi
