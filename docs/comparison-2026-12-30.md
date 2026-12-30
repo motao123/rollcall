@@ -5,6 +5,8 @@
 > **对比对象**：Uptime Kuma 2.5.13、Netdata v2.13.2、Beszel v0.22.0、Gatus v5.38.0、Healthchecks v5.1、Nezha v2.15.1、Komari 1.7.1、ServerStatus 2.0.2。
 > **数据来源**：GitHub API（2026-12-30 查询）、各项目官方 README / 文档 / Release、Rollcall 源码与文档、公开可见的仓库元数据与 Release 下载计数。
 > **方法**：静态审计 + 官方资料比对，竞品未逐一套装实测；星数、版本、功能均以 2026-12-30 为快照。详细口径见文末「证据与局限」。
+>
+> **执行进展（2026-12-30）**：本报告以 v1.78.0 为基线。同日发布的 v1.79.0 已落地文档与签名口径校准、`release.pub`、Windows Agent、服务端一键安装、可选 HTTP 只读 MCP 与 GitHub About 元数据；仍待外部验证/首发、完整交互 Demo、英文文档 parity 与 P1/P2 条件项。最新状态见 [ROADMAP.md](../ROADMAP.md)。
 
 ---
 

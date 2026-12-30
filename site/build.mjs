@@ -91,6 +91,14 @@ function docShell(doc, bodyHtml, toc) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${escapeHtml(doc.title)} — Rollcall 文档</title>
+<meta name="description" content="Rollcall 文档：${escapeAttr(doc.title)}。Agent 只读、默认构建零第三方依赖的自托管机群监控平台。">
+<link rel="canonical" href="https://motao123.github.io/rollcall/${doc.out}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="${escapeAttr(doc.title)} — Rollcall 文档">
+<meta property="og:description" content="Rollcall 文档：${escapeAttr(doc.title)}。Agent 只读、默认构建零第三方依赖的自托管机群监控平台。">
+<meta property="og:url" content="https://motao123.github.io/rollcall/${doc.out}">
+<meta property="og:image" content="https://motao123.github.io/rollcall/assets/screenshots/overview.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5d8a'/><path d='M8 20l5-7 4 5 3-4 4 6' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
@@ -186,6 +194,10 @@ function main() {
   copyFile(path.join(HERE, 'index.html'), path.join(OUT, 'index.html'));
   copyFile(path.join(HERE, 'api.html'), path.join(OUT, 'api.html'));
   copyFile(path.join(HERE, 'en', 'index.html'), path.join(OUT, 'en', 'index.html'));
+  for (const name of ['robots.txt', 'sitemap.xml']) {
+    const p = path.join(HERE, name);
+    if (fs.existsSync(p)) copyFile(p, path.join(OUT, name));
+  }
   copyDir(path.join(HERE, 'assets'), path.join(OUT, 'assets'), (name) => name !== 'openapi.js' && !name.startsWith('.'));
   const shots = copyDir(path.join(ROOT, 'docs', 'screenshots'), path.join(OUT, 'assets', 'screenshots'), (name) => name.endsWith('.png'));
 

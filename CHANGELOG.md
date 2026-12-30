@@ -30,6 +30,7 @@
   - 控制端由 v1.78.0 升级到 v1.79.0（保留 `/opt/rollcall/rollcall-server.v1.78.0.bak`）；`/readyz` 返回 `{"ready":true,"version":"v1.79.0"}`，服务 active，控制端本机 Agent 升至 v1.79.0（`caps=containers,psi`，`psi` / `diskio` / `cpuMaxCore` 正常上报）；本轮仅改控制端，其余节点 Agent 未统一滚动升级，既有采集不受影响。
   - `verify_v1790.py` 只读验证 **25 项全部通过、`errors=[]`**：二进制/`readyz` 版本、页面与 ESM 入口、`/status`/`/monitor`、`badge.svg`/`badge.json`、OpenAPI 17 paths、管理/只读端点未授权 401、`/mcp` 默认关闭 404（GET/POST）、前端新文案（成员密码 12 位、备份 v3、i18n）、Agent 下载校验和、本机 Agent 版本与采集字段、`/etc/rollcall/release.pub` 与 `release.pub` 一致、journal 无错误。
   - 在线 Demo 同步重启到 v1.79.0（`/readyz` 确认）；公网 `/monitor`、`/status` 200，管理 API 仍 401。发布时 Linux systemd 一键安装脚本以 stub 自测 24/24 覆盖，未在独立裸机做真实安装演练。
+- **发布**：tag `v1.79.0`（`ca50d4c`）；GitHub Release 非草稿/非预发布，共 41 个资产（32 二进制 + `SHA256SUMS` + 8 个服务端 `.sig`）。CI release job 先用 33 个资产创建 Release，签名机随后补传 8 个 `.sig`；本地与 CI 的 32 个二进制 + `SHA256SUMS` digest 逐一一致，8 个 `.sig` 对本地/Release 公钥验证均输出 `v1.79.0`；Release Notes 为自动 CHANGELOG 摘要 + 英文摘要 + 验签说明。
 
 ### v1.78.0（2026-12-26，工程结构整理与文档重构：README 精简上手 + 功能手册、internal/web 按域拆分、节点 Agent 升级）
 
