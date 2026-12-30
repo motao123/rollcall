@@ -2,7 +2,7 @@
 
 > 目的：把每次发版实际执行过的步骤固化成可勾选清单，避免「靠记忆」和漏项。
 > 用法：按本清单逐项执行，在 `CHANGELOG.md` 对应版本条目下记录生产验证证据（命令输出/截图路径/边界说明）；临时清单不入库。
-> 本清单按 v1.79.1 的现状核对；版本号统一用 `vX.Y.Z` 占位，具体流程以当前 [`manual.md`](manual.md)、`Makefile` 与 CI 为准。
+> 本清单按 v1.80.0 的现状核对；版本号统一用 `vX.Y.Z` 占位，具体流程以当前 [`manual.md`](manual.md)、`Makefile` 与 CI 为准。
 > 只有一处部署地址，多实例部署请自行替换。
 
 ---
@@ -120,7 +120,9 @@ rollsign verify-release -pubkey /etc/rollcall/release.pub \
 | 6.3 | 对比度 | `node tools/check-contrast.mjs` | `fail=0` |
 | 6.4 | 公开页 | `curl -s -o /dev/null -w '%{http_code}' https://<域名>/status` | 200 |
 | 6.5 | 本版新功能 | 按条目里的断言逐项实测（CDP 截图留证） | 与条目描述一致 |
-| 6.6 | 远程只读 MCP（可选） | `-mcp-http` 启动后：`initialize`/`tools/list`（11 个工具）/`tools/call get_overview` 正常；read 令牌可用，admin scope 令牌/管理令牌/面板会话 401，`GET /mcp` 405，超 1MiB 413；未开启时任意方法和凭据 404；审计出现 `mcp.call`（仅工具名） | 全部符合；未实现令牌级 IP 白名单，不宣称支持 |
+| 6.6 | 远程只读 MCP（可选） | `-mcp-http` 启动后：`initialize`/`tools/list`（11 个工具）/`tools/call get_overview` 正常；read 令牌可用，admin scope 令牌/管理令牌/面板会话 401，`GET /mcp` 405，超 1MiB 413；未开启时任意方法和凭据 404；审计出现 `mcp.call`（仅工具名）；带 `ipAllowlist` 的 read 令牌从允许来源可调用、从其它来源 401 | 全部符合；来源限制依赖正确的 `-trusted-proxies` 配置 |
+| 6.8 | 心跳任务监控 v2（v1.80.0+） | 新建带 `successKeyword`/`failureKeyword` 的心跳项；依次验证 `POST /api/ping/<token>/start`（返回 `running`、`startedAt`）、`/<0>`/`/<3>`（成功/失败、退出码、耗时）、`/fail`（无退出码显式失败）、未知 token/非法退出码 404、非 GET/POST 405、`Cache-Control: no-store`；查看列表 `lastStatus`/`lastExitCode`/`lastDurationMs`/`lastReason`/`pings`（≤50）；规则弹窗持续时间有「立即（0 秒）」且编辑 `r_hb_failed` 后仍为 0；关键字命中/缺失/优先级的失败原因正确；失败触发 `heartbeat_failed`（默认规则 `r_hb_failed`），成功后恢复，`/start` 不恢复；旧数据/旧 `heartbeat_missed` 回归 | 全部符合；`/api/ping/<token>` 旧脚本仍成功；未保存完整请求体 |
+| 6.9 | API/MCP 令牌 IP/CIDR 白名单（v1.80.0+） | 创建带 `ipAllowlist` 的令牌（单 IP 规范化 `/32` 或 `/128`、CIDR 规范化去重、最多 20 条；非法/空项/超限 400；空数组=不限）；从允许来源请求 `/api/overview` 200、从其它来源 401 且 `lastUsedAt` 不更新；MCP 工具内 REST 调用同样按原来源校验；管理令牌/Basic/面板会话不受白名单影响；旧令牌行为不变 | 全部符合；反代部署已配置受信代理 |
 | 6.7 | 在线 Demo 只读体验（v1.79.1+） | `/admin` 返回 200 登录壳；`demo` / `rollcall-demo-viewer` 可登录并读取 `/api/overview`；用其 POST/PUT 管理接口返回 403；`/` 仍 302 到 `/monitor`；匿名 `/api/admin/nodes` 401 | 全部符合；管理员随机密码不出现在文档/仓库 |
 
 ## 7. 收尾

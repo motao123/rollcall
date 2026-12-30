@@ -91,12 +91,15 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     const btn = $('#createTokenBtn');
     setBusy(btn, true);
     try {
+      // 来源白名单支持逗号（含全角）或换行分隔；空项不提交，整体留空=不限来源。
+      const ipAllowlist = $('#tokenIPAllowlist').value.split(/[,，\r\n]+/).map((s) => s.trim()).filter(Boolean);
       const r = await adminApi('/api/admin/tokens', {
         method: 'POST',
         body: JSON.stringify({
           name,
           scopes: [$('#tokenScope').value],
           paths: $('#tokenPaths').value.split(',').map((s) => s.trim()).filter(Boolean),
+          ipAllowlist,
           expiresMinutes: Number($('#tokenTTL').value) || 0,
         }),
       });

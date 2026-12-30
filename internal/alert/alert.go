@@ -58,7 +58,7 @@ type Engine struct {
 	escalateChannels []string
 	escAt            map[string]bool // alertID -> 已发过升级通知
 
-	// 心跳项来源：评估 heartbeat_missed 规则时逐个检查。nil=未接入（不评估）。
+	// 心跳项来源：评估 heartbeat_missed / heartbeat_failed 规则时逐个检查。nil=未接入（不评估）。
 	heartbeats func() []heartbeat.Item
 
 	// nodeStatus 是节点上下线事件回调（nil 表示不通知），由事件订阅在启动时注入。
@@ -1455,6 +1455,8 @@ func DefaultRules() []*model.AlertRule {
 		{ID: "r_traffic_quota", Name: "流量配额超限", Metric: "traffic_quota", Op: "gt", Threshold: 100, Duration: 0, Severity: "warn", Enabled: true},
 		// 心跳/被动监测：任一心跳项超时未上报即告警。没有心跳项时不产生任何告警。
 		{ID: "r_heartbeat", Name: "心跳超时未上报", Metric: "heartbeat_missed", Op: "gt", Threshold: 0, Duration: 0, Severity: "critical", Enabled: true},
+		// 心跳任务执行结果：任一心跳项以失败完成即告警（立即；可用规则 Duration 延迟）。
+		{ID: "r_hb_failed", Name: "心跳任务失败", Metric: "heartbeat_failed", Op: "gt", Threshold: 0, Duration: 0, Severity: "critical", Enabled: true},
 		// 容量趋势预测：只在样本充足且趋势确实增长时触发（默认 warn，仅作提前提示）。
 		{ID: "r_pred_disk", Name: "磁盘即将写满（趋势预测）", Metric: "pred_disk_days", Op: "lt", Threshold: 7, Duration: 0, Severity: "warn", Enabled: true},
 		{ID: "r_pred_traffic", Name: "流量配额即将耗尽（趋势预测）", Metric: "pred_traffic_days", Op: "lt", Threshold: 3, Duration: 0, Severity: "warn", Enabled: true},

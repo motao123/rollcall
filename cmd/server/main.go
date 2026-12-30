@@ -497,8 +497,8 @@ func main() {
 		}
 	}
 
-	// 心跳 / 被动监测项：公开 ping URL 记录最近上报时间，引擎按
-	// heartbeat_missed 规则评估是否超时。
+	// 心跳 / 被动监测项：公开上报端点记录最近心跳、运行状态与有界日志，
+	// 引擎按 heartbeat_missed（超时）与 heartbeat_failed（任务失败）规则评估。
 	hb := heartbeat.New(filepath.Join(*dataDir, "heartbeats.json"))
 	engine.SetHeartbeats(func() []heartbeat.Item { return hb.List() })
 	// 多视角探测 worker / 结果（独立令牌，不复用 Agent 通道）。
@@ -696,6 +696,10 @@ func ensureDefaultRules(st *store.Store) {
 	seed("predRulesInitialized", "pred_")
 	// 心跳规则（heartbeat_missed）同样独立播种。
 	seed("heartbeatRulesInitialized", "heartbeat_")
+	// 心跳任务失败规则（heartbeat_failed）独立播种：老版本升级后自动补齐
+	// r_hb_failed。前缀限定 heartbeat_failed，只补这一条，不会复活用户已删除
+	// 的 r_heartbeat，也不会覆盖已有同 ID 规则；标记写入后不再重复补齐。
+	seed("heartbeatFailedRulesInitialized", "heartbeat_failed")
 	if !seeded {
 		return
 	}

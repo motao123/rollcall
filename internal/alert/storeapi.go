@@ -12,6 +12,7 @@ import (
 // 测试可注入假实现；签名不一致由下方编译期断言在构建时拦截。
 type storeAPI interface {
 	ActiveAlerts() []*model.Alert
+	ActiveAlertsByRule(ruleID string) []*model.Alert
 	AddEvent(e model.Event)
 	HistorySeries(nodeID, resolution string, since int64) []model.HistoryPoint
 	Latest(nodeID string) (model.Metrics, int64, bool)

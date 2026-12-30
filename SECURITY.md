@@ -58,5 +58,16 @@ Rollcall 的核心安全承诺是 **Agent 只读**：不 import `os/exec`、不�
 （`X-Admin-Token` / Basic 管理令牌）、面板 Cookie/会话与无凭据请求。工具调用经同一令牌的
 in-process REST 完成，仍受令牌 `paths` 白名单约束；每令牌 120 次/分钟固定窗口限速，
 带 `id` 的 `tools/call` 记录 `mcp.call` 审计（仅令牌名与工具名，不含参数/令牌/返回体）。
-未实现令牌级来源 IP 白名单——请用反向代理、网络策略与最小权限令牌限制来源；只读不等于数据不出域。
+令牌可选 IP/CIDR 来源白名单（v1.80.0+，REST 与 MCP 共用），详见下节；只读不等于数据不出域。
 协议/边界详见[功能手册](docs/manual.md)的只读 MCP 章节。
+
+## API 令牌来源限制（v1.80.0+）
+
+REST 与 MCP 共用 API 令牌的可选 `ipAllowlist`：IPv4/IPv6 单 IP 或 CIDR，最多 20 条，创建时校验并规范化
+（单 IP 补 `/32` 或 `/128`，CIDR 按掩码规范化、去重保序）；空/缺省表示不限来源，旧令牌行为不变。
+来源校验在令牌摘要与有效期通过后、更新 `LastUsed` 前执行：不匹配或无法解析的请求按无效令牌返回 401，
+且不会刷新 `lastUsedAt` / `lastUsedIp`。MCP 工具内部的 in-process REST 调用保留原请求来源，同样受该白名单约束。
+
+来源 IP 使用与审计/限速一致的 `clientIP` 规则：默认只信任回环代理，跨机反向代理必须用 `-trusted-proxies`
+显式配置受信网段，否则可能误拒请求或按代理 IP 匹配。管理令牌、Basic 与面板会话不受令牌白名单约束；
+白名单不能替代 HTTPS、最小权限令牌与网络隔离。完整说明见[功能手册](docs/manual.md)的 API 令牌与只读 MCP 章节。

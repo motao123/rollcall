@@ -6,7 +6,7 @@
 > **数据来源**：GitHub API（2026-12-30 查询）、各项目官方 README / 文档 / Release、Rollcall 源码与文档、公开可见的仓库元数据与 Release 下载计数。
 > **方法**：静态审计 + 官方资料比对，竞品未逐一套装实测；星数、版本、功能均以 2026-12-30 为快照。详细口径见文末「证据与局限」。
 >
-> **执行进展（2026-12-30）**：本报告以 v1.78.0 为基线。同日发布的 v1.79.0 已落地文档与签名口径校准、`release.pub`、Windows Agent、服务端一键安装、可选 HTTP 只读 MCP 与 GitHub About 元数据；v1.79.1 补齐在线 Demo 只读体验（固定 viewer 账号 + `/admin` 入口）与 README 重构；仍待外部验证/首发、英文文档 parity、容器/心跳/断言等 P1/P2 条件项（见 [ROADMAP.md](../ROADMAP.md)）。
+> **执行进展（2026-12-30）**：本报告以 v1.78.0 为基线。同日发布的 v1.79.0 已落地文档与签名口径校准、`release.pub`、Windows Agent、服务端一键安装、可选 HTTP 只读 MCP 与 GitHub About 元数据；v1.79.1 补齐在线 Demo 只读体验（固定 viewer 账号 + `/admin` 入口）与 README 重构；v1.80.0 补齐心跳任务监控（`/start`、`/fail`、`/<exitcode>`、时长、日志、关键字与失败告警）与 API/MCP 令牌 IP/CIDR 来源白名单；仍待外部验证/首发、英文文档 parity、容器生命周期告警、断言 v2 与 MCP SSE/CORS 等条件项（见 [ROADMAP.md](../ROADMAP.md)）。
 
 ---
 
@@ -67,7 +67,7 @@
 | 配置/部署 | 只能靠 33 个 flag | TOML 配置 + 23 个 `ROLLCALL_*` 环境变量 + 优先级处理；systemd 单元与升级脚本已有 |
 | 探测 | 仅 HTTP/TCP/DNS/ICMP，断言弱 | 9 类探测（含 NTP/TLS/域名/SMTP STARTTLS/SNMP v2c）；状态码/耗时/关键字/JSON/响应头/DNS/TCP/TLS 断言、重定向/Host、IPv4/6、重试、Cron 心跳 |
 | 采集 | 无容器、无 SMART、无 PSI、平台少 | Docker 最新快照、SMART、inode、mdadm RAID、PSI、磁盘繁忙度/await、单核峰值、TOP 进程、conntrack；Linux 全量、Windows 核心+SMART、macOS/FreeBSD 核心 |
-| 告警 | 指标与通道有限 | **37 个告警指标**（30 业务 + 心跳 + 2 趋势 + 4 自检）、**21 个通知通道** + 插件 + 事件 Webhook + Outbox/重试/静默/免打扰/摘要/确认/升级/维护/报告 |
+| 告警 | 指标与通道有限 | **37 个告警指标**（报告基线；v1.80.0 已增至 38，新增 `heartbeat_failed`；30 业务 + 心跳 2 + 2 趋势 + 4 自检）、**21 个通知通道** + 插件 + 事件 Webhook + Outbox/重试/静默/免打扰/摘要/确认/升级/维护/报告 |
 | 身份与团队 | 单管理员 | 最多 50 成员、内置/自定义角色、OIDC、SAML 2.0 SP、TOTP、Passkey、审计、多身份源 |
 | 状态页 | 单页、无域名/徽章 | 主页面 + 10 个附加页、自定义域名、主题包、`badge.svg`/`badge.json`、Atom、公告、人工事件、`/monitor/<slug>` |
 | 自动化 | v1 仅 7 类、MCP 无 | v1 只读 17 个 path + OpenAPI 3.0.3、事件订阅 Webhook、只读 MCP 11 工具、Prometheus `/metrics`、CSV 导出 |

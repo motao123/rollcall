@@ -74,7 +74,9 @@ export async function viewAlerts() {
           const unit = m ? m.unit : '';
           const cond = r.metric === 'offline'
             ? `${tr("超过 ")}${r.duration > 0 ? durText(r.duration) : tr("即刻")}${tr(" 未上报")}`
-            : `${esc(m ? m.label : r.metric)} ${r.op === 'lt' ? tr("低于") : tr("高于")} ${r.threshold}${unit}`;
+            : (m && m.noVal)
+              ? esc(m.label)
+              : `${esc(m ? m.label : r.metric)} ${r.op === 'lt' ? tr("低于") : tr("高于")} ${r.threshold}${unit}`;
           const scope = ruleScopeText(r, nodes, meta.services);
           const sil = silenceMap[r.id];
           return `<tr>
@@ -337,6 +339,13 @@ function openRuleDialog(rule, meta, nodes) {
   const metrics = meta.metrics || [];
   const severities = meta.severities || [];
   const r = rule || { name: '', metric: 'cpu', op: 'gt', threshold: 90, duration: 300, severity: 'warn', enabled: true, nodeIds: [], groups: [], serviceIds: [] };
+  // 预设下拉只有 0/60–1800 秒；编辑带自定义持续时间的规则时必须保留当前值，
+  // 否则 <select> 会静默落到首项而改掉告警时序。
+  const durationOpts = (meta.durations || []).slice();
+  if (!durationOpts.some((x) => Number(x.value) === Number(r.duration))) {
+    durationOpts.push({ value: r.duration, label: r.duration + tr(" 秒") });
+    durationOpts.sort((a, b) => Number(a.value) - Number(b.value));
+  }
   const scopedIDs = r.nodeIds || [];
   const knownIDs = new Set((nodes || []).map((n) => n.id));
   const nodeOptions = (nodes || []).map((n) =>
@@ -366,7 +375,7 @@ function openRuleDialog(rule, meta, nodes) {
       ${selectField(tr("监控指标"), 'metric', r.metric, metrics.map((m) => ({ v: m.value, t: m.label + (m.unit ? '（' + m.unit + '）' : '') })))}${tr("\n      <label class=\"field\" id=\"opWrap\">\n        <span class=\"field-label\">比较方式</span>\n        <select name=\"op\">\n          <option value=\"gt\"")}${r.op === 'gt' ? ' selected' : ''}${tr(">高于阈值时触发</option>\n          <option value=\"lt\"")}${r.op === 'lt' ? ' selected' : ''}${tr(">低于阈值时触发</option>\n        </select>\n      </label>\n      <label class=\"field\" id=\"thWrap\">\n        <span class=\"field-label\">阈值 <span id=\"thUnit\"></span></span>\n        <input type=\"number\" name=\"threshold\" value=\"")}${r.threshold}" step="any" min="0">
         <span class="field-hint" id="thHint"></span>
       </label>
-      ${selectField(tr("持续时间"), 'duration', String(r.duration), (meta.durations || []).map((x) => ({ v: String(x.value), t: x.label })))}
+      ${selectField(tr("持续时间"), 'duration', String(r.duration), durationOpts.map((x) => ({ v: String(x.value), t: x.label })))}
       ${selectField(tr("告警级别"), 'severity', r.severity, severities.map((x) => ({ v: x.value, t: x.label })))}${tr("\n      <label class=\"field\" id=\"nodeScope\">\n        <span class=\"field-label\">定向节点（可多选，留空=全部）</span>\n        <select name=\"nodeIds\" multiple size=\"4\">")}${nodeOptions}${tr("</select>\n        <span class=\"field-hint\">按住 Ctrl / Cmd 多选</span>\n      </label>\n      <label class=\"field\" id=\"groupScope\">\n        <span class=\"field-label\">定向分组（逗号分隔，留空=全部）</span>\n        <input name=\"groups\" value=\"")}${esc((r.groups || []).join(', '))}${tr("\" placeholder=\"prod, test\">\n        <span class=\"field-hint\">节点与分组建「或」关系；两者都留空表示全部节点</span>\n      </label>\n      <label class=\"field\" id=\"svcScope\">\n        <span class=\"field-label\">定向服务（可多选，留空=全部服务）</span>\n        <select name=\"serviceIds\" multiple size=\"4\">")}${svcOptions}${tr("</select>\n        <span class=\"field-hint\">仅服务类指标生效；服务未配置时保持为空</span>\n      </label>\n      ")}${chanField}
       ${checkbox(tr("启用该规则"), 'enabled', r.enabled)}
       <div class="form-actions">
@@ -388,6 +397,7 @@ function openRuleDialog(rule, meta, nodes) {
   const nodeWrap = $('#nodeScope', dlg);
   const groupWrap = $('#groupScope', dlg);
   const serviceMetrics = new Set(['service_down', 'latency', 'loss', 'jitter', 'cert_days', 'domain_days']);
+  const heartbeatMetrics = new Set(['heartbeat_missed', 'heartbeat_failed']);
 
   // offline / service_down 规则没有阈值与比较符，需隐藏；
   // 服务类指标只显示服务定向，节点/分组定向只对节点指标有意义。
@@ -399,11 +409,13 @@ function openRuleDialog(rule, meta, nodes) {
     // 控制面自检指标（self_*）不作用于任何节点/服务：隐藏全部定向项，
     // 避免用户选了"定向节点"却发现自检规则根本不看节点。
     const isCtrl = String(metricSel.value || '').indexOf('self_') === 0;
+    const isHeartbeat = heartbeatMetrics.has(metricSel.value);
+    const isScopeless = isCtrl || isHeartbeat;
     thWrap.style.display = noVal ? 'none' : '';
     opWrap.style.display = noVal ? 'none' : '';
     svcWrap.style.display = isSvc ? '' : 'none';
-    nodeWrap.style.display = isSvc || isCtrl ? 'none' : '';
-    groupWrap.style.display = isSvc || isCtrl ? 'none' : '';
+    nodeWrap.style.display = isSvc || isScopeless ? 'none' : '';
+    groupWrap.style.display = isSvc || isScopeless ? 'none' : '';
     if (m) {
       thUnit.textContent = m.unit ? '(' + m.unit + ')' : '';
       thHint.textContent = m.hint || '';
@@ -423,10 +435,12 @@ function openRuleDialog(rule, meta, nodes) {
     const d = formData(e.target);
     const isOffline = d.metric === 'offline';
     const isSvcDown = d.metric === 'service_down';
-    const noVal = isOffline || isSvcDown;
+    const isHeartbeat = heartbeatMetrics.has(d.metric);
+    const noVal = isOffline || isSvcDown || isHeartbeat;
     const nodeSel = e.target.querySelector('[name=nodeIds]');
     const svcSel = e.target.querySelector('[name=serviceIds]');
     const isCtrl = String(d.metric || '').indexOf('self_') === 0;
+    const isScopeless = isCtrl || isHeartbeat;
     const payload = {
       name: d.name,
       metric: d.metric,
@@ -434,9 +448,9 @@ function openRuleDialog(rule, meta, nodes) {
       duration: Number(d.duration) || 0,
       severity: d.severity,
       enabled: d.enabled,
-      nodeIds: isCtrl || !nodeSel ? [] : Array.from(nodeSel.selectedOptions).map((o) => o.value),
-      groups: isCtrl ? [] : String(d.groups || '').split(',').map((s) => s.trim()).filter(Boolean),
-      serviceIds: isCtrl || !svcSel ? [] : Array.from(svcSel.selectedOptions).map((o) => o.value),
+      nodeIds: isScopeless || !nodeSel ? [] : Array.from(nodeSel.selectedOptions).map((o) => o.value),
+      groups: isScopeless ? [] : String(d.groups || '').split(',').map((s) => s.trim()).filter(Boolean),
+      serviceIds: isScopeless || !svcSel ? [] : Array.from(svcSel.selectedOptions).map((o) => o.value),
     };
     const chanSel = e.target.querySelector('[name=channels]');
     if (chanSel) payload.channels = Array.from(chanSel.selectedOptions).map((o) => o.value);
@@ -466,6 +480,7 @@ function ruleCondText(r, metricMap) {
   const m = metricMap ? metricMap[r.metric] : null;
   const unit = m ? m.unit : '';
   if (r.metric === 'offline') return `${tr("超过 ")}${r.duration > 0 ? durText(r.duration) : tr("即刻")}${tr(" 未上报")}`;
+  if (m && m.noVal) return m.label;
   const op = r.op === 'lt' ? tr("低于") : tr("高于");
   return `${m ? m.label : r.metric} ${op} ${r.threshold}${unit}`;
 }
@@ -506,8 +521,8 @@ function openRuleTemplateDialog(meta, rules) {
       id: t.id, name: t.name, metric: t.metric, op: t.op,
       duration: t.duration, severity: t.severity, enabled: true,
     };
-    // offline / service_down 没有阈值，后端也会忽略；其余必须带上。
-    if (t.metric !== 'offline' && t.metric !== 'service_down') payload.threshold = t.threshold;
+    // offline / service_down / 心跳类没有阈值，后端也会忽略；其余必须带上。
+    if (!['offline', 'service_down', 'heartbeat_missed', 'heartbeat_failed'].includes(t.metric)) payload.threshold = t.threshold;
     try {
       await adminApi('/api/admin/rules', { method: 'POST', body: JSON.stringify(payload) });
       return 'ok';

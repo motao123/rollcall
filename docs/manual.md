@@ -230,11 +230,19 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   控制面告警在告警页显示节点「控制面」，不进入公开状态页时间线与活动流
 - **容量趋势预测**：`pred_disk_days` / `pred_traffic_days` 两个派生指标与默认规则（磁盘预计 7 天内写满、流量配额预计 3 天内耗尽，均为 warn）。
   按历史/周期用量线性外推；样本不足、趋势持平或下降、节点离线、流量周期刚开始 6 小时内一律不触发（仅作提前提示，不替代硬阈值）
-- **心跳监控（被动监测）**：设置 → 监控告警「心跳监控」可新建心跳项（间隔 + 宽限，或 **Cron 计划**）；每项有 48 位十六进制随机 token 的公开地址
-  `GET|POST /api/ping/<token>`（可带 `?msg=` 或文本正文备注），超过「间隔 + 宽限」未上报触发内置规则「心跳超时未上报」。
-  **Cron 计划（v1.77.0，对标 Healthchecks）**：填写 `schedule`（5 段 `分 时 日 月 周`，支持 `*` / 列表 / 区间 / 步长 / 月与周英文缩写 /
-  `@daily` 等预设）后按「下一次应执行时刻 + 宽限」判定；日与周同时限定时按 Vixie Cron 语义取「或」；时间按服务器本地时区解释；
-  从未上报的新建项从创建时刻起等第一次计划时刻，不会立刻误报；非法表达式创建/更新返回 400
+- **心跳监控与任务监控（v1.80.0）**：设置 → 监控告警「心跳监控」可新建心跳项（间隔 + 宽限，或 **Cron 计划**）；每项有 48 位十六进制随机 token 的公开上报地址：
+  - `GET|POST /api/ping/<token>`：一次成功完成（兼容旧脚本，仍做关键字过滤）；
+  - `GET|POST /api/ping/<token>/start`：标记任务开始（记录开始时刻与日志，不做关键字判断；不清除上次失败状态）；
+  - `GET|POST /api/ping/<token>/fail`：显式失败（无退出码）；
+  - `GET|POST /api/ping/<token>/<exitcode>`：按退出码完成（0–255；0 成功、非 0 失败，仍受关键字过滤影响）。
+  - 所有上报仅接受 GET/POST（其它方法 405），响应带 `Cache-Control: no-store`；未知/停用 token 与非法退出码路径统一返回 404 `{"ok":false}`，不泄露 token 是否存在。接受时返回 200 JSON：`ok`、`id`、`lastAt`、`status`（`running` / `success` / `failed`）、`durationMs`，可选 `startedAt`、`exitCode`、`reason`；业务失败仍是 HTTP 200 / `ok:true`。响应不回显 token、关键字、配置或日志。
+  - 备注与关键字匹配内容：`msg` 查询参数（兼容 `message`）与 POST 正文（最多读取 512 字节；非空时覆盖查询参数）。备注展示截断到 200 字，关键字匹配使用收到的完整内容；服务端不保存完整请求体。
+  - 运行时长按 `完成时刻 − startedAt` 计算（秒级精度；未 `/start` 时为 0）。每次接受的上报都会记入 `pings`（旧→新，最多 50 条，含 `at`、`kind`、可选 `exitCode`/`durationMs`/`msg`/`reason`）；`lastStatus` 只由完成上报改变，`/start` 不会让失败告警误恢复。
+  - **关键字过滤**（可选，各最多 128 字；区分大小写、字面匹配）：完成上报内容命中 `failureKeyword` 即失败（优先于成功关键字）；配置了 `successKeyword` 而内容不含则失败；`/start` 与 `/fail` 不参与判断。失败优先级：显式失败 > 非 0 退出码 > 命中失败关键字 > 缺少成功关键字。
+  - **失败告警**：失败完成触发内置规则「心跳任务失败」（`heartbeat_failed`，默认 critical、`duration` 为失败后额外延迟、0 立即；消息包含退出码/耗时/原因）；成功完成后恢复，`/start` 不恢复；停用条目立即关闭该告警，删除条目同时关闭「心跳超时未上报」与「心跳任务失败」。旧安装首次启动只补缺失的 `r_hb_failed` 规则，不覆盖已有规则或复活已删除规则。
+  - **Cron 计划（v1.77.0，对标 Healthchecks）**：填写 `schedule`（5 段 `分 时 日 月 周`，支持 `*` / 列表 / 区间 / 步长 / 月与周英文缩写 /
+    `@daily` 等预设）后按「下一次应执行时刻 + 宽限」判定；日与周同时限定时按 Vixie Cron 语义取「或」；时间按服务器本地时区解释；
+    从未上报的新建项从创建时刻起等第一次计划时刻，不会立刻误报；非法表达式创建/更新返回 400
 - **多视角探测**：独立 worker `cmd/vantage`（release 附带 `rollcall-vantage-linux-<arch>`），独立令牌 `X-Vantage-Token`：
   `GET /api/vantage/targets` 拉取启用服务、探测后 `POST /api/vantage/report` 上报；不复用 Agent 上报通道、不接收管理指令。
   服务探测页「外部视角」列显示各 worker 的汇总可达情况，鼠标悬停列出每个 worker 的结果
@@ -253,6 +261,7 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
   账号按「已绑定 sub → 已验证邮箱 / 用户名 → 主账号已验证邮箱 → 自动开通（可选）」映射到团队成员，自动开通成员取默认角色且无可用密码；
   支持允许的邮箱域名白名单；配置接口 `/api/admin/oidc*` 仅主账号可用，Client Secret 永不下发前端
 - **v1.79.0 接入与分发**：① Windows Agent 正式产物 `rollcall-agent-windows-amd64.exe`（核心指标 + SMART）进入 Release，仍需手工下载、校验、配置，不支持自更新/回滚与面板 `/agent/install.sh`；② 服务端一键安装脚本 `deploy/rollcall-install.sh`（Linux + systemd；SHA-256/ELF/`-version` 校验、健康检查、升级失败自动回滚；新布局 `/opt/rollcall/rollcall-server` + `/etc/rollcall/rollcall.env` + `/var/lib/rollcall`）；③ 可选远程只读 MCP `POST /mcp`（`-mcp-http`，默认关闭；仅无 admin 作用域的 `rct_` read 令牌；复用 11 个只读工具；每令牌 120 次/分钟；`mcp.call` 审计）。完整说明见「五、快速开始」「十二、HTTP API」与「九、已知限制」。
+- **v1.80.0 心跳任务监控与令牌来源限制**：① 心跳支持 `/start`、`/fail`、`/<exitcode>`、运行时长、最近 50 次上报日志、成功/失败关键字，新增 `heartbeat_failed` 默认规则与通知，旧令牌/旧数据兼容；② API 令牌新增可选 `ipAllowlist`（IPv4/IPv6 单 IP 或 CIDR，最多 20 条），REST 与只读 MCP 共用来源校验，拒绝不匹配请求且不更新 LastUsed；③ 告警规则界面隐藏心跳类规则的节点/分组定向并以可读条件展示。完整说明见「二、核心功能」「八、安全设计要点」「十二、HTTP API」与「九、已知限制」。
 - **v1.79.1 在线 Demo 只读体验**：`-demo` 额外创建固定 viewer 账号 `demo` / `rollcall-demo-viewer`，只读页面可浏览、所有写操作由服务端强制 403；管理员密码仍随机。在线 Demo 通过 `/admin` 进入只读管理台，`/` 仍跳 `/monitor`。
 - **v1.77.0 监控对象再扩展**：① 新增 **域名到期探测** `domain`（RDAP 查询到期时间与注册商，进入服务列表「证书 / 域名」列）与告警指标 `domain_days`（默认模板「域名临近过期」30 天）；② 新增 **SNMP v2c 探测**（零依赖 BER 编解码、GetRequest 查询 OID、期望值断言、Counter/Gauge/TimeTicks/Counter64 值格式化）；③ **TLS 最低版本** `tlsMinVersion`（1.2/1.3，握手阶段强制）并在 `detail` 记录协商协议与套件；④ **心跳 Cron 计划**（5 段 Cron，按「下一次计划时刻 + 宽限」判定漏报，管理台表单/列表展示）。
 - **v1.76.0 系统压力诊断与探测深化**：① Linux 采集新增 **PSI 压力指标**（`/proc/pressure/{cpu,memory,io}` 的 `some`/`full` avg10/60/300，能力头 `psi`）、**磁盘繁忙度与平均等待**（`/proc/diskstats` 差分：io_ticks 占墙钟、await、读写吞吐，最多 4 块整盘）与**单核峰值 CPU**（`/proc/stat` 各 `cpuN` 行差分取最大值），节点详情页展示；② 告警新增 6 个指标：`psi_cpu` / `psi_mem` / `psi_io` / `disk_io` / `disk_await` / `cpu_core`（无数据不参与评估）；③ 探测新增 **IP 协议族** `ipVersion`（`4` / `6` / 留空自动，HTTP 重定向链 / TCP / TLS / NTP / DNS / ICMP 统一约束）与 **TLS STARTTLS** `tlsStartTls`（smtp / imap / pop3，先协商再升级握手采集证书）；④ 通知新增 **WxPusher / PushDeer / Mattermost** 三个通道（共 21 个）；⑤ 只读 MCP 新增 `get_overview_trend` / `list_rules` / `list_renewals` / `get_compare` 四个工具（共 11 个）。
@@ -352,7 +361,8 @@ go tool nm /tmp/server-full | grep -cE 'net\.Listen|TCPListener' # 期望：>0
 ### 4.4 心跳 / 多视角探测 / 趋势预测 / 更新提示（v1.56.0）
 
 - **心跳**：`<data>/heartbeats.json`；管理接口 `GET/POST /api/admin/heartbeats`、`PUT/DELETE /api/admin/heartbeats/{id}`；
-  公开上报 `GET /api/ping/<token>`（不存在/停用统一 404，不回显 token，`Cache-Control: no-store`）。心跳项告警使用
+  创建/更新支持 `successKeyword` / `failureKeyword`（各 ≤128 字），列表返回状态、时长、退出码、失败原因、`failedAt` 与最近 50 条 `pings`。
+  公开上报 `GET|POST /api/ping/<token>`（默认成功完成）、`/start`、`/fail`、`/<exitcode 0–255>`（不存在/停用/非法退出码统一 404，不回显 token，`Cache-Control: no-store`；详见「二、核心功能」）。旧版 `heartbeats.json` 自动兼容；心跳项告警使用
   虚拟节点 ID `hb_*`（展示名称为心跳项名），不进入公开时间线/活动流，也不生成节点详情链接
 - **多视角探测**：`<data>/vantage/workers.json` 与 `results.json`；管理接口 `/api/admin/vantages*`（新建返回 48 位 token）；
   worker 接口以 `X-Vantage-Token` 鉴权（路由表记公开、handler 内独立校验）。结果按服务汇总（24h 有效、最多 20 个 worker）；
@@ -598,6 +608,9 @@ Agent 上报只认节点令牌。
 - 可限定路径前缀（如 `/api/overview`、`/api/nodes/n1`），把脚本/AI 令牌收窄到最少接口；
   匹配按路径段边界进行，`/api/nodes/n1` 不会放行 `/api/nodes/n10`，留空表示全部
 - 令牌通过 `Authorization: Bearer <token>` 使用；`read` 令牌访问管理写接口返回 401
+- 可限定来源 IP（`ipAllowlist`，v1.80.0；可选）：IPv4/IPv6 单 IP 或 CIDR，最多 20 条，接口传字符串数组、界面用逗号或换行分隔；单个 IP 规范化为 `/32` 或 `/128`，CIDR 按网络掩码规范化并去重保序，空/缺省表示不限来源。非法项、空项或超限返回 400；旧令牌与缺省字段的旧请求不受影响。IPv4 与 IPv4-mapped IPv6（`::ffff:a.b.c.d`）视为不同地址，不做解映射；若反代在转发头里写 mapped 形式，请把对应地址按 IPv6 加入白名单
+- 来源校验在命中令牌后、更新最近使用字段之前执行：来自白名单外的请求按无效令牌处理（401），且不会更新 `lastUsedAt` / `lastUsedIp`。REST 与只读 MCP 共用同一校验（MCP 工具内部的 in-process REST 保留原请求来源）；管理令牌、Basic 与面板会话不受令牌白名单约束
+- 来源 IP 与审计/限速使用同一 `clientIP` 规则：默认仅信任回环代理，配置 `-trusted-proxies` 后按受信代理转发头解析（跨机代理必须显式配置）。部署在反向代理后必须正确配置，否则可能把代理 IP 当作来源而导致误拒或误放；白名单不是网络隔离的替代品
 
 **多用户与角色（团队账号，v1.70.0）**：除主账号外可在「设置 → 账号安全 → 团队成员」新建最多 50 个成员账号，
 各成员用独立密码登录（PBKDF2-HMAC-SHA256，至少 12 位；可在用户菜单「我的账号」自助启用 TOTP 两步验证，并注册/吊销自己的 Passkey，每个账号最多 20 把；启用 TOTP 后添加/吊销 Passkey 需同时输入当前密码与动态码）。成员账号保存在
@@ -1890,6 +1903,7 @@ rollcall/
 | 请求体攻击 | `MaxBytesReader` 限制 64KB；`DisallowUnknownFields` |
 | XSS / 点击劫持 | 前端全量 `esc()` 转义；CSP `default-src 'self'` + `frame-ancestors 'none'`；`X-Frame-Options: DENY` |
 | 响应头 | `X-Content-Type-Options`、`Referrer-Policy`、HSTS（反代终止 TLS 时同样生效） |
+| API 令牌被滥用 | 可选 `read`/`admin` scope、路径前缀、有效期与 IP/CIDR 来源白名单（REST 与 MCP 共用）；来源不匹配按无效令牌处理且不刷新 LastUsed；管理令牌与面板会话不受影响 |
 | 凭证外泄 | `Node.Token` 标记 `json:"-"`；管理令牌只走请求头；会话凭证放 HttpOnly Cookie；密码只存 PBKDF2 哈希 |
 | 误暴露到公网 | 默认只绑回环；非回环必须配置 TLS 或显式确认明文风险，否则拒绝启动 |
 | 暴力破解 | 登录失败按 IP 独立分桶（5 分钟内 10 次失败封禁 10 分钟）；失败请求写审计日志 |
@@ -1900,7 +1914,7 @@ rollcall/
 | Agent 传输窃听 | 非本机服务端强制 HTTPS（或显式 `-allow-insecure`）；不跟随 3xx |
 | 服务端升级被投毒 | 升级脚本用本机公钥验签（Ed25519 绑定版本/哈希/大小），再核对 `-version` 与 `/readyz`；失败自动回滚 |
 | 一键安装脚本被投毒 / 装错版本 | `rollcall-install.sh` 从 Release 下载，强制校验 `SHA256SUMS`、ELF 与 `-version`；升级失败自动回滚 `.prev`（首次安装失败停止并禁用）；**不验 Ed25519**，需要时自行验签或改用升级脚本；旧布局不自动接管 |
-| 远程 MCP 被滥用 / 数据出域 | 默认关闭；仅接受无 admin 作用域的 `rct_` read 令牌，拒绝管理令牌、面板会话、Basic 与无凭据；工具调用沿用令牌 `paths` 白名单；每令牌 120 次/分钟；`mcp.call` 只记工具名。未实现令牌级 IP 白名单，需用反代/网络策略；只读不等于数据不出域 |
+| 远程 MCP 被滥用 / 数据出域 | 默认关闭；仅接受无 admin 作用域的 `rct_` read 令牌，拒绝管理令牌、面板会话、Basic 与无凭据；工具调用沿用令牌 `paths` 白名单；每令牌 120 次/分钟；`mcp.call` 只记工具名；令牌可选 IP/CIDR 来源白名单（REST 与 MCP 共用，依赖受信代理配置）；只读不等于数据不出域 |
 | 时序数据被污染 | 服务端覆盖 Agent 时间戳；时间倒退的样本直接丢弃 |
 | 快照损坏 | 自动隔离为 `state.json.corrupt-<时间>` 并拒绝以空库启动，避免令牌/台账静默丢失 |
 | 双实例写同一数据目录 | 启动时对 `-data` 独占加锁（`.instance.lock`，Linux `flock` / Windows `LockFileEx`），第二个实例直接拒绝启动；快照/历史/审计落盘前 fsync 再 rename，降低掉电后留下零长文件的风险 |
@@ -1932,7 +1946,7 @@ rollcall/
    用量；磁盘 IO 需管理员/服务权限读取 `IOCTL_DISK_PERFORMANCE`，普通权限下留空（0）；CPU 温度不采集（磁盘温度见 `disks[].tempC`）；
    `load*` 为「CPU 使用率 × 核数」的近似值。磁盘健康（v1.73.1）的 NVMe SMART 用普通权限可读，ATA SMART READ DATA 需管理员/服务权限；
    网卡计数已改用 64 位 `GetIfTable2`（`MIB_IF_ROW2`），不再有 32 位 4GB 回绕；旧系统无 `GetIfTable2` 时回退 `GetIfTable`
-8. 心跳/多视角探测/更新提示的边界：心跳上报地址即凭据，泄露后只能伪造「还活着」；多视角 worker 只读（拉目标 + 报结果）；
+8. 心跳/多视角探测/更新提示的边界：心跳上报地址即凭据，泄露后可伪造开始/成功/失败、退出码与备注（服务端只保存清洗后的状态、原因与最多 50 条摘要，不保存完整请求体与关键字匹配原文），但无法读取配置、触发节点命令或访问其它条目；每次接受的上报都会同步写盘，超高频上报（间隔下限 1 秒）会放大磁盘写入，请按任务实际频率配置；多视角 worker 只读（拉目标 + 报结果）；
    更新检查默认关闭，开启后只提示不自动升级
 9. 容器指标仅覆盖 Linux cgroup v2 上的 Docker 容器（systemd 或 cgroupfs 驱动；不含 Podman / containerd 直接运行与 Kubernetes Pod）；
    只保留最新快照（不画容器历史曲线），且服务端需先于 Agent 升级后才接受新增的 `containers` 字段
@@ -1945,7 +1959,7 @@ rollcall/
    **不验 Ed25519**，也不自动迁移旧手工布局（仅存在 `/etc/rollcall/server.env` 或旧数据目录非空而新目录为空时拒绝）。迁移与保留 legacy 的步骤见
    [`docs/operations.md`](operations.md)
 13. 远程只读 MCP 默认关闭，只实现 MCP Streamable HTTP 的无状态 JSON 模式：单条 JSON-RPC 2.0，不支持 SSE、session、批量请求或 Origin/CORS；
-   仅接受无 admin 作用域的 `rct_` read 令牌；**没有令牌级来源 IP 白名单**（仅 LastUsedIP/审计与鉴权失败限速），请用反向代理/网络策略限制来源。
+   仅接受无 admin 作用域的 `rct_` read 令牌；令牌可选 IP/CIDR 来源白名单（v1.80.0；默认仅信任回环代理，跨机反代需配置 `-trusted-proxies`，错误配置可能导致全部拒绝或按代理 IP 匹配）。
    限速为每令牌 120 次/分钟、单实例内存态（重启清零、不跨实例共享）；只读不代表数据不能离开你的网络，请使用最小权限令牌与 HTTPS
 
 ---
@@ -2079,6 +2093,7 @@ python3 bench/bench_capacity.py --binary /tmp/rollcall-bench --nodes 40 100 200 
 | ~~P18~~ | ~~拨测与运维再扩展（v1.75.0）：TLS 探测、HTTP 重定向/Host/响应头断言、inode 与 mdadm RAID 采集、周期维护窗口、shields.io `/badge.json`~~ ✅ |
 | ~~P19~~ | ~~系统压力诊断与探测深化（v1.76.0）：PSI 压力、磁盘繁忙度/await、单核峰值采集与 6 个告警指标，探测 IP 协议族与 TLS STARTTLS，WxPusher/PushDeer/Mattermost 通道，MCP 工具扩到 11 个~~ ✅ |
 | ~~P20~~ | ~~监控对象再扩展（v1.77.0）：域名到期 RDAP 探测与 `domain_days` 告警、SNMP v2c 探测、TLS 最低版本基线、心跳 Cron 计划~~ ✅ |
+| ~~P21~~ | ~~心跳任务监控与令牌来源限制（v1.80.0）：`/start`、`/fail`、`/<exitcode>`、运行时长、最近 50 条日志、成功/失败关键字、`heartbeat_failed` 失败告警；API/MCP 令牌 IP/CIDR 白名单~~ ✅ |
 
 **P5 明细**：
 
@@ -2211,7 +2226,7 @@ MCP 服务器复用同一份 11 个只读工具：`get_overview` / `list_nodes` 
 
 - `-mcp-http`（默认 false）、环境变量 `ROLLCALL_MCP_HTTP=true`、配置文件 `mcp-http = true`；优先级 **flag > 环境变量 > 配置文件 > 默认值**。
 - 默认关闭时 `/mcp` 对任意方法、任意凭据返回 **404**；开启后启动日志会打印「只读 MCP HTTP 端点已启用」一行。
-- 令牌在面板「设置 → API 令牌」创建：**只勾选 `read` scope，不要包含 `admin`**；按需用 `paths` 限定到允许的端点前缀。
+- 令牌在面板「设置 → API 令牌」创建：**只勾选 `read` scope，不要包含 `admin`**；按需用 `paths` 限定到允许的端点前缀，并用可选 `ipAllowlist`（IP/CIDR）限定来源。
 
 **客户端示例**
 
@@ -2276,7 +2291,7 @@ curl -sS https://monitor.example.com/mcp \
   越权工具返回 `isError`，不会绕过白名单。
 - 每令牌 **120 次/分钟**固定窗口（通过鉴权的所有 POST 都计数）；超限返回 **429** + `Retry-After`（1–60 秒）。
   限速为单实例内存态，重启清零，不跨实例共享。
-- **未实现令牌级来源 IP 白名单**：仅有 LastUsedIP/审计与鉴权失败限速。建议用反向代理、网络策略限制来源，并用 HTTPS 与最小权限令牌。
+- **令牌级来源 IP/CIDR 白名单（v1.80.0）**：若令牌配置了 `ipAllowlist`（IPv4/IPv6 单 IP 或 CIDR，最多 20 条；空表示不限），`/mcp` 鉴权与工具内部的 in-process REST 调用都在同一 `MatchAPIToken` 中校验来源 IP；不在白名单内的请求按无效令牌返回 401，且不会更新 LastUsed。来源 IP 使用与审计/限速一致的 `clientIP` 规则（默认仅信任回环代理；配置 `-trusted-proxies` 后取受信转发头）；反向代理配置错误可能导致误拒或按代理 IP 匹配。管理令牌、Basic 与面板会话不受令牌白名单约束，但本就不能访问 `/mcp`。
 
 **审计**
 
@@ -2287,7 +2302,7 @@ curl -sS https://monitor.example.com/mcp \
 
 > **边界**：只读不等于数据不出域——持有 read 令牌的客户端仍可读取令牌允许的监控数据。请按最小权限令牌（`read` + `paths`）、HTTPS、
 > 反代访问控制与令牌保管来使用；不要为 MCP 创建含 `admin` 作用域的令牌（会被 401 拒绝）。不支持 SSE/session/批量/Origin/CORS；
-> 限速与 IP 限制建议见上。另可用命令行参数 `-url` / `-token` 启动 `rollcall-mcp`；其 stdout 是协议通道，日志走 stderr。
+> 来源限制与限速见上。另可用命令行参数 `-url` / `-token` 启动 `rollcall-mcp`；其 stdout 是协议通道，日志走 stderr。
 
 ## 十三、开发与验证工具
 
@@ -2315,4 +2330,4 @@ curl -sS https://monitor.example.com/mcp \
 
 ## 十四、变更日志与部署验证
 
-逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 v1.79.1）。
+逐版本的改动内容、缺陷根因与生产验证记录已拆分到 **[CHANGELOG.md](../CHANGELOG.md)**（当前最新 v1.80.0）。

@@ -3,6 +3,31 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.80.0（2026-12-30，心跳任务监控与 API/MCP 令牌来源白名单）
+
+- **心跳任务监控 v2**：心跳项从「超时未上报」扩展为完整任务语义。
+  - 公开上报（均可 GET/POST）：`/api/ping/<token>` 仍为一次成功完成（兼容旧脚本，仍做关键字过滤）；新增 `/start` 标记开始、`/fail` 显式失败（无退出码）、`/<exitcode>`（0–255；0 成功、非 0 失败）。未知/停用 token、非法退出码路径统一 404，非 GET/POST 405，全部 `Cache-Control: no-store`；接受响应只回显本次摘要（`ok`/`id`/`lastAt`/`status`、`durationMs` 及可选 `startedAt`/`exitCode`/`reason`），不回显配置、关键字或日志。
+  - 运行数据：`lastStatus`（只由完成上报改变，`/start` 不恢复失败告警）、`lastExitCode`、`lastDurationMs`（完成时刻 − 开始时刻，秒级）、`lastReason`、`failedAt`、`pings`（旧→新，最多 50 条摘要）；`msg` 取查询参数或 POST 正文（最多读 512 字节，非空覆盖查询），备注展示截断 200 字，关键字匹配使用完整内容，不保存完整请求体。
+  - 关键字过滤：可选 `successKeyword` / `failureKeyword`（各 ≤128 字，区分大小写、字面匹配）；失败关键字命中即失败且优先于成功关键字；配置成功关键字但内容缺失即失败；`/start`、`/fail` 不参与。失败优先级：显式失败 > 非 0 退出码 > 命中失败关键字 > 缺少成功关键字。
+  - 失败告警：新增指标 `heartbeat_failed` 与默认规则 `r_hb_failed`（「心跳任务失败」，critical、Duration 0、无阈值/作用域）；失败后按 `failedAt + Duration` 触发，成功/停用/删除恢复，`/start` 不恢复；与 `heartbeat_missed` 独立；通知文案包含退出码/耗时/原因（退出码、命中失败关键字、缺少成功关键字、显式失败），英文通知模式同步。旧安装用独立标记 `heartbeatFailedRulesInitialized` 只补缺失规则，不覆盖已有或复活已删除规则；告警指标 37 → **38**，默认规则 15 → **16**。
+  - 管理台：心跳表单新增成功/失败关键字（含说明与 128 字限制）；列表展示状态、时长、退出码、原因与最近上报，新增「最近记录」弹窗；区域标题与说明更新为任务监控；告警规则弹窗对心跳类指标隐藏节点/分组定向，条件显示指标名并省略阈值，模板创建兼容；持续时间新增「立即（0 秒）」并保留预设外当前值，修复编辑 `r_hb_failed` 时 0 秒被静默改成 60 秒。
+  - 一致性加固：删除心跳项由告警引擎统一关闭 `heartbeat_failed` 并补发「任务告警已关闭（心跳项已删除）」恢复通知；心跳配置 Update/Delete 落盘失败时回滚内存状态，避免接口报错但修改已生效。
+  - 兼容性：旧 `heartbeats.json` 自动加载并清洗超限字段；旧 `/api/ping/<token>` 脚本与 `heartbeat_missed` 语义不变。
+- **API/MCP 令牌 IP/CIDR 来源白名单**：
+  - `APIToken` 新增可选 `ipAllowlist`（JSON `ipAllowlist,omitempty`）：IPv4/IPv6 单 IP 或 CIDR，最多 20 条；单 IP 补 `/32` 或 `/128`，CIDR 按掩码规范化、去重保序；空/缺省表示不限。拒绝空项、非法地址、端口、zone 等；创建接口 `POST /api/admin/tokens` 支持该字段，未知字段仍拒绝；列表/创建响应包含规范化后的值；旧令牌与旧请求兼容。
+  - `MatchAPIToken` 在摘要与有效期通过后、更新 LastUsed 前校验来源：不在白名单内返回无效令牌（401），且不刷新 `lastUsedAt` / `lastUsedIp`。REST 与只读 MCP 共用同一校验，MCP 工具内部的 in-process REST 保留原请求来源；管理令牌、Basic 与面板会话不受令牌白名单约束。来源 IP 复用 `clientIP`：默认仅信任回环代理，跨机反代需配置 `-trusted-proxies`。
+  - 管理台：令牌创建表单新增「IP / CIDR 白名单（可选）」多行输入（逗号/换行分隔）；令牌列表新增「来源限制」列（空显示「不限」），保持复制/删除与作用域/路径/有效期展示。
+- **测试**：新增 `internal/heartbeat/heartbeat_v2_test.go`（含落盘失败回滚 `TestUpdateAndDeleteRollbackOnSaveFailure`）、`internal/web/heartbeat_v2_test.go`（含 rule-meta 持续时间为 0 的回归断言）、`internal/alert/heartbeat_failed_test.go`（含 `TestRecoverHeartbeatDeletedNotifies`）、`cmd/server/main_test.go` 迁移用例、`internal/model/token_ipallowlist_test.go`、`internal/store/token_ipallowlist_test.go`、`internal/web/token_ipallowlist_test.go`（含 `TestMCPAPITokenIPAllowlistByRemoteAddr` 等 REST/MCP 来源用例）、`internal/notify/i18n_test.go` 新文案用例；`go test ./... -count=1`、`go vet ./...`、`npm run lint:js`、`npm run typecheck`、`node tools/frontend-unit.mjs`（44/44）、`node site/build.mjs` 通过。
+- **文档**：README / README_EN（版本、心跳任务监控、令牌白名单与限制）、`docs/manual.md`（上报协议/状态机/关键字/失败告警、令牌白名单与 MCP、安全表、已知限制、版本记录）、`docs/operations.md`（令牌与 MCP 运维）、`docs/architecture.md` §31（§29 补注、计数）、`SECURITY.md`（来源限制与代理边界）、`docs/release-checklist.md`（6.8/6.9）、`ROADMAP.md`（v1.80.0、已交付项与剩余缺口）、首页中英文案与对比报告执行进展同步。
+- **独立复核**：合并改动复核无 P0/P1；3 个 P2 已在本版修复（规则 0 秒持续时间、删除心跳项的恢复通知、落盘失败回滚），另修复令牌空状态行 colspan；剩余已知边角为高频心跳同步写盘与 IPv4-mapped IPv6 不做解映射（已写入手册）。
+- **生产验证（2026-12-30）**：
+  - 控制端由 v1.79.1 升级到 v1.80.0（保留 `/opt/rollcall/rollcall-server.v1.79.1.bak`）；复核修复后同版本重部署（另保留 `/opt/rollcall/rollcall-server.v1.80.0.bak`）；`/readyz` 返回 `{"ready":true,"version":"v1.80.0"}`；本机 Agent 升至 v1.80.0；部署脚本静态标记 `v180_heartbeat_js`/`v180_token_js`/`v180_i18n` 均为 true。
+  - `verify_v1800.py` 29 项只读检查全部通过、`errors=[]`；Demo 重启后 `/readyz` 为 v1.80.0，公网 `demo` viewer 登录 200、`GET /api/overview` 200、`POST /api/admin/nodes` 403，`/admin` 与 `/monitor` 200、`/` 302。
+  - `feature_v1800.py` 40 项功能检查全部通过、`errors=[]`：`r_hb_failed` 默认规则存在（critical、Duration 0、无作用域）；`/start` → `/0` 成功且耗时 ≥2s、`pings` 记录 start/success；`/3` 触发失败告警并带退出码；`/start` 不恢复告警且保持 failed 状态；命中失败关键字（退出码 0）、缺少成功关键字、显式 `/fail` 的原因与告警文案正确；`/256`、非法文本、未知 token 均 404，DELETE 405，全部 `no-store`；普通 `/api/ping/<token>` 兼容成功并恢复告警；临时心跳项删除后告警关闭。
+  - 令牌白名单：空项/端口/非法值/21 条均 400；`["127.0.0.1","10.0.0.0/8","10.1.2.3/8","127.0.0.1/32"]` 规范化为 `["127.0.0.1/32","10.0.0.0/8"]` 且列表可见；公网来源 401 且不更新 LastUsed；回环 200 并更新 LastUsed/LastUsedIP；受信代理 XFF `10.1.2.3` 放行、`203.0.113.50` 401；read 令牌访问管理接口 401；缺省字段旧令牌行为不变；临时令牌全部删除。
+  - 复核修复生产验证：`/api/admin/rule-meta` 的 durations 首项为 `{value:0,label:"立即"}`，部署后的 `app-views-alerts.js` 含 `durationOpts`、`app-settings-view.js` 空状态行 colspan 为 9；删除恢复通知由 `TestRecoverHeartbeatDeletedNotifies` 单测覆盖（生产未配置通知渠道）；MCP 来源白名单由 `TestMCPAPITokenIPAllowlistByRemoteAddr` 等单测覆盖（生产 MCP 默认关闭）。
+- **发布**：待 tag 后补充。
+
 ### v1.79.1（2026-12-30，在线 Demo 只读体验：固定 viewer 账号与 `/admin` 入口）
 
 - **Demo 只读体验账号**：`-demo` 载入种子数据后额外创建团队成员 `demo`（角色 `viewer`，密码 `rollcall-demo-viewer`，公开演示口令）；服务端按 viewer 角色强制只读，不能修改配置、节点、规则或告警；原随机管理员密码仍只写入启动日志，不公开。仅 `-demo` 实例创建，生产实例不受影响；临时数据目录退出即销毁，账号与演示状态每日复位。

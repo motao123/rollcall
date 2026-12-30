@@ -137,12 +137,12 @@
           <p>Encrypted in-panel backups (format v3 carries aggregated 1m/5m/1h history; PBKDF2 + AES-256-GCM integrity), scheduled automatic backups, WebDAV or S3-compatible offsite sync; restore requires explicit confirmation and replaces configuration and history as a unit when the backup carries aggregated history, while corrupt or incompatible backups are rejected.</p>
         </article>
         <article class="card">
-          <h3>Multi-vantage and push heartbeats</h3>
-          <p>An independent <code>rollcall-vantage</code> worker re-checks targets from another network; heartbeat items expose a push URL and alert when reports stop arriving.</p>
+          <h3>Multi-vantage and task heartbeats</h3>
+          <p>An independent <code>rollcall-vantage</code> worker re-checks targets from another network; heartbeat items expose a push URL with <code>/start</code>, <code>/fail</code>, <code>/&lt;exit code&gt;</code>, run duration, the latest 50 reports and success/failure keywords, alerting separately on overdue and failed runs.</p>
         </article>
         <article class="card">
           <h3>Automation interfaces</h3>
-          <p>Scoped API tokens, paginated <code>/api/v1</code> with public OpenAPI 3.0.3, Prometheus <code>/metrics</code>, CSV exports and a read-only MCP server (11 tools): local stdio plus an optional remote <code>POST /mcp</code> (off by default, read <code>rct_</code> tokens only; no token-level IP allowlist — restrict access with a reverse proxy).</p>
+          <p>Scoped API tokens (optional IP/CIDR source allowlist shared by REST and MCP), paginated <code>/api/v1</code> with public OpenAPI 3.0.3, Prometheus <code>/metrics</code>, CSV exports and a read-only MCP server (11 tools): local stdio plus an optional remote <code>POST /mcp</code> (off by default; read <code>rct_</code> tokens without the admin scope only, with optional <code>paths</code> and IP/CIDR allowlist).</p>
           <a class="card-meta" href="../api.html">Open API Reference →</a>
         </article>
         <article class="card">
@@ -170,7 +170,7 @@
           <p>Enforces <code>SHA256SUMS</code>/ELF/version, creates the <code>rollcall</code> user, keeps data in <code>/var/lib/rollcall</code> and config in <code>/etc/rollcall/rollcall.env</code>; prints a random 48-character initial password once and rolls back failed upgrades. It does not take over the legacy manual layout (see the operations runbook for migration).</p>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
 # Pin a version (example):
-curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.80.0
 # Boundary: SHA-256 only (no Ed25519 check here); Linux + systemd only</code></pre>
           <h3>3. Add your first node</h3>
           <p>Use <strong>Overview → ＋ Add node</strong> in the panel to get a one-line install command, run it on a Linux host, and watch the node come online within seconds.</p>
@@ -190,7 +190,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
               <li>The container publishes port 19080 on host loopback only. For public access, terminate TLS in a reverse proxy or set <code>ROLLCALL_TLS_CERT</code> / <code>ROLLCALL_TLS_KEY</code>.</li>
               <li>Probes to loopback, private ranges and metadata addresses are denied by default; opt in with <code>ROLLCALL_ALLOW_PRIVATE_PROBES=1</code> when you really need internal targets.</li>
               <li>The one-command installer listens on loopback by default and verifies SHA-256/ELF/version only; verify Ed25519 yourself with <code>release.pub</code> or use the upgrade script when needed.</li>
-              <li>Remote read-only MCP is off by default; when enabled it accepts only read tokens without admin scope, limits each token to 120 req/min and has no token-level IP allowlist (restrict access at the proxy or network layer).</li>
+              <li>Remote read-only MCP is off by default; when enabled it accepts only read tokens without admin scope, limits each token to 120 req/min and supports per-token IP/CIDR source allowlists (shared by REST and MCP; loopback proxies are trusted by default).</li>
               <li>Ports, timezone, trusted proxies and backups are configurable via <code>ROLLCALL_*</code> environment variables; explicit CLI flags always win.</li>
             </ul>
           </div>

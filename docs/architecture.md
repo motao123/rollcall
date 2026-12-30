@@ -45,7 +45,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   `-allow-private-offsite` 显式放行私网；恢复接口共用 `applyRestore`，恢复后重建异地运行态。
 - **探测**：`probe` 从服务端发起，出站地址经 `netguard` 校验（SSRF 防护，默认拒绝私网/metadata）。
 - **认证**：`auth`（PBKDF2 管理员、会话 HMAC、TOTP）、`webauthn`（Passkey ES256/P-256，零依赖）；会话放 HttpOnly + SameSite=Strict Cookie，写操作额外要求 `X-Requested-With`。
-- **远程只读 MCP（v1.79.0，默认关闭）**：`web/mcp_http.go` + `routes_mcp.go` 注册 `POST /mcp`（`authMCP`）；仅 `Authorization: Bearer rct_` read 令牌且无 admin 作用域。MCP Streamable HTTP 无状态 JSON 模式（无 SSE/session/批量）；`mcpserver.HandleJSONRPC` 复用 11 个只读工具；工具经 in-process transport 调用真实 `s.Handler()`（仅 GET `/api/*`），因此沿用令牌路径白名单与审计；每令牌 120 次/分钟固定窗口；`tools/call` 记 `mcp.call`；无令牌级 IP 白名单。
+- **远程只读 MCP（v1.79.0，默认关闭）**：`web/mcp_http.go` + `routes_mcp.go` 注册 `POST /mcp`（`authMCP`）；仅 `Authorization: Bearer rct_` read 令牌且无 admin 作用域。MCP Streamable HTTP 无状态 JSON 模式（无 SSE/session/批量）；`mcpserver.HandleJSONRPC` 复用 11 个只读工具；工具经 in-process transport 调用真实 `s.Handler()`（仅 GET `/api/*`），因此沿用令牌路径白名单与审计；每令牌 120 次/分钟固定窗口；`tools/call` 记 `mcp.call`；令牌可选 IP/CIDR 来源白名单（v1.80.0，REST 与 MCP 共用；默认仅信任回环代理）。
 
 ## 3. 数据目录布局
 
@@ -56,7 +56,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 ├── series/<id>.json.gz + <id>.log  每节点 24h 原始点（基础分片 + 追加日志；v1.73.0 起）
 ├── audit.jsonl             审计日志（0600；内存保留最近 1 万条，按保留期/大小重写）
 ├── alerts-archive.jsonl(+.1…4) 已恢复告警的滚动归档（4MiB/份，最多 5 份；v1.53.0）
-├── heartbeats.json         心跳项（间隔/宽限/最近上报；v1.56.0）
+├── heartbeats.json         心跳项（间隔/宽限/Cron、最近运行状态/时长/退出码/失败原因、关键字与最多 50 条摘要日志；v1.80.0）
 ├── vantage/                workers.json（多视角 worker 与令牌）+ results.json（最新探测结果，24h 过期；v1.56.0）
 ├── admin-user.json         管理员（仅 PBKDF2 哈希与 TOTP/Passkey 元数据）
 ├── team-users.json         团队成员（PBKDF2 哈希、角色、TOTP/Passkey 凭据；v1.70.0）
@@ -150,7 +150,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 子系统 | 入口 | 要点 |
 |---|---|---|
 | 容量趋势预测 | `alert/trend.go`、`alert.AlertRule` 指标 `pred_disk_days` / `pred_traffic_days` | 1h 历史线性回归（≥12 点、跨度 ≥4h、末点 ≤2h）；流量按周期已用/已过时间外推（周期 ≥6h）；数据不足=无数据不触发；默认规则 warn，老实例用 `predRulesInitialized` 独立播种 |
-| 心跳/被动监测 | `internal/heartbeat`、`GET/POST /api/ping/<token>`、规则 `heartbeat_missed` | 48 位十六进制 token；`hb_*` 虚拟节点告警；`r_heartbeat` 默认启用；公开过滤时间线与活动流；删除心跳项时关闭活跃告警；`pagehide` SSE 修复见 §6 |
+| 心跳与任务监控 | `internal/heartbeat`、`internal/web/heartbeat.go`、`/api/ping/<token>`（`/start`、`/fail`、`/<exitcode>`）、规则 `heartbeat_missed` / `heartbeat_failed` | 48 位十六进制 token；`hb_*` 虚拟节点告警；`r_heartbeat` 与 `r_hb_failed` 默认启用；运行时长、最近 50 条摘要与成功/失败关键字（v1.80.0）；公开过滤时间线与活动流；停用/删除心跳项时关闭对应告警；`pagehide` SSE 修复见 §6 |
 | 多视角探测 | `cmd/vantage`、`internal/vantage`、`/api/vantage/targets|report`、`/api/admin/vantages*` | worker 只拉启用服务并上报；`X-Vantage-Token` 独立鉴权；结果 24h 过期、最多 20 workers；服务页「外部视角」列 |
 | 通知通道扩充 | `notify/channels_extra.go` | Slack / Discord / ntfy / Pushover / 企业微信应用消息（token 缓存 7200s）；响应只取状态码/平台错误码；测试覆盖 5 个通道 |
 | Windows Agent | `internal/collect/collect_windows.go`（`//go:build windows`） | kernel32/psapi/iphlpapi 系统调用：CPU、内存、系统盘、负载近似、进程数、TCP 连接数；网卡用 `GetIfTable2`（`MIB_IF_ROW2`，64 位计数；OperStatus=1 才计入，按计数器去重 NDIS 镜像），失败回退 `GetIfTable`；Swap 用 `CommitTotal/CommitLimit` 近似；磁盘 IO 用 `IOCTL_DISK_PERFORMANCE`（需管理员/服务权限，无权限留空） |
@@ -450,7 +450,7 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
   工具通过 in-process transport 调真实 `s.Handler()`（仅 GET `/api/*`），路径白名单、作用域与 `api.read` 审计沿用。
   认证仅接受无 admin 作用域的 read `rct_` 令牌；拒绝管理令牌、面板会话、Basic 与无凭据；每令牌 120 次/分钟固定窗口
   （429 + `Retry-After`）；`tools/call` 记 `mcp.call`（Actor=令牌名、Role=`api-token`、Detail=工具名 ≤64 字符，不含参数/令牌/返回体）；
-  `tokenReadAuditor` 加锁修复并发竞态。未实现令牌级来源 IP 白名单，未做 SSE/session、Origin/CORS；限速为单实例内存态。
+  `tokenReadAuditor` 加锁修复并发竞态。当时未实现令牌级来源 IP 白名单（v1.80.0 已补，见 §31），未做 SSE/session、Origin/CORS；限速为单实例内存态。
 - **路由与配置计数**：路由 152 → **153** 条（新增 `/mcp`）；server flag 36 → **37** 个（新增 `-mcp-http`）；
   `ROLLCALL_*` 环境变量 23 → **24** 个（新增 `ROLLCALL_MCP_HTTP`）；配置文件对应键 `mcp-http`。
 - **测试与文档**：新增 `internal/web/mcp_http_test.go`；`mcpserver_test.go` 增加 `HandleJSONRPC` 测试；
@@ -465,3 +465,14 @@ agent ──POST /api/report (X-Node-Token + 可选 HMAC 签名 + X-Agent-Caps)�
 | 演示账号 | `cmd/server/demo_viewer.go`、`demo_viewer_test.go` | `-demo` 在临时数据目录创建固定 viewer 成员 `demo` / `rollcall-demo-viewer`（PBKDF2 哈希写入 `team-users.json`，最小长度校验）；只读页面可浏览，任何写/管理接口由现有角色路由返回 403；管理员账号仍是启动时随机密码、只进 journal；非 `-demo` 实例不创建 |
 | 反向代理 | Caddy 站点块（`docs/operations.md` §12） | `redir / /monitor 302`；`@admin path /admin /admin/` + `handle @admin { rewrite * /; reverse_proxy 127.0.0.1:19081 }` 加载只读管理台登录壳；其余路径正常反代；生产已备份并应用 `/etc/caddy/Caddyfile.bak-v180` |
 | 文档与测试 | `README.md` / `README_EN.md`、`docs/manual.md`、`docs/operations.md`、`deploy/rollcall-demo.service`、`CHANGELOG.md` | 公开 Demo 入口与只读账号说明；本地/生产验证 viewer 登录 200、只读接口 200、写接口与管理员接口 403；`/` 302 与 `/monitor`、`/status` 不变 |
+
+## 31. v1.80.0 心跳任务监控与 API/MCP 令牌来源白名单
+
+| 项 | 落点 | 要点 |
+|---|---|---|
+| 心跳模型与状态机 | `internal/heartbeat/heartbeat.go`、`heartbeat_v2_test.go` | `Item` 新增 `startedAt`、`lastStatus`、`lastExitCode`、`lastDurationMs`、`lastReason`、`failedAt`、`successKeyword`、`failureKeyword`、`pings`（最多 50 条，旧→新）；`Start` / `Complete` / `Fail` / `Exit` 与兼容旧脚本的 `Ping`；耗时 = 完成秒 − 开始秒；失败优先级 显式失败 > 非 0 退出码 > 命中失败关键字 > 缺少成功关键字；旧 `heartbeats.json` 自动兼容并清洗超限日志/关键字 |
+| 公开上报接口 | `internal/web/heartbeat.go`、`heartbeat_v2_test.go` | 复用 `/api/ping/` 既有路由，在处理器内解析 `/<token>`、`/start`、`/fail`、`/<0–255>`；仅 GET/POST，非法路径/未知或停用 token 统一 404，非 GET/POST 405，全部 `Cache-Control: no-store`；POST 正文最多读 512 字节，备注展示截断 200 字而关键字匹配完整内容；接受响应仅返回本次摘要（`ok`/`id`/`lastAt`/`status`/`durationMs` 及可选 `startedAt`/`exitCode`/`reason`） |
+| 失败告警 | `internal/alert/heartbeat.go`、`alert.go`、`templates.go`、`storeapi.go`、`internal/notify/i18n.go`、`cmd/server/main.go`、`main_test.go`、`heartbeat_failed_test.go` | 新增 `heartbeat_failed` 指标与内置规则 `r_hb_failed`（critical、Duration 0、无需阈值/作用域）；启用且 `lastStatus=="failed"` 时按 `failedAt + Duration` 触发，成功/停用/删除恢复，`/start` 不恢复；与 `heartbeat_missed` 独立；旧安装用独立标记 `heartbeatFailedRulesInitialized` 只补缺失规则；通知文案区分退出码/失败关键字/缺少成功关键字/显式失败；管理接口删除条目经 `RecoverHeartbeatDeleted` 统一关闭并补发恢复通知；落盘失败时 Update/Delete 回滚内存；告警指标 37 → **38**，默认规则 15 → **16** |
+| 令牌来源白名单 | `internal/model/model.go`、`internal/store/store.go`、`internal/web/tokens.go`、`model/token_ipallowlist_test.go`、`store/token_ipallowlist_test.go`、`web/token_ipallowlist_test.go` | `APIToken.IPAllowlist`（JSON `ipAllowlist,omitempty`）；最多 20 条、单 IP 补 `/32` 或 `/128`、CIDR 规范化并去重保序、拒绝空项/端口/zone/非法 CIDR；`MatchAPIToken` 在摘要、有效期之后、更新 LastUsed 之前校验来源，不匹配返回 false 且不刷新 LastUsed；REST 与 MCP 共用，in-process transport 保留原 `RemoteAddr`/转发头；旧令牌空列表=不限来源；`-trusted-proxies`（默认仅回环）决定客户端来源 IP |
+| 管理台与文案 | `app-settings-panels.js`、`app-settings-view.js`、`app-settings-bind.js`、`app-views-alerts.js`、`app-i18n.js`、`internal/web/i18n.go` | 心跳表单新增成功/失败关键字，列表/弹窗展示状态、时长、退出码、原因与最近记录；令牌创建表单新增 IP/CIDR 输入、列表增加来源限制列；告警规则对心跳类指标隐藏节点/分组定向、条件显示为指标名并省略阈值，持续时间含「立即（0 秒）」并保留自定义当前值；令牌表空状态行 colspan 同步为 9；新增 24 条心跳界面文案、5 条令牌文案与后端错误词条，前端词典 100% 覆盖 |
+| 计数与发布口径 | 路由/flag/env、测试与文档 | 路由仍 **153 条**（子路径由现有 `/api/ping/` 处理器接管）、server flag 仍 **37 个**、`ROLLCALL_*` 仍 **24 个**；发布物不变：32 二进制 + `SHA256SUMS` + 8 个服务端 `.sig`，共 41 资产；README/README_EN、manual、operations、SECURITY、release-checklist、ROADMAP、site、CHANGELOG 同步；生产与 Demo 升级并验证心跳流程与令牌白名单允许/拒绝 |

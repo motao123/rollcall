@@ -138,6 +138,34 @@ func TestLocalizeHeartbeatSentences(t *testing.T) {
 	}
 }
 
+// TestLocalizeHeartbeatFailedSentences 覆盖心跳任务失败告警的英文
+// 句式：失败原因、退出码、耗时必须保留且不留中文；恢复/关闭与规则名同样翻译。
+func TestLocalizeHeartbeatFailedSentences(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"每晚备份 任务失败：退出码 1，耗时 2 分钟", "每晚备份 task failed: exit code 1, duration 2 min"},
+		{"每晚备份 任务失败：退出码 255，耗时 1 小时 5 分钟", "每晚备份 task failed: exit code 255, duration 1 h 5 min"},
+		{"每日备份 任务失败：命中失败关键字（退出码 0），耗时 3 秒", "每日备份 task failed: failure keyword matched (exit code 0), duration 3 s"},
+		{"每日备份 任务失败：缺少成功关键字（退出码 0），耗时 不足 1 秒", "每日备份 task failed: missing success keyword (exit code 0), duration under 1s"},
+		{"每日备份 任务失败：显式失败，耗时 5 秒", "每日备份 task failed: explicit failure, duration 5 s"},
+		{"每日备份 任务失败：未知原因，耗时 0 秒", "每日备份 task failed: unknown reason, duration 0 s"},
+		{"每日备份 任务已恢复（最近一次运行成功）", "每日备份 task recovered (last run succeeded)"},
+		{"每日备份 任务告警已关闭（心跳项已停用）", "每日备份 task alert closed (heartbeat item disabled)"},
+		{"每日备份 任务告警已关闭（心跳项已删除）", "每日备份 task alert closed (heartbeat item deleted)"},
+		{"心跳任务失败", "Heartbeat task failed"},
+	}
+	for _, c := range cases {
+		got := localizeText(c.in)
+		if got != c.want {
+			t.Errorf("heartbeat_failed 英文句式不符:\n got: %q\nwant: %q", got, c.want)
+		}
+		for _, zh := range []string{"任务失败", "任务已恢复", "任务告警", "心跳项", "退出码", "耗时", "显式失败", "未知原因", "关键字", "不足 1 秒"} {
+			if strings.Contains(got, zh) {
+				t.Errorf("英文结果残留中文 %q: %q", zh, got)
+			}
+		}
+	}
+}
+
 func TestLocalizeDomainExpiry(t *testing.T) {
 	in := "main / domain-probe 域名到期剩余 18 天，低于阈值 30 天"
 	got := localizeText(in)

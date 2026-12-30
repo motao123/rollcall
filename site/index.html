@@ -140,12 +140,12 @@
           <p>面板内加密备份（v3 起含 1m/5m/1h 聚合历史，PBKDF2 + AES-256-GCM 完整性校验）、定时自动备份、WebDAV 或 S3 兼容异地同步；恢复接口带二次确认，备份含聚合历史时配置与历史整体替换，损坏或不兼容的备份拒绝导入。</p>
         </article>
         <article class="card">
-          <h3>多视角与被动心跳</h3>
-          <p>独立的 <code>rollcall-vantage</code> worker 从其他网络位置复测目标；心跳项提供推送 URL，超时未上报即告警。</p>
+          <h3>多视角与任务心跳</h3>
+          <p>独立的 <code>rollcall-vantage</code> worker 从其他网络位置复测目标；心跳项提供推送 URL，支持 <code>/start</code>、<code>/fail</code>、<code>/&lt;退出码&gt;</code>、运行时长、最近 50 次记录与成功/失败关键字，超时与任务失败分别告警。</p>
         </article>
         <article class="card">
           <h3>自动化接口</h3>
-          <p>范围化 API 令牌、分页 <code>/api/v1</code> 与公开 OpenAPI 3.0.3、Prometheus <code>/metrics</code>、CSV 导出，以及只读 MCP（11 个工具）：本地 stdio + 可选远程 <code>POST /mcp</code>（默认关闭，仅 read <code>rct_</code> 令牌；无令牌级 IP 白名单，建议反代限制来源）。</p>
+          <p>范围化 API 令牌（可选 IP/CIDR 来源白名单，REST 与 MCP 共用）、分页 <code>/api/v1</code> 与公开 OpenAPI 3.0.3、Prometheus <code>/metrics</code>、CSV 导出，以及只读 MCP（11 个工具）：本地 stdio + 可选远程 <code>POST /mcp</code>（默认关闭，仅无 admin 作用域的 read <code>rct_</code> 令牌，可叠加 <code>paths</code> 与 IP/CIDR 白名单）。</p>
           <a class="card-meta" href="api.html">查看 API 参考 →</a>
         </article>
         <article class="card">
@@ -174,7 +174,7 @@
           <p>强制校验 <code>SHA256SUMS</code>/ELF/版本，创建 <code>rollcall</code> 用户，数据 <code>/var/lib/rollcall</code>、配置 <code>/etc/rollcall/rollcall.env</code>；首次安装打印一次 48 位初始密码；升级失败自动回滚。旧手工布局不会自动接管（迁移见运维手册）。</p>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
 # 固定版本示例：
-curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.0
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.80.0
 # 边界：只验 SHA-256（不验 Ed25519 发行签名），仅支持 Linux + systemd</code></pre>
           <h3>③ 接入第一台节点</h3>
           <p>面板「概览 → ＋ 接入节点」会生成一条安装命令，在目标 Linux 机器上执行，几秒后节点上线。</p>
@@ -194,7 +194,7 @@ docker compose -f deploy/docker-compose.yml up -d</code></pre>
               <li>容器端口只绑定宿主回环 <code>127.0.0.1</code>；对外请经反向代理终结 TLS，或设置 <code>ROLLCALL_TLS_CERT</code> / <code>ROLLCALL_TLS_KEY</code>。</li>
               <li>探测回环、私网与 metadata 地址默认拒绝；需要内网目标时显式开启 <code>ROLLCALL_ALLOW_PRIVATE_PROBES=1</code>。</li>
               <li>一键安装默认只监听回环，只强制 SHA-256/ELF/版本校验；需要 Ed25519 时自行用 <code>release.pub</code> 验签或使用升级脚本。</li>
-              <li>远程只读 MCP 默认关闭；开启后仅接受无 admin 作用域的 read 令牌，每令牌 120 次/分钟，无 IP 白名单（用反代/网络策略限制来源）。</li>
+              <li>远程只读 MCP 默认关闭；开启后仅接受无 admin 作用域的 read 令牌，每令牌 120 次/分钟，支持令牌 IP/CIDR 来源白名单（REST 与 MCP 共用；默认仅信任回环代理）。</li>
               <li>自定义端口、时区、反代网段、备份均可用 <code>ROLLCALL_*</code> 环境变量配置，显式命令行参数优先。</li>
             </ul>
           </div>

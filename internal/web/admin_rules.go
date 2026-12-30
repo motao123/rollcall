@@ -105,6 +105,8 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 				Hint: "HTTP/TCP/DNS 探测失败即触发；阈值固定为 1"},
 			{Value: "heartbeat_missed", Label: "心跳超时未上报", Unit: "秒", Op: "gt", NoVal: true,
 				Hint: "按每条心跳项自己的「间隔 + 宽限」判定；不作用于节点或服务，无心跳项时不触发"},
+			{Value: "heartbeat_failed", Label: "心跳任务失败", Unit: "", Op: "gt", NoVal: true,
+				Hint: "任务以非零退出码、命中失败关键字或显式 /fail 上报失败时触发；阈值无需填写，持续时长表示失败后额外延迟（0 立即）；不作用于节点或服务，无心跳项时不触发"},
 			{Value: "latency", Label: "服务延迟", Unit: "ms", Op: "gt", Min: 1, Max: 600000, Step: 10,
 				Hint: "作用于服务探测；常用阈值 1000–3000"},
 			{Value: "loss", Label: "服务丢包率", Unit: "%", Op: "gt", Min: 1, Max: 100, Step: 1,
@@ -139,6 +141,7 @@ func (s *Server) handleRuleMeta(w http.ResponseWriter, r *http.Request) {
 			{"value": "info", "label": "信息"},
 		},
 		"durations": []map[string]any{
+			{"value": 0, "label": "立即"},
 			{"value": 60, "label": "1 分钟"},
 			{"value": 120, "label": "2 分钟"},
 			{"value": 300, "label": "5 分钟"},
@@ -194,9 +197,9 @@ func (s *Server) handleAdminRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// offline / service_down 规则不需要阈值；其余指标必须提供且在合理区间
+		// offline / service_down / 心跳类规则不需要阈值；其余指标必须提供且在合理区间
 		threshold := 0.0
-		if req.Metric != "offline" && req.Metric != "service_down" && req.Metric != "heartbeat_missed" {
+		if !isNoThresholdMetric(req.Metric) {
 			if req.Threshold == nil {
 				fail(w, 400, "该指标必须提供 threshold")
 				return
@@ -337,7 +340,7 @@ func (s *Server) handleAdminRuleByID(w http.ResponseWriter, r *http.Request) {
 			// offline 规则的阈值是「失联多少秒」，与 cpu/mem 的量纲无关。
 			// 原来这里借道 thresholdRange 拿到 (0,0)，导致前端整体回传规则时
 			// 被 400 拒绝；改为按秒数区间单独校验，并归一化为 0。
-			if updated.Metric == "offline" || updated.Metric == "service_down" || updated.Metric == "heartbeat_missed" {
+			if isNoThresholdMetric(updated.Metric) {
 				if *req.Threshold != 0 && *req.Threshold != 1 {
 					fail(w, 400, "该指标的阈值固定为 1，无需填写")
 					return
@@ -379,7 +382,7 @@ func (s *Server) handleAdminRuleByID(w http.ResponseWriter, r *http.Request) {
 			}
 			updated.Channels = chans
 		}
-		if updated.Metric == "offline" || updated.Metric == "service_down" || updated.Metric == "heartbeat_missed" {
+		if isNoThresholdMetric(updated.Metric) {
 			updated.Threshold = 0
 			updated.Op = "gt"
 		} else {
@@ -524,15 +527,25 @@ func normalizeScope(values []string) []string {
 // isControlMetric 判断是否控制面自检指标（不作用于节点/服务）。
 func isControlMetric(m string) bool { return strings.HasPrefix(m, "self_") }
 
+// isHeartbeatRuleMetric 判断是否心跳/被动监测类指标（按心跳项评估，不按节点/服务）。
+func isHeartbeatRuleMetric(m string) bool {
+	return m == "heartbeat_missed" || m == "heartbeat_failed"
+}
+
+// isNoThresholdMetric 判断无需阈值的指标：offline / service_down / 心跳类。
+func isNoThresholdMetric(m string) bool {
+	return m == "offline" || m == "service_down" || isHeartbeatRuleMetric(m)
+}
+
 // isScopelessMetric 判断是否不按节点/服务作用域评估的指标（心跳）。
-func isScopelessMetric(m string) bool { return m == "heartbeat_missed" }
+func isScopelessMetric(m string) bool { return isHeartbeatRuleMetric(m) }
 
 func validMetric(m string) bool {
 	switch m {
 	case "offline", "cpu", "mem", "disk", "swap", "load", "load5", "load15",
 		"tcp_conn", "procs", "traffic_quota", "temp", "steal", "iowait", "conntrack", "disk_health",
 		"inode", "raid_degraded", "psi_cpu", "psi_mem", "psi_io", "disk_io", "disk_await", "cpu_core",
-		"service_down", "latency", "loss", "jitter", "cert_days", "domain_days", "heartbeat_missed",
+		"service_down", "latency", "loss", "jitter", "cert_days", "domain_days", "heartbeat_missed", "heartbeat_failed",
 		"pred_disk_days", "pred_traffic_days",
 		"self_disk_free", "self_save_age", "self_backup_failed", "self_notify_failed":
 		return true
@@ -587,13 +600,15 @@ func thresholdRange(metric string) (float64, float64) {
 		return 1, 3650
 	case "offline", "service_down":
 		return 0, 0
+	case "heartbeat_missed", "heartbeat_failed":
+		return 0, 0
 	}
 	return 0, 0
 }
 
 // normalizeOp 归一化比较符：offline 固定 gt；证书剩余天数默认 lt；其余默认 gt。
 func normalizeOp(op, metric string) string {
-	if metric == "offline" || metric == "service_down" {
+	if metric == "offline" || metric == "service_down" || isHeartbeatRuleMetric(metric) {
 		return "gt"
 	}
 	if op == "lt" || op == "gt" {

@@ -15,7 +15,7 @@ func TestCreatePingPersistReload(t *testing.T) {
 	now := int64(1_800_000_000)
 	m.SetClock(func() int64 { return now })
 
-	it, err := m.Create("  每日备份  ", "3 点执行", "", 0, DefaultGraceSec)
+	it, err := m.Create("  每日备份  ", "3 点执行", "", "", "", 0, DefaultGraceSec)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestCreatePingPersistReload(t *testing.T) {
 	// 停用后 ping 被拒
 	off := false
 	iv := 30
-	if _, err := m2.Update(it.ID, nil, nil, nil, &iv, nil, &off); err != nil {
+	if _, err := m2.Update(it.ID, nil, nil, nil, nil, nil, &iv, nil, &off); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	if _, ok := m2.Ping(it.Token, "203.0.113.9", ""); ok {
@@ -58,7 +58,7 @@ func TestCreatePingPersistReload(t *testing.T) {
 	}
 	// 重新启用并改间隔
 	on := true
-	if _, err := m2.Update(it.ID, nil, nil, nil, nil, nil, &on); err != nil {
+	if _, err := m2.Update(it.ID, nil, nil, nil, nil, nil, nil, nil, &on); err != nil {
 		t.Fatalf("Update enable: %v", err)
 	}
 	if _, ok := m2.Ping(it.Token, "203.0.113.9", ""); !ok {
@@ -90,12 +90,12 @@ func TestValidation(t *testing.T) {
 		{"x", "", 60, MaxGraceSec + 1},
 	}
 	for i, b := range bad {
-		if _, err := m.Create(b.name, b.note, "", b.iv, b.gr); err == nil {
+		if _, err := m.Create(b.name, b.note, "", "", "", b.iv, b.gr); err == nil {
 			t.Fatalf("case %d 应校验失败", i)
 		}
 	}
 	// 宽限 0 是合法的（严格按间隔）
-	it, err := m.Create("严格心跳", "", "", 60, 0)
+	it, err := m.Create("严格心跳", "", "", "", "", 60, 0)
 	if err != nil || it.GraceSec != 0 {
 		t.Fatalf("grace=0 应合法: %+v err=%v", it, err)
 	}
@@ -116,7 +116,7 @@ func TestCorruptFileIsolated(t *testing.T) {
 		t.Fatalf("损坏文件应被隔离备份: %v", matches)
 	}
 	// 之后仍可正常创建并落盘
-	if _, err := m.Create("重建", "", "", 60, 30); err != nil {
+	if _, err := m.Create("重建", "", "", "", "", 60, 30); err != nil {
 		t.Fatalf("损坏恢复后 Create 失败: %v", err)
 	}
 	if _, ok := m.Get(m.List()[0].ID); !ok {
@@ -133,7 +133,7 @@ func TestCronHeartbeatSchedule(t *testing.T) {
 	base := time.Date(2026, 12, 26, 10, 0, 0, 0, time.Local)
 	m.SetClock(func() int64 { return base.Unix() })
 
-	it, err := m.Create("每日备份", "", "@daily", 0, 300)
+	it, err := m.Create("每日备份", "", "@daily", "", "", 0, 300)
 	if err != nil {
 		t.Fatalf("带 Cron 的创建应成功: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestCronHeartbeatSchedule(t *testing.T) {
 		t.Fatalf("Cron Deadline 错误: %d ok=%v，期望 %d", d, ok, wantDeadline)
 	}
 	// 非法 Cron 拒绝创建
-	if _, err := m.Create("bad", "", "* * * *", 60, 300); err == nil {
+	if _, err := m.Create("bad", "", "* * * *", "", "", 60, 300); err == nil {
 		t.Fatal("非法 Cron 应拒绝创建")
 	}
 	// 上报一次后，Deadline 从最近上报时刻向后滚动一天
@@ -169,14 +169,14 @@ func TestCronHeartbeatSchedule(t *testing.T) {
 	}
 	// 更新：清空 Cron 回到固定间隔；再设置非法 Cron 应被拒绝且不改动
 	empty := ""
-	if _, err := m2.Update(it.ID, nil, nil, &empty, nil, nil, nil); err != nil {
+	if _, err := m2.Update(it.ID, nil, nil, &empty, nil, nil, nil, nil, nil); err != nil {
 		t.Fatalf("清空 Schedule 失败: %v", err)
 	}
 	if v, _ := m2.Get(it.ID); v.Schedule != "" {
 		t.Fatalf("清空后 Schedule 应为空: %+v", v)
 	}
 	bad := "61 * * * *"
-	if _, err := m2.Update(it.ID, nil, nil, &bad, nil, nil, nil); err == nil {
+	if _, err := m2.Update(it.ID, nil, nil, &bad, nil, nil, nil, nil, nil); err == nil {
 		t.Fatal("更新为非法 Cron 应报错")
 	}
 	if v, _ := m2.Get(it.ID); v.Schedule != "" {

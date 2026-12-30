@@ -656,6 +656,7 @@ func (s *Store) Save() (err error) {
 		cp.Hash = "" // 摘要单独存放，避免意外出现在任何令牌 JSON 视图里
 		cp.Scopes = append([]string(nil), t.Scopes...)
 		cp.Paths = append([]string(nil), t.Paths...)
+		cp.IPAllowlist = append([]string(nil), t.IPAllowlist...)
 		snap.APITokens[k] = &cp
 		snap.APITokenHashes[k] = t.Hash
 	}
@@ -1410,6 +1411,7 @@ func (s *Store) AddAPIToken(t *model.APIToken) {
 	cp := *t
 	cp.Scopes = append([]string(nil), t.Scopes...)
 	cp.Paths = append([]string(nil), t.Paths...)
+	cp.IPAllowlist = append([]string(nil), t.IPAllowlist...)
 	s.apiTokens[cp.ID] = &cp
 	s.mu.Unlock()
 	s.RequestSave()
@@ -1425,6 +1427,7 @@ func (s *Store) APITokens() []*model.APIToken {
 		cp.Hash = ""
 		cp.Scopes = append([]string(nil), t.Scopes...)
 		cp.Paths = append([]string(nil), t.Paths...)
+		cp.IPAllowlist = append([]string(nil), t.IPAllowlist...)
 		out = append(out, &cp)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
@@ -1443,7 +1446,9 @@ func (s *Store) DeleteAPIToken(id string) bool {
 	return true
 }
 
-// MatchAPIToken 按摘要查找令牌并更新最近使用时间与来源地址。
+// MatchAPIToken 按摘要查找令牌，校验有效期与来源 IP 白名单后更新最近使用
+// 时间与来源地址。被拒绝的请求（过期、来源不匹配或来源无法解析）不更新
+// LastUsedAt/LastUsedIP。
 func (s *Store) MatchAPIToken(hash string, now int64, ip string) (*model.APIToken, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1452,6 +1457,11 @@ func (s *Store) MatchAPIToken(hash string, now int64, ip string) (*model.APIToke
 			continue
 		}
 		if t.ExpiresAt > 0 && now >= t.ExpiresAt {
+			return nil, false
+		}
+		// 来源白名单必须在更新 LastUsedAt/LastUsedIP 之前校验：被拒绝的
+		// 请求不得改变"最近使用"状态，也不能借它探测令牌是否仍然有效。
+		if len(t.IPAllowlist) > 0 && !t.AllowsIP(ip) {
 			return nil, false
 		}
 		// 最近使用时间每分钟最多落盘一次，避免高频抓取导致持续快照。
@@ -1464,6 +1474,7 @@ func (s *Store) MatchAPIToken(hash string, now int64, ip string) (*model.APIToke
 		cp := *t
 		cp.Scopes = append([]string(nil), t.Scopes...)
 		cp.Paths = append([]string(nil), t.Paths...)
+		cp.IPAllowlist = append([]string(nil), t.IPAllowlist...)
 		return &cp, true
 	}
 	return nil, false

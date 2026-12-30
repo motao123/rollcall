@@ -4,6 +4,7 @@ package model
 
 import (
 	"encoding/json"
+	"net/netip"
 	"strings"
 	"time"
 )
@@ -595,14 +596,17 @@ type Renewal struct {
 // APIToken 是范围化的自动化令牌。只保存 SHA-256 摘要，
 // 明文仅在创建响应中出现一次。
 type APIToken struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Prefix     string   `json:"prefix"`
-	Hash       string   `json:"-"`
-	Scopes     []string `json:"scopes"`
-	Paths      []string `json:"paths,omitempty"` // 允许的 API 路径前缀；空表示不限
-	CreatedAt  int64    `json:"createdAt"`
-	LastUsedAt int64    `json:"lastUsedAt,omitempty"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Prefix string   `json:"prefix"`
+	Hash   string   `json:"-"`
+	Scopes []string `json:"scopes"`
+	Paths  []string `json:"paths,omitempty"` // 允许的 API 路径前缀；空表示不限
+	// IPAllowlist 是可选的来源地址白名单：IPv4/IPv6 单 IP 或 CIDR。
+	// 单 IP 规范化为 /32 或 /128；空表示不限制来源（兼容旧令牌）。
+	IPAllowlist []string `json:"ipAllowlist,omitempty"`
+	CreatedAt   int64    `json:"createdAt"`
+	LastUsedAt  int64    `json:"lastUsedAt,omitempty"`
 	// LastUsedIP 是最近一次使用该令牌的来源地址。
 	// 令牌泄露时，"它从哪儿被用的"往往比"什么时候"更能定位问题。
 	LastUsedIP string `json:"lastUsedIp,omitempty"`
@@ -630,6 +634,38 @@ func (t *APIToken) AllowsPath(path string) bool {
 	}
 	for _, p := range t.Paths {
 		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsIP 判断来源地址是否命中令牌的 IP/CIDR 白名单。
+//
+// 白名单为空表示不限来源，保持旧令牌的行为（不解析来源地址）。非空时来源
+// 必须是可解析的单 IP 字面量（不带空白、端口、方括号或 zone），且落在任一
+// 条目内；无法解析或没有任何条目命中都返回 false。条目按单 IP 或 CIDR 解析，
+// 兼容未经规范化的裸 IP；格式错误的条目直接跳过（fail closed）。
+//
+// 地址语义与 net/netip 一致：IPv4 与 IPv4-mapped IPv6（::ffff:a.b.c.d）视为
+// 不同地址，不做解映射；来源带 zone 一律拒绝。
+func (t *APIToken) AllowsIP(source string) bool {
+	if len(t.IPAllowlist) == 0 {
+		return true
+	}
+	addr, err := netip.ParseAddr(source)
+	if err != nil || addr.Zone() != "" {
+		return false
+	}
+	for _, entry := range t.IPAllowlist {
+		entry = strings.TrimSpace(entry)
+		if p, err := netip.ParsePrefix(entry); err == nil {
+			if p.Contains(addr) {
+				return true
+			}
+			continue
+		}
+		if a, err := netip.ParseAddr(entry); err == nil && a.Zone() == "" && a == addr {
 			return true
 		}
 	}

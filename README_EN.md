@@ -23,7 +23,7 @@ Rollcall is a self-hosted monitoring and operations console for **5–100 VPS in
 
 The central trade-off is simple: **the agent is read-only, never listens on a port, never imports `os/exec`, and the panel cannot push commands to nodes**. Even a compromised panel can at most forge metrics; it cannot run code on your fleet. That is a security boundary and a design premise, not a missing feature.
 
-Current version **v1.79.1** (`./rollcall-server -version`) · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
+Current version **v1.80.0** (`./rollcall-server -version`) · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
 
 > **Live demo** (read-only seeded data: 15 sample nodes, 24 h history, sample alerts; reset daily): [console view](https://demo.163.227.192.54.nip.io/monitor) · [public status page](https://demo.163.227.192.54.nip.io/status) · [read-only admin demo](https://demo.163.227.192.54.nip.io/admin) (username `demo`, password `rollcall-demo-viewer`, viewer role). Public pages are bilingual — add `?lang=en` to the URLs.
 
@@ -50,7 +50,7 @@ docker run -d --name rollcall -p 127.0.0.1:19080:19080 -v rollcall-data:/data \
 2. Go to **Overview → ＋ Add node** and copy the one-line installer to a Linux node.
 3. Return to the panel — the node comes online and metrics start moving.
 
-> Secure defaults: the container port is bound to host loopback only, and the image sets `ROLLCALL_ALLOW_INSECURE=1` because it listens on the container bridge. Put HTTPS in front (reverse proxy or built-in TLS) before exposing it publicly; see [manual §8](docs/manual.md#八安全设计要点). Pin a release with `ghcr.io/motao123/rollcall:1.79.1`.
+> Secure defaults: the container port is bound to host loopback only, and the image sets `ROLLCALL_ALLOW_INSECURE=1` because it listens on the container bridge. Put HTTPS in front (reverse proxy or built-in TLS) before exposing it publicly; see [manual §8](docs/manual.md#八安全设计要点). Pin a release with `ghcr.io/motao123/rollcall:1.80.0`.
 
 **Docker Compose (persistent setup)**:
 
@@ -67,8 +67,8 @@ The template [`deploy/docker-compose.yml`](deploy/docker-compose.yml) includes a
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh
-# Pin a version (v1.79.1 shown)
-curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.79.1
+# Pin a version (v1.80.0 shown)
+curl -fsSL https://raw.githubusercontent.com/motao123/rollcall/main/deploy/rollcall-install.sh | sudo sh -s -- --version v1.80.0
 ```
 
 The installer downloads the requested or latest release, verifies `SHA256SUMS`, the ELF header and `-version`, creates the `rollcall` system user, installs `/opt/rollcall/rollcall-server`, `/etc/rollcall/rollcall.env` and a systemd unit, stores data in `/var/lib/rollcall`, starts the service and waits for `/readyz`. A failed upgrade rolls back to `.prev` automatically. On first install it generates a 48-character admin password and **prints it once** — sign in and change it under Settings → Admin account.
@@ -81,7 +81,7 @@ The installer downloads the requested or latest release, verifies `SHA256SUMS`, 
 #### Manual binaries (custom or legacy systemd layout)
 
 ```bash
-V=v1.79.1
+V=v1.80.0
 BASE="https://github.com/motao123/rollcall/releases/download/$V"
 curl -fsSLO "$BASE/rollcall-server-linux-amd64" "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
@@ -96,7 +96,7 @@ See the [manual §5](docs/manual.md#五快速开始) (Chinese) for the 5-step wa
 The release ships `rollcall-agent-windows-amd64.exe` (Windows core metrics + SMART). It carries **no release signature** and does **not** support self-update/rollback or the panel's `/agent/install.sh` one-line installer:
 
 ```powershell
-$V="v1.79.1"; $Base="https://github.com/motao123/rollcall/releases/download/$V"
+$V="v1.80.0"; $Base="https://github.com/motao123/rollcall/releases/download/$V"
 Invoke-WebRequest "$Base/rollcall-agent-windows-amd64.exe" -OutFile rollcall-agent-windows-amd64.exe
 Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
 (Get-FileHash .\rollcall-agent-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
@@ -122,11 +122,12 @@ ROLLCALL_ADMIN_PASSWORD='demo-password-1234' \
 
 - **Host monitoring** — CPU, memory/swap, load, disk usage and inodes across mount points, network, temperature sensors. Linux also collects PSI pressure, disk busy/await, per-core peak CPU, SMART, mdadm RAID, top 5 processes, conntrack and a Docker container summary. Windows collects the core set plus SMART; macOS and FreeBSD report core host metrics.
 - **Service probes** — 9 types: HTTP, HTTPS, TCP, DNS, ICMP (IPv4/IPv6), NTP, TLS, domain expiry and SNMP v2c. HTTP supports custom methods, headers, POST bodies, status/latency assertions, keyword/JSON/response-header assertions, redirect and Host control; also TCP banner checks, DNS record expectations, TLS STARTTLS and minimum versions, IP family pinning and failure retries. A separate `rollcall-vantage` worker can probe from other networks.
-- **Alerts and notifications** — 30+ alert metrics (host, service, certificate, domain, heartbeat, self-checks), sustained-duration rules, silences/quiet hours, digests, ACKs, escalation, recurring maintenance windows; 21 built-in channels plus local plugins and event-subscription webhooks; persistent outbox with retries and scheduled reports.
+- **Heartbeat task monitoring** — heartbeat items support fixed intervals or Cron schedules; the public URL accepts `/start`, `/fail` and `/<exit code>` (0 = success, non-zero = failure), records run duration, the latest 50 reports and optional success/failure keywords. Overdue runs trigger the Heartbeat overdue rule and failed runs trigger the Heartbeat task failed rule (with exit code, duration and reason). Reports are inbound-only; full request bodies are not stored.
+- **Alerts and notifications** — 30+ alert metrics (host, service, certificate, domain, heartbeat task success/failure, self-checks), sustained-duration rules, silences/quiet hours, digests, ACKs, escalation, recurring maintenance windows; 21 built-in channels plus local plugins and event-subscription webhooks; persistent outbox with retries and scheduled reports.
 - **Assets and backups** — provider, region, price, currency, renewal date, traffic quota, monthly cost and remaining value. Encrypted v3 backups (config + aggregated monitoring history, AES-256-GCM) with scheduled local, WebDAV and S3-compatible offsite copies and in-panel restore.
 - **Public status pages** — `/status` and `/monitor`; up to 10 extra pages, custom domains, theme packs, Atom feed, `badge.svg` / `badge.json`, announcements and manual incidents under a strict CSP.
-- **Teams and security** — owner plus up to 50 members, built-in and custom roles, OIDC, SAML 2.0 SP, TOTP, Passkeys, audit log and scoped API tokens. The agent is read-only with no command channel.
-- **Automation and AI** — read-only `/api/v1` with OpenAPI 3.0.3 (17 paths), Prometheus `/metrics`, CSV exports, event webhooks and 11 read-only MCP tools: local stdio via `rollcall-mcp`, or an optional remote HTTP `POST /mcp` (disabled by default; accepts only `rct_` read tokens without the `admin` scope).
+- **Teams and security** — owner plus up to 50 members, built-in and custom roles, OIDC, SAML 2.0 SP, TOTP, Passkeys, audit log and scoped API tokens (optional IP/CIDR source allowlist shared by REST and MCP). The agent is read-only with no command channel.
+- **Automation and AI** — read-only `/api/v1` with OpenAPI 3.0.3 (17 paths), Prometheus `/metrics`, CSV exports, event webhooks and 11 read-only MCP tools: local stdio via `rollcall-mcp`, or an optional remote HTTP `POST /mcp` (disabled by default; accepts only `rct_` read tokens without the `admin` scope, plus optional `paths` and IP/CIDR source allowlist).
 - **Distribution and delivery** — single binary with embedded frontend; 32 release binaries (including Windows/macOS/FreeBSD agents), multi-arch GHCR images and a Linux one-command installer; Chinese/English admin and public pages; CI runs race, SQLite, real-browser and real macOS/FreeBSD/Windows jobs.
 
 Full field lists, assertion options, API semantics and capacity numbers are in the [manual](docs/manual.md) (Chinese).
@@ -185,10 +186,10 @@ go list -deps ./cmd/agent | grep -x 'os/exec'   # expected: no output
 
 The agent does not listen; the server has no command channel to nodes; self-update is Linux-only and driven by a locally configured signed manifest. See [SECURITY.md](SECURITY.md) for reporting and all boundaries.
 
-**Verify a release** (v1.79.1 amd64 shown):
+**Verify a release** (v1.80.0 amd64 shown):
 
 ```bash
-BASE="https://github.com/motao123/rollcall/releases/download/v1.79.1"
+BASE="https://github.com/motao123/rollcall/releases/download/v1.80.0"
 curl -fsSLO "$BASE/SHA256SUMS" "$BASE/rollcall-server-linux-amd64" \
   "$BASE/rollcall-server-linux-amd64.sig" "$BASE/rollsign-linux-amd64" \
   "https://raw.githubusercontent.com/motao123/rollcall/main/release.pub"
@@ -196,7 +197,7 @@ chmod +x rollsign-linux-amd64
 sha256sum -c --ignore-missing SHA256SUMS
 ./rollsign-linux-amd64 verify-release -pubkey release.pub \
   -signature rollcall-server-linux-amd64.sig -file rollcall-server-linux-amd64
-# prints the signed version (v1.79.1); signatures bind version, SHA-256 and file size
+# prints the signed version (v1.80.0); signatures bind version, SHA-256 and file size
 ```
 
 A release contains **41 assets**: 32 binaries + `SHA256SUMS` + 8 server `.sig` files. Only the 8 server binaries (standard and SQLite, four architectures) carry Ed25519 release signatures; agents (including the Windows `.exe`) and tools are not release-signed. The public key is [`release.pub`](release.pub) (`Kio4NqDhZtaBmIeOsopAG1s7G315DVhR3AkGhXaZYmQ=`). The one-command installer enforces SHA-256/ELF/version but not Ed25519; `deploy/rollcall-server-upgrade.sh` enforces the signature once `/etc/rollcall/release.pub` is installed.
@@ -218,7 +219,7 @@ The control plane is published as Linux binaries and container images (GHCR: amd
 - Default storage is JSON snapshots plus sharded append logs; the optional SQLite backend is a `-tags sqlite` build and the default build contains no SQLite driver.
 - Platform differences: Windows lacks CPU temperature, some disk I/O requires privileges; macOS/FreeBSD collect only core host metrics; PSI requires kernel ≥4.20 with `CONFIG_PSI`.
 - Container metrics cover Docker on Linux cgroup v2 only, as the latest snapshot (up to 12 containers; no Podman/K8s, history or container alerts).
-- The one-command installer is Linux + systemd only and does not migrate the legacy manual layout. Remote read-only MCP is off by default, supports stateless JSON only (no SSE/sessions/batching), has no token-level IP allowlist and uses a per-instance in-memory rate limit.
+- The one-command installer is Linux + systemd only and does not migrate the legacy manual layout. Remote read-only MCP is off by default, supports stateless JSON only (no SSE/sessions/batching) and uses a per-instance in-memory rate limit. API/MCP tokens can optionally restrict source IPs with an IP/CIDR allowlist, but this depends on correctly configured reverse proxies and trusted forwarding headers (loopback proxies are trusted by default).
 - No web terminal, remote commands, scheduled tasks or remote-triggered upgrades — a security boundary, not a gap. Full list: [manual §9](docs/manual.md#九已知限制) (Chinese).
 
 ## Architecture
@@ -260,7 +261,7 @@ backup-keep = 14
 | `ROLLCALL_TLS_CERT` / `ROLLCALL_TLS_KEY` | `-tls-cert` / `-tls-key` | — | Enable built-in HTTPS when both are set |
 | `ROLLCALL_ALLOW_PRIVATE_PROBES` / `_NOTIFY` / `_OFFSITE` | corresponding flags | `false` | Permit private-network targets for probes, notifications/webhooks, or offsite backups |
 | `ROLLCALL_AGENT_DIR` | `-agent-dir` | — | Directory with agent binaries for the one-line install command |
-| `ROLLCALL_MCP_HTTP` | `-mcp-http` | `false` | Enable optional read-only HTTP MCP at `POST /mcp` (read-scope `rct_` tokens without `admin`; no IP allowlist) |
+| `ROLLCALL_MCP_HTTP` | `-mcp-http` | `false` | Enable optional read-only HTTP MCP at `POST /mcp` (read-scope `rct_` tokens without `admin`; optional IP/CIDR allowlist) |
 | `ROLLCALL_SQLITE` | `-sqlite` | — | SQLite file path (only in `-tags sqlite` builds; use the prebuilt `rollcall-server-sqlite` variants) |
 | `ROLLCALL_BACKUP_PASSWORD` | — | — | Passphrase for automatic encrypted backups |
 
@@ -290,7 +291,7 @@ Docs site: <https://motao123.github.io/rollcall/en/> · API reference: <https://
 - **Does the agent need root or open a port?** No root; read-only `/proc` and `/sys`, outbound HTTPS reporting only, no listening sockets and no `os/exec` import.
 - **How do I upgrade?** Re-run `deploy/rollcall-install.sh` for the new layout (data/env preserved; failed upgrades roll back `.prev`); legacy layouts use `deploy/rollcall-server-upgrade.sh` or replace the binary. Linux agents can self-update with signature verification and rollback. See [manual §6](docs/manual.md#六更新与升级) (Chinese).
 - **Can the Windows Agent use one-line install or self-update?** No. Download and verify `rollcall-agent-windows-amd64.exe` manually and configure `agent.json`; `/agent/install.sh` and self-update/rollback are Linux-only.
-- **How do AI clients connect remotely?** Enable `-mcp-http` or `ROLLCALL_MCP_HTTP=true`, create a read-scope `rct_` token without admin scope, and point the client at `POST /mcp`; `rollcall-mcp` remains the local stdio option. Both expose the same 11 read-only tools — see [manual §12](docs/manual.md#十二http-apiv1-分页约定) (Chinese).
+- **How do AI clients connect remotely?** Enable `-mcp-http` or `ROLLCALL_MCP_HTTP=true`, create a read-scope `rct_` token without admin scope (optionally limited by `paths` and `ipAllowlist`), and point the client at `POST /mcp`; `rollcall-mcp` remains the local stdio option. Both expose the same 11 read-only tools — see [manual §12](docs/manual.md#十二http-apiv1-分页约定) (Chinese).
 - **Why is there no WebSSH or remote command execution?** It would turn a read-only monitoring console into an execution control plane and bring terminals, privilege escalation, auditing and misuse handling into scope. That is explicitly excluded; use SSH, Nezha or Komari when you need remote control.
 
 ## Development & verification

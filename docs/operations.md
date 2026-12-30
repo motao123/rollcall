@@ -732,11 +732,14 @@ sudo systemctl start rollcall-server
 - `paths` 可把令牌收窄到 `/api` 下的路径前缀（如 `/api/overview`、`/api/nodes/<id>`）；
   按路径段边界匹配，`/api/nodes/n1` 不会放行 `/api/nodes/n10`；留空表示全部
 - 使用 `Authorization: Bearer rct_...`；令牌摘要随快照持久化，**重启后仍然有效**
+- 可选 `ipAllowlist`（v1.80.0+）：IPv4/IPv6 单 IP 或 CIDR，最多 20 条（界面逗号/换行分隔，接口传数组）；创建时校验并规范化，单个 IP 补 `/32` 或 `/128`，CIDR 去重保序；留空表示不限来源
+- 来源不在 `ipAllowlist` 内的请求按无效令牌返回 401，且不更新 `lastUsedAt` / `lastUsedIp`；REST 与只读 MCP 共用同一校验（MCP 工具内部的 REST 调用保留原来源）
+- 来源 IP 与审计/限速共用 `clientIP`：默认只信任回环代理；反向代理在其它主机时必须配置 `-trusted-proxies`，否则可能把代理 IP 当作来源或误拒
 - 怀疑泄露时立即删除对应令牌，删除即时生效
 - **可选远程只读 MCP**（v1.79.0+，`-mcp-http`）只接受无 `admin` 作用域的 `rct_` read 令牌；管理令牌、面板会话与 Basic 都会被 401 拒绝。
-  `/mcp` 自身不套路径白名单，但工具内部用同一令牌调用 REST 时仍受 `paths` 限制；每令牌 120 次/分钟，未实现令牌级来源 IP 白名单（用反代/网络策略限制来源）。
+  `/mcp` 自身不套路径白名单，但工具内部用同一令牌调用 REST 时仍受 `paths` 限制；每令牌 120 次/分钟；v1.80.0 起可选 IP/CIDR 来源白名单（空表示不限）。管理令牌、Basic 与面板会话不受令牌白名单约束。
 
-自动化脚本建议使用 `read` 令牌；给 AI 或临时任务可再叠加路径限定和分钟级有效期。
+自动化脚本建议使用 `read` 令牌；给 AI 或临时任务可再叠加路径限定、分钟级有效期与 `ipAllowlist`（例如仅允许 CI 出口 `203.0.113.0/24`）。
 只有确实需要写配置时才创建 `admin` 令牌。
 Prometheus 仍使用固定的 `X-Admin-Token`/Basic Auth 路径，两者互不影响。
 
@@ -1290,7 +1293,7 @@ curl -fsS http://127.0.0.1:19080/metrics \
 
 - [ ] `rollcall-server -version` / `rollcall-agent -version` 与发布版本一致，产物的 SHA-256 与发布记录一致
 - [ ] 若使用一键安装布局：`/etc/rollcall/rollcall.env` 为 0600、数据目录 `/var/lib/rollcall` 为 0700、单元含 `EnvironmentFile=/etc/rollcall/rollcall.env` / `ReadWritePaths=/var/lib/rollcall`；旧手工布局未被脚本自动改动
-- [ ] 若启用远程只读 MCP：`-mcp-http`/`ROLLCALL_MCP_HTTP` 已开启且 `/mcp` 仅接受无 admin 作用域的 read 令牌；`GET /mcp` 返回 405、未开启时 404；审计页可见 `mcp.call`；已用反代/网络策略限制来源
+- [ ] 若启用远程只读 MCP：`-mcp-http`/`ROLLCALL_MCP_HTTP` 已开启且 `/mcp` 仅接受无 admin 作用域的 read 令牌；`GET /mcp` 返回 405、未开启时 404；审计页可见 `mcp.call`；令牌 `ipAllowlist` 与 `-trusted-proxies` 已验证
 - [ ] `dist/SHA256SUMS` 恰好 32 行，对应 32 个发布二进制（server / server-sqlite / agent / mcp / vantage / theme / rollsign；
       其中 server 与 server-sqlite 各 4 架构、agent 为 Linux 4 架构 + macOS amd64/arm64 + FreeBSD amd64 + Windows amd64 `.exe`，
       其余工具各 4 架构）；少了 `rollsign-linux-*` 就等于发布包里留了一个没人核对的二进制，而它正是签发 Agent 更新清单的工具
