@@ -26,7 +26,8 @@
   - `feature_v1800.py` 40 项功能检查全部通过、`errors=[]`：`r_hb_failed` 默认规则存在（critical、Duration 0、无作用域）；`/start` → `/0` 成功且耗时 ≥2s、`pings` 记录 start/success；`/3` 触发失败告警并带退出码；`/start` 不恢复告警且保持 failed 状态；命中失败关键字（退出码 0）、缺少成功关键字、显式 `/fail` 的原因与告警文案正确；`/256`、非法文本、未知 token 均 404，DELETE 405，全部 `no-store`；普通 `/api/ping/<token>` 兼容成功并恢复告警；临时心跳项删除后告警关闭。
   - 令牌白名单：空项/端口/非法值/21 条均 400；`["127.0.0.1","10.0.0.0/8","10.1.2.3/8","127.0.0.1/32"]` 规范化为 `["127.0.0.1/32","10.0.0.0/8"]` 且列表可见；公网来源 401 且不更新 LastUsed；回环 200 并更新 LastUsed/LastUsedIP；受信代理 XFF `10.1.2.3` 放行、`203.0.113.50` 401；read 令牌访问管理接口 401；缺省字段旧令牌行为不变；临时令牌全部删除。
   - 复核修复生产验证：`/api/admin/rule-meta` 的 durations 首项为 `{value:0,label:"立即"}`，部署后的 `app-views-alerts.js` 含 `durationOpts`、`app-settings-view.js` 空状态行 colspan 为 9；删除恢复通知由 `TestRecoverHeartbeatDeletedNotifies` 单测覆盖（生产未配置通知渠道）；MCP 来源白名单由 `TestMCPAPITokenIPAllowlistByRemoteAddr` 等单测覆盖（生产 MCP 默认关闭）。
-- **发布**：待 tag 后补充。
+- **发布**：tag `v1.80.0`（`7f5e4e4`）；GitHub Release 非草稿/非预发布，共 41 个资产（32 二进制 + `SHA256SUMS` + 8 个服务端 `.sig`）；CI 与本地 32 个二进制 + `SHA256SUMS` digest 逐一一致；`.sig` 已补传并验证。tag CI 全绿（含 macOS 真实采集、race、release）；main CI 首次 `test` 因共享 runner 上的既有 `TestSaveDurationScalesSane` 偶发尖峰（最大 2.63s，上界 2s）失败，重跑后全绿；Pages 发布成功。
+- **CI 稳定性（发布后 main 补丁）**：将共享 runner 覆盖率并发下偶发误报的 `TestSaveDurationScalesSane` 上界由 2s 放宽到 5s，保留数量级回归护栏；仅测试代码，不改变发布产物。
 
 ### v1.79.1（2026-12-30，在线 Demo 只读体验：固定 viewer 账号与 `/admin` 入口）
 

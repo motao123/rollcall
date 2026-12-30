@@ -74,7 +74,9 @@ func TestSaveDurationScalesSane(t *testing.T) {
 	}
 	// 上界按最坏情况给足余量：Agent 上报间隔 30s、HTTP 超时 15s，
 	// 只要单次 Save 远低于秒级，锁窗口就不可能造成上报失败。
-	const bound = 2 * time.Second
+	// CI 共享 runner 在覆盖率插桩与其他 job 并发时偶发 2.6s 尖峰（实际
+	// 生产规模约 0.6s），2s 曾造成假红；5s 仍能拦住数量级退化。
+	const bound = 5 * time.Second
 
 	for _, nodes := range []int{1, 40, 100} {
 		s := buildStore(t, nodes)
