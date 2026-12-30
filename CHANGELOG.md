@@ -26,6 +26,10 @@
   - 边界：未实现令牌级来源 IP 白名单（仅沿用 LastUsedIP/审计与反向代理限制建议）；未做 SSE/session、Origin/CORS；限速为单实例内存态。
 - **路线图与首发准备**：新增 [`ROADMAP.md`](ROADMAP.md)（公开路线、ICP、决策闸门与明确不做）；内部首发物料不随仓库发布。
 - **文档与构建细节**：主题文档补 `search/install` 说明；发版清单与功能手册同步 32 二进制 / 32 行 SHA / 41 资产口径；`deploy/rollcall.env.example` 与 `rollcall.toml.example` 补 `ROLLCALL_MCP_HTTP` / `mcp-http`、SQLite 与 `probe-interval` 默认值；旧版一键安装脚本文档说明见 README/manual。
+- **生产验证（2026-12-30，部署于 v1.78.0 之后）**：
+  - 控制端由 v1.78.0 升级到 v1.79.0（保留 `/opt/rollcall/rollcall-server.v1.78.0.bak`）；`/readyz` 返回 `{"ready":true,"version":"v1.79.0"}`，服务 active，控制端本机 Agent 升至 v1.79.0（`caps=containers,psi`，`psi` / `diskio` / `cpuMaxCore` 正常上报）；本轮仅改控制端，其余节点 Agent 未统一滚动升级，既有采集不受影响。
+  - `verify_v1790.py` 只读验证 **25 项全部通过、`errors=[]`**：二进制/`readyz` 版本、页面与 ESM 入口、`/status`/`/monitor`、`badge.svg`/`badge.json`、OpenAPI 17 paths、管理/只读端点未授权 401、`/mcp` 默认关闭 404（GET/POST）、前端新文案（成员密码 12 位、备份 v3、i18n）、Agent 下载校验和、本机 Agent 版本与采集字段、`/etc/rollcall/release.pub` 与 `release.pub` 一致、journal 无错误。
+  - 在线 Demo 同步重启到 v1.79.0（`/readyz` 确认）；公网 `/monitor`、`/status` 200，管理 API 仍 401。发布时 Linux systemd 一键安装脚本以 stub 自测 24/24 覆盖，未在独立裸机做真实安装演练。
 
 ### v1.78.0（2026-12-26，工程结构整理与文档重构：README 精简上手 + 功能手册、internal/web 按域拆分、节点 Agent 升级）
 
