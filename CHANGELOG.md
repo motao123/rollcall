@@ -11,8 +11,24 @@
   - `app-statuspage.js`：`openDialog(title, bodyHTML, onClose, opts)` 新增 `opts.wide`，为弹窗附加 `modal-wide`；服务编辑弹窗与「检测结果」弹窗启用宽版，给断言/多步编辑器与多步结果足够横向空间；
   - `style.css`：新增 `.modal.modal-wide { max-width: 900px }`；补充 `.field input[type="file"]` 与 `::file-selector-button` 样式，替换浏览器默认文件选择按钮外观，与面板按钮风格一致；
   - `tools/frontend-unit.mjs`：新增 **CSP 内联样式护栏** `testCspSafeStyles()`（`frontend-unit` 44 → 46 项）：静态扫描 `internal/web/dist/*.{js,html}` 与 `internal/web/*.go`（`theme_gallery.go` 使用独立 CSP 明确允许内联样式，豁免）中会被 CSP 拦截的 HTML `style="..."` 属性，并断言 `middleware.go` 的 CSP 仍为 `style-src 'self'` 且未被放宽为 `'unsafe-inline'`。
-- **本地验证**：`frontend-unit` 46/46（含新增 2 条 CSP 护栏）、`ui-check` 63/63、ESLint、tsc、`go test ./...`、`staticcheck`、`go vet` 通过；还原 v1.81.0 页面时的「框框/挤压」样式问题在本地演示实例上用真实浏览器复验：服务编辑弹窗 `modal-wide` 900px，断言行 `display:flex`（gap 6px、字段 `flex:0 0 130px`）、步骤行 `flex` + `column`、头行 `space-between`、提取行 `flex`，动态新增行同样生效且无 `data-s` 残留；检测结果弹窗宽版、`white-space: pre-wrap`；全程无 `securitypolicyviolation`、无 JS 错误（`.auth/ui_v1811.mjs` 15 项 + `.auth/ui_v1811_result.mjs` 全部通过）。
+- **本地验证**：`frontend-unit` 46/46（含新增 2 条 CSP 护栏）、`ui-check` 63/63、ESLint、tsc、`go test ./...`、`staticcheck`、`go vet` 通过；v1.81.0 中被 CSP 拦截的样式在 v1.81.1 上恢复生效，本地演示实例真实浏览器复验：服务编辑弹窗 `modal-wide` 900px，断言行 `display:flex`（gap 6px、字段 `flex:0 0 130px`）、步骤行 `flex` + `column`、头行 `space-between`、提取行 `flex`，动态新增行同样生效且无 `data-s` 残留；检测结果弹窗宽版、`white-space: pre-wrap`；全程无 `securitypolicyviolation`、无 JS 错误（`.auth/ui_v1811.mjs` 15 项 + `.auth/ui_v1811_result.mjs` 全部通过）。
 - **文档**：README / README_EN 版本行。
+
+- **生产验证（v1.81.1，2026-12-31）**：① 部署到 `163.227.192.54`（备份 `rollcall-server.v1.81.0.bak`，已刷新为部署前实际运行的 v1.81.0 二进制，
+  sha256 `a6760764…`），11/11 上传文件 SHA-256 一致，`/readyz` → `{"ready":true,"version":"v1.81.1"}`，服务端检查项全过：
+  `deploy` 的 67 项检查（含新增 `v1811_services_csp`（`app-views-services.js` 无内联 `style=` 且含 `data-s` 布局标记）、
+  `v1811_statuspage_wide`（`opts.wide`/`modal-wide`）、`v1811_style_css`（`/style.css` 含 `.modal.modal-wide` 与 `::file-selector-button`）、
+  `v1811_csp_header`（响应头仍为 `style-src 'self'` 且无 `unsafe-inline`））全部为真；`journalctl -p err` 无输出；
+  首次部署在重启后的 `/agent/install.ps1` 检查处遇到一次瞬时 SSH 读超时（服务端此时已装好并健康运行 v1.81.1），
+  修正 preflight 后重跑（已上传文件按 SHA-256 跳过）→ `DEPLOY_OK`；
+  ② 控制端本机 Agent v1.81.0 → v1.81.1（备份 `rollcall-agent.v1.81.0.bak`），`caps=containers,psi`、`psi`/`diskio`/`cpuMaxCore` 正常；
+  ③ 节点 Agent：12 台在线节点全部升到 v1.81.1（9 台经 `/agent/install.sh --upgrade`；绿云-jp 首次 SSH `No existing session`，重试成功；
+  腾讯云-上海 install.sh 下载面板 Agent 90 秒超时（既有低带宽问题），改用本机 SSH 直传 + SHA-256 比对后替换并重启）；
+  12/12 上报 `v1.81.1` 且 `psi`/`diskio`/`cpuMaxCore` 齐全；棉花云-香港仍不可达（SSH 超时），且已不在节点注册表内（当前 12 节点）故未升级；
+  ④ `.auth/verify_v1811.py`（只读）54 项检查全部通过、`errors=[]`，含 `frontend_csp_services_v1811`、`frontend_dialog_wide_v1811`、
+  `frontend_style_v1811`、`csp_header_strict` 与 v1.79–v1.81 全部回归项；
+  ⑤ 本机 `go test ./...` 仅 `TestAgentInstallPSScriptHelpers`（PowerShell + junction 场景）因本机沙箱环境无法完整跑通而失败，
+  与本次改动无关（v1.81.1 未改 Go 代码），Windows CI 作业覆盖该用例。
 
 ### v1.81.0（2026-12-30，探测断言 v2/多步、容器生命周期告警、SLA、GitOps、官方主题画廊、传感器、MCP 安全增强、Windows 一键接入与签名自更新）
 
