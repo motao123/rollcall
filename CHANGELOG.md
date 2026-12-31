@@ -14,6 +14,13 @@
   - `internal/webauthn/cbor_test.go` 新增 `TestCBORDecodeRejectsMaliciousLengths`：MaxUint64 / 2^32 的数组与映射长度、MaxUint64 的字节串与文本串长度、声明长度超过数据、深层嵌套均返回错误不 panic，正常数组/map 解码回归。
 - **本地验证**：`go test ./internal/webauthn/` 全部通过（含新增用例，`TestRegistrationRejectsUnsupportedAlg` 复跑稳定）、`go build ./...`、`go vet ./internal/webauthn/`、`gofmt` 通过。
 
+- **生产验证（v1.81.3，2026-12-31）**：① 部署到 `163.227.192.54`（备份 `rollcall-server.v1.81.2.bak`），`/readyz` → `{"ready":true,"version":"v1.81.3"}`，
+  部署 70 项检查全过、`journalctl -p err` 无输出；产物经临时分支由服务器 `codeload` 拉取并 `sha256sum -c` 10/10 一致，临时分支随后删除；
+  ② 控制端本机 Agent v1.81.2 → v1.81.3，12 台在线节点全部 v1.81.3（10 台经 `/agent/install.sh --upgrade`；腾讯云-上海 install.sh 下载面板 Agent 再次超时，
+  改本机 SSH 直传（3.8s）+ SHA-256 校验替换，并清理该节点残留的慢速安装进程；棉花云-香港已删除不参与）；
+  ③ `.auth/verify_v1813.py`（只读）56 项检查全部通过、`errors=[]`；
+  ④ tag 与 main 流水线全绿（含 `race` 作业），Release 41 个资产（32 个二进制与本地 digest 32/32 一致 + 8 个 `.sig`）。
+
 ### v1.81.2（2026-12-31，管理台复选框统一自绘：节点勾选列、全选半选、表单与列设置）
 
 - **问题**：节点表勾选列此前使用原生控件——表头全选是 13px 原生框、行复选框是 `td input[type="checkbox"]` 把 15px 以 `transform: scale(1.6)` 放大，两者尺寸（13×13 vs 24×24）与横坐标（x=379 vs x=375）都不一致，表头与行错位，放大后的原生框边缘发虚；状态页逐台可见性表、列设置下拉、表单 `.check` 与 `.check-grid` 也各自用原生框 + `accent-color`，风格不统一。
