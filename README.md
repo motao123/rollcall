@@ -23,7 +23,7 @@ Rollcall 是一个面向 **5–100 台 VPS / 小机群** 的自托管监控与�
 
 它最核心的取舍是：**Agent 只读、不监听端口、不 `import os/exec`，面板不下发命令**。即使面板失守，攻击者最多伪造指标，无法在机群上执行代码——这是安全边界，也是设计前提，而不是待补的功能。
 
-当前版本 **v1.81.2**（`./rollcall-server -version` 可查） · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
+当前版本 **v1.81.3**（`./rollcall-server -version` 可查） · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
 
 > **在线 Demo**（只读种子数据：15 台示例节点 + 24h 历史 + 示例告警，每日自动重置）：[控制台式视图](https://demo.163.227.192.54.nip.io/monitor) · [公开状态页](https://demo.163.227.192.54.nip.io/status)（`?lang=en` 切英文） · [只读管理台体验](https://demo.163.227.192.54.nip.io/admin)（账号 `demo` / 密码 `rollcall-demo-viewer`，仅 viewer）
 

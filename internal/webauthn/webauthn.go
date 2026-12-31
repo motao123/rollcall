@@ -442,10 +442,21 @@ func MarshalCOSEKeyP256(x, y []byte) []byte {
 
 var errCBORTruncated = errors.New("CBOR 数据被截断")
 
+// maxCBORDepth 限制 CBOR 嵌套层数：合法的 WebAuthn 结构仅 2–3 层，
+// 深层嵌套的畸形输入若递归解码会耗尽栈（进程级 fatal，recover 不住）。
+const maxCBORDepth = 32
+
 // cborDecode 解码第一个 CBOR 项，返回值与消耗的字节数。
 // 结果类型：nil / bool / int64 / uint64 / float64 / []byte / string /
 // []any / map[any]any（键可能是 int64 或 string）。
 func cborDecode(b []byte, out *any) (int, error) {
+	return cborDecodeDepth(b, out, 0)
+}
+
+func cborDecodeDepth(b []byte, out *any, depth int) (int, error) {
+	if depth > maxCBORDepth {
+		return 0, errors.New("CBOR 嵌套层数过深")
+	}
 	if len(b) == 0 {
 		return 0, errCBORTruncated
 	}
@@ -471,31 +482,41 @@ func cborDecode(b []byte, out *any) (int, error) {
 		return n, nil
 	case 2:
 		if ai == 31 {
-			return decodeIndefinite(b, n, out, reflectKindBytes)
+			return decodeIndefinite(b, n, out, reflectKindBytes, depth)
 		}
-		if uint64(len(b)) < uint64(n)+val {
+		// 用 val > len-n 而不是 n+val 比较：val 可达 MaxUint64，相加会回绕。
+		if val > uint64(len(b)-n) {
 			return 0, errCBORTruncated
 		}
-		*out = append([]byte{}, b[n:uint64(n)+val]...)
+		*out = append([]byte{}, b[n:n+int(val)]...)
 		return n + int(val), nil
 	case 3:
 		if ai == 31 {
-			return decodeIndefinite(b, n, out, reflectKindText)
+			return decodeIndefinite(b, n, out, reflectKindText, depth)
 		}
-		if uint64(len(b)) < uint64(n)+val {
+		if val > uint64(len(b)-n) {
 			return 0, errCBORTruncated
 		}
-		*out = string(b[n : uint64(n)+val])
+		*out = string(b[n : n+int(val)])
 		return n + int(val), nil
 	case 4:
 		if ai == 31 {
 			return 0, errors.New("CBOR 不定长数组不受支持")
 		}
-		items := make([]any, 0, int(val))
+		// 每项至少占 1 字节：声明的长度超过剩余字节数必为截断，
+		// 提前拒绝才能避免 make([]any, 0, int(val)) 因超长长度 panic。
+		if val > uint64(len(b)-n) {
+			return 0, errCBORTruncated
+		}
+		prealloc := int(val)
+		if prealloc > 64 {
+			prealloc = 64 // 预分配封顶，容量随实际解码项增长，防内存放大
+		}
+		items := make([]any, 0, prealloc)
 		pos := n
 		for i := uint64(0); i < val; i++ {
 			var item any
-			used, err := cborDecode(b[pos:], &item)
+			used, err := cborDecodeDepth(b[pos:], &item, depth+1)
 			if err != nil {
 				return 0, err
 			}
@@ -508,16 +529,24 @@ func cborDecode(b []byte, out *any) (int, error) {
 		if ai == 31 {
 			return 0, errors.New("CBOR 不定长 map 不受支持")
 		}
-		m := make(map[any]any, int(val))
+		// 每对键值至少占 2 字节；同样的超长长度防护。
+		if val > uint64(len(b)-n)/2 {
+			return 0, errCBORTruncated
+		}
+		prealloc := int(val)
+		if prealloc > 32 {
+			prealloc = 32
+		}
+		m := make(map[any]any, prealloc)
 		pos := n
 		for i := uint64(0); i < val; i++ {
 			var k, v any
-			used, err := cborDecode(b[pos:], &k)
+			used, err := cborDecodeDepth(b[pos:], &k, depth+1)
 			if err != nil {
 				return 0, err
 			}
 			pos += used
-			used, err = cborDecode(b[pos:], &v)
+			used, err = cborDecodeDepth(b[pos:], &v, depth+1)
 			if err != nil {
 				return 0, err
 			}
@@ -529,7 +558,7 @@ func cborDecode(b []byte, out *any) (int, error) {
 	case 6:
 		// 标签：跳过标签值，解码被包裹的项
 		var item any
-		used, err := cborDecode(b[n:], &item)
+		used, err := cborDecodeDepth(b[n:], &item, depth+1)
 		if err != nil {
 			return 0, err
 		}
@@ -584,7 +613,7 @@ func cborHead(b []byte, mt, ai byte) (uint64, int, error) {
 }
 
 // decodeIndefinite 处理不定长字节串/文本串（0xff 结束）。
-func decodeIndefinite(b []byte, head int, out *any, kind reflectKind) (int, error) {
+func decodeIndefinite(b []byte, head int, out *any, kind reflectKind, depth int) (int, error) {
 	pos := head
 	var bytesBuf []byte
 	var textBuf strings.Builder
@@ -601,7 +630,7 @@ func decodeIndefinite(b []byte, head int, out *any, kind reflectKind) (int, erro
 			return 0, errors.New("CBOR 不定长串的内嵌块类型不符")
 		}
 		var chunk any
-		used, err := cborDecode(b[pos:], &chunk)
+		used, err := cborDecodeDepth(b[pos:], &chunk, depth+1)
 		if err != nil {
 			return 0, err
 		}

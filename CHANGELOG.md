@@ -3,6 +3,17 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.81.3（2026-12-31，修复畸形 WebAuthn 证明对象可触发 CBOR 解码 panic）
+
+- **根因**：`internal/webauthn/webauthn.go` 的 `cborDecode` 按 CBOR 头部声明的元素数量直接 `make([]any, 0, int(val))` / `make(map[any]any, int(val))` 预分配，而 `val` 来自输入（可达 `MaxUint64` 或 2^32），转 `int` 超范围直接 panic（`makeslice: cap out of range`）；字节串/文本串的长度检查写成 `len(b) < n+val`，`uint64` 加法在 `val` 极大时回绕导致越界切片；递归解码也没有深度上限。
+- **触发**：v1.81.2 发布后 main 分支 CI 的 `race` 作业在 `TestRegistrationRejectsUnsupportedAlg` 偶发 panic——该测试用随机 EC 密钥构造畸形 authData，CBOR map 编码顺序随机，个别顺序下解码偏移恰好落在形如超长数组头的字节上。v1.81.2 未改 Go 代码，属既有缺陷；影响面是任何畸形 WebAuthn 证明对象/凭据公钥在解析时可使请求 goroutine panic（HTTP 层按连接 recover，但仍是可远程触发的异常路径）。
+- **修复**：
+  - `cborDecode` 增加长度前置校验：数组要求 `val ≤ len(b)-n`（每项至少 1 字节），映射要求 `val ≤ (len(b)-n)/2`（每对至少 2 字节），不满足返回 `errCBORTruncated`；字节串/文本串改用 `val > uint64(len(b)-n)` 判断，避免 `n+val` 的 uint64 回绕；
+  - 预分配封顶（数组 ≤64、映射 ≤32），容量随实际解码项增长，不用声明长度做内存放大；
+  - 新增嵌套深度上限 `maxCBORDepth = 32`（内部 `cborDecodeDepth`），超深返回「CBOR 嵌套层数过深」，防止深嵌套耗尽栈；`cborDecode` 签名与错误文案对调用方保持不变；
+  - `internal/webauthn/cbor_test.go` 新增 `TestCBORDecodeRejectsMaliciousLengths`：MaxUint64 / 2^32 的数组与映射长度、MaxUint64 的字节串与文本串长度、声明长度超过数据、深层嵌套均返回错误不 panic，正常数组/map 解码回归。
+- **本地验证**：`go test ./internal/webauthn/` 全部通过（含新增用例，`TestRegistrationRejectsUnsupportedAlg` 复跑稳定）、`go build ./...`、`go vet ./internal/webauthn/`、`gofmt` 通过。
+
 ### v1.81.2（2026-12-31，管理台复选框统一自绘：节点勾选列、全选半选、表单与列设置）
 
 - **问题**：节点表勾选列此前使用原生控件——表头全选是 13px 原生框、行复选框是 `td input[type="checkbox"]` 把 15px 以 `transform: scale(1.6)` 放大，两者尺寸（13×13 vs 24×24）与横坐标（x=379 vs x=375）都不一致，表头与行错位，放大后的原生框边缘发虚；状态页逐台可见性表、列设置下拉、表单 `.check` 与 `.check-grid` 也各自用原生框 + `accent-color`，风格不统一。
