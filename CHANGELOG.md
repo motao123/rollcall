@@ -14,6 +14,15 @@
 - **回归护栏（`tools/ui-check.mjs`，63 → 65 项）**：新增「表头全选与行复选框同尺寸同轴（自绘方框生效）」与「全选框随行状态显示半选并可复位」。
 - **本地验证**：`ui-check` 65/65、`frontend-unit` 46/46、ESLint、tsc、`check-contrast`、`go test ./internal/web/` 通过；本地演示实例浏览器实测：表头全选与行复选框均 24×24 且 x 坐标相同、`appearance:none` + inset 内描边生效，勾选 2 行后表头显示半选横杠、取消后复位；深色主题与列设置、状态页逐台可见性表、服务弹窗、节点编辑弹窗中的复选框均为同一套自绘外观，告警规则开关不受影响，无 JS 错误与 CSP 违规。
 
+- **生产验证（v1.81.2，2026-12-31）**：① 部署到 `163.227.192.54`（备份 `rollcall-server.v1.81.1.bak`），`/readyz` → `{"ready":true,"version":"v1.81.2"}`，
+  部署 70 项检查全部为真（含新增 `v1812_checkbox_css`、`v1812_selall_sync`），`journalctl -p err` 无输出；产物经 GitHub 临时分支由服务器 `codeload`
+  拉取（tar 37.8 MB）并 `sha256sum -c` 10/10 一致（本机到服务器上传带宽约 20 KB/s，逐文件上传需约 28 分钟），临时分支随即删除；
+  ② 控制端本机 Agent v1.81.1 → v1.81.2（备份 `rollcall-agent.v1.81.1.bak`）；12 台在线节点全部升级到 v1.81.2（10 台经 `/agent/install.sh --upgrade`；
+  腾讯云-上海 install.sh 下载面板 Agent 90 秒超时（既有低带宽），改本机 SSH 直传 7.06 MB（4.1s）+ SHA-256 校验替换，并清理该节点残留的慢速安装进程；
+  棉花云-香港已从节点注册表删除不参与升级）；回读面板 12/12 节点 `v1.81.2` 且 `psi` 上报正常；
+  ③ `.auth/verify_v1812.py`（只读）56 项检查全部通过、`errors=[]`，含 `frontend_checkbox_css_v1812`、`frontend_selall_sync_v1812` 与 v1.79–v1.81.1 全部回归项；
+  ④ 生产页面真实浏览器只读核对：表头全选与行复选框均为 24×24 且 x 坐标相同（375）、勾选列宽 40px、`appearance:none` + inset 内描边生效。
+
 ### v1.81.1（2026-12-31，修复严格 CSP 下断言 v2 / 多步编辑器与检测结果弹窗样式丢失）
 
 - **根因**：v1.81.0 新增的断言数组 v2 与多步流程编辑模板（`internal/web/dist/app-views-services.js` 的 `assertionRowHTML`、`extractRowHTML`、`stepRowHTML`、`httpExtensions` 与 `serviceTestResultBody`）直接写了 HTML 内联 `style="..."`。管理台响应头 `Content-Security-Policy: style-src 'self'`（不含 `'unsafe-inline'`）会让浏览器**静默丢弃**这些样式：元素仍挂载，但 flex 横排、间距、边框与字号全部失效，表现为表单控件挤在一起、边框错位。管理台其他页面此前已统一使用 `data-s` + `applyDataStyles()`（插入 DOM 后经 CSSOM 写入 `style.cssText`，不受 `style-src` 限制），v1.81.0 的新模板漏用了这一机制。
