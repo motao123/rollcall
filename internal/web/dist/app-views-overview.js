@@ -436,7 +436,7 @@ export async function viewNodes() {
           ${canManage ? tr("<th class=\"col-check\"><input type=\"checkbox\" id=\"selAll\" aria-label=\"全选\"></th>") : ''}${tr("\n          <th title=\"在线 / 离线：15 分钟无上报判为离线\">状态</th><th>节点</th><th>服务商</th><th title=\"机房所在地区\">位置</th><th title=\"操作系统与内核\">系统</th>\n          <th class=\"num\" title=\"当前 CPU 使用率\">CPU</th><th class=\"num\" title=\"当前内存使用率\">内存</th><th class=\"num\" title=\"磁盘空间使用率\">磁盘</th>\n          <th class=\"num\" title=\"1 / 5 / 15 分钟平均负载\">负载</th><th class=\"num\" title=\"自上次开机起的运行时长\">运行时长</th><th class=\"num\" title=\"实时网速与计费周期用量\">流量</th>")}${canManage ? tr("<th class=\"num\">操作</th>") : ''}
         </tr></thead>
         <tbody>${list.map((n) => `<tr class="row-click" data-node="${esc(n.id)}">
-            ${canManage ? `<td><input type="checkbox" class="row-sel" data-id="${esc(n.id)}${tr("\" aria-label=\"选择 ")}${esc(n.name)}"></td>` : ''}
+            ${canManage ? `<td class="col-check"><input type="checkbox" class="row-sel" data-id="${esc(n.id)}${tr("\" aria-label=\"选择 ")}${esc(n.name)}"></td>` : ''}
             ${nodesRowCells(n)}
             ${canManage ? `<td class="num"><div class="row-actions">
               ${n.agentOutdated ? `<button class="btn tiny primary" data-node-upgrade="${esc(n.id)}${tr("\" title=\"获取该机器的 Agent 升级命令\">升级</button>")}` : ''}
@@ -519,16 +519,23 @@ function bindBatchOps(list) {
   const bar = document.getElementById('batchBar');
   const count = document.getElementById('batchCount');
   if (!bar) return;
+  const selAll = /** @type {HTMLInputElement | null} */ (document.getElementById('selAll'));
   const checked = () => $$('.row-sel').filter((c) => c.checked).map((c) => c.dataset.id);
   const sync = () => {
     const ids = checked();
+    const rows = $$('.row-sel');
     bar.hidden = ids.length === 0;
     if (count) count.textContent = String(ids.length);
+    // 全选框跟随行状态：部分选中显示半选（横杠），全部选中才打勾，
+    // 全不选恢复空框。之前全选框与行状态脱节，勾了行后表头仍是一个空框。
+    if (selAll) {
+      selAll.checked = rows.length > 0 && ids.length === rows.length;
+      selAll.indeterminate = ids.length > 0 && ids.length < rows.length;
+    }
   };
   $$('.row-sel').forEach((c) => {
     c.onclick = (e) => { e.stopPropagation(); sync(); };
   });
-  const selAll = document.getElementById('selAll');
   if (selAll) {
     selAll.onclick = (e) => {
       e.stopPropagation();

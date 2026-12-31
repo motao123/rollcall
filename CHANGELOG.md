@@ -3,6 +3,17 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.81.2（2026-12-31，管理台复选框统一自绘：节点勾选列、全选半选、表单与列设置）
+
+- **问题**：节点表勾选列此前使用原生控件——表头全选是 13px 原生框、行复选框是 `td input[type="checkbox"]` 把 15px 以 `transform: scale(1.6)` 放大，两者尺寸（13×13 vs 24×24）与横坐标（x=379 vs x=375）都不一致，表头与行错位，放大后的原生框边缘发虚；状态页逐台可见性表、列设置下拉、表单 `.check` 与 `.check-grid` 也各自用原生框 + `accent-color`，风格不统一。
+- **统一自绘复选框（`style.css`）**：
+  - `input[type="checkbox"]` 基础规则：`appearance:none` + 透明边框 + `background-clip:padding-box` 画出居中 16px 视觉方框（未选中 `--panel` 底 + `--fg-3` 1.5px 内描边，悬停描边 `--accent`；选中 `--accent` 底 + 对勾；`indeterminate` 短横），元素盒即命中区（表格内 24×24，表单/菜单内 20×20）；对勾/短横为 SVG 背景图 `--ck-mark` / `--ck-dash`（浅色主题白勾，`html[data-theme="dark"]` 与 `data-admin-theme="midnight"` 切深勾 `#0d1117`），不用伪元素（Firefox 不支持 input 的 `::before`/`::after`）与 mask（会裁掉焦点环）；`:focus-visible` 2px 描边、`disabled` 0.55 透明；`.switch` 内部隐藏 input 显式复位，不影响告警开关。
+  - 表格勾选列 `.col-check` 40px 宽、左右内边距 0 并水平居中；节点表勾选 `<td>` 加 `col-check` 类，表头与行复选框同尺寸（24×24）同轴（x=375）；删除旧的 `td input[type="checkbox"]{transform:scale(1.6)}` 规则。
+  - `.check`、`.col-item` 用 20px 命中区（视觉方框仍 16px），`.check` 间距 7→5px 补偿视觉内缩。
+- **全选半选（`app-views-overview.js`）**：`bindBatchOps` 的 `sync()` 同步 `selAll.checked`（全部选中才打勾）与 `selAll.indeterminate`（部分选中显示横杠），全不选恢复空框；批量操作条计数与显隐语义不变。
+- **回归护栏（`tools/ui-check.mjs`，63 → 65 项）**：新增「表头全选与行复选框同尺寸同轴（自绘方框生效）」与「全选框随行状态显示半选并可复位」。
+- **本地验证**：`ui-check` 65/65、`frontend-unit` 46/46、ESLint、tsc、`check-contrast`、`go test ./internal/web/` 通过；本地演示实例浏览器实测：表头全选与行复选框均 24×24 且 x 坐标相同、`appearance:none` + inset 内描边生效，勾选 2 行后表头显示半选横杠、取消后复位；深色主题与列设置、状态页逐台可见性表、服务弹窗、节点编辑弹窗中的复选框均为同一套自绘外观，告警规则开关不受影响，无 JS 错误与 CSP 违规。
+
 ### v1.81.1（2026-12-31，修复严格 CSP 下断言 v2 / 多步编辑器与检测结果弹窗样式丢失）
 
 - **根因**：v1.81.0 新增的断言数组 v2 与多步流程编辑模板（`internal/web/dist/app-views-services.js` 的 `assertionRowHTML`、`extractRowHTML`、`stepRowHTML`、`httpExtensions` 与 `serviceTestResultBody`）直接写了 HTML 内联 `style="..."`。管理台响应头 `Content-Security-Policy: style-src 'self'`（不含 `'unsafe-inline'`）会让浏览器**静默丢弃**这些样式：元素仍挂载，但 flex 横排、间距、边框与字号全部失效，表现为表单控件挤在一起、边框错位。管理台其他页面此前已统一使用 `data-s` + `applyDataStyles()`（插入 DOM 后经 CSSOM 写入 `style.cssText`，不受 `style-src` 限制），v1.81.0 的新模板漏用了这一机制。

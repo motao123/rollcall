@@ -38,6 +38,35 @@ try {
     `docW=${nodesPage.docW} vw=${nodesPage.vw}`);
   const rowCb = await sess.eval(`JSON.stringify((()=>{const b=document.querySelector('.row-sel').getBoundingClientRect(); return {w:Math.round(b.width),h:Math.round(b.height)};})())`);
   await sess.ok('行选择复选框命中盒 ≥24px', rowCb.w >= 24 && rowCb.h >= 24, `${rowCb.w}×${rowCb.h}`);
+  // v1.81.2：复选框统一自绘（appearance:none + 透明边框命中区 + CSSOM 背景），
+  // 表头全选与行复选框必须同尺寸同轴，且全选框随行状态显示半选/勾选。
+  const ckBox = await sess.eval(`JSON.stringify((()=>{
+    const all = document.getElementById('selAll');
+    const row = document.querySelector('.row-sel');
+    if (!all || !row) return { missing: true };
+    const ra = all.getBoundingClientRect(), rr = row.getBoundingClientRect();
+    const cs = getComputedStyle(all);
+    const bar = document.getElementById('batchBar');
+    const before = { checked: all.checked, ind: all.indeterminate };
+    row.click();
+    const mid = { checked: all.checked, ind: all.indeterminate, barHidden: bar.hidden };
+    row.click();
+    const after = { checked: all.checked, ind: all.indeterminate, barHidden: bar.hidden };
+    return { missing: false,
+      sameSize: Math.round(ra.width) === Math.round(rr.width) && Math.round(ra.height) === Math.round(rr.height),
+      aligned: Math.abs(ra.x - rr.x) <= 1,
+      w: Math.round(ra.width), h: Math.round(ra.height),
+      custom: cs.appearance === 'none' && cs.boxShadow.includes('inset'),
+      before, mid, after };
+  })())`);
+  await sess.ok('表头全选与行复选框同尺寸同轴（自绘方框生效）',
+    !ckBox.missing && ckBox.sameSize && ckBox.aligned && ckBox.w >= 24 && ckBox.custom,
+    `${ckBox.w}×${ckBox.h} aligned=${ckBox.aligned} custom=${ckBox.custom}`);
+  await sess.ok('全选框随行状态显示半选并可复位',
+    !ckBox.missing && ckBox.before.checked === false && ckBox.before.ind === false &&
+    ckBox.mid.checked === false && ckBox.mid.ind === true && ckBox.mid.barHidden === false &&
+    ckBox.after.checked === false && ckBox.after.ind === false && ckBox.after.barHidden === true,
+    JSON.stringify([ckBox.before, ckBox.mid, ckBox.after]));
 
   /* ---------- 1b. 「可升级」必须有可执行入口（v1.37.2） ---------- */
   const up = await sess.eval(`JSON.stringify((()=>{
