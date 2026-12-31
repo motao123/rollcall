@@ -1170,7 +1170,30 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   line-height: 1.7;
 }
 .field select[multiple] option { padding: 3px 7px; border-radius: 4px; }
-.field input[type="file"] { padding: 6px 9px; font-size: 12px; }
+.field input[type="file"] {
+  padding: 6px 9px;
+  font-size: 12px;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+.field input[type="file"]::file-selector-button {
+  appearance: none;
+  -webkit-appearance: none;
+  margin-right: 10px;
+  padding: 5px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.field input[type="file"]:hover:not(:disabled)::file-selector-button {
+  background: var(--panel);
+  border-color: var(--accent);
+}
 .field-hint { font-size: 11px; color: var(--fg-3); }
 
 /* 行内工具条：导出、令牌等“控件 + 按钮”混排场景 */
@@ -1372,6 +1395,7 @@ details.panel > form { padding: 16px; }
   overflow: auto;
   box-shadow: 0 20px 48px rgba(16, 24, 40, 0.24);
 }
+.modal.modal-wide { max-width: 900px; }
 .modal-title { font-size: 14.5px; font-weight: 600; letter-spacing: 0; }
 .modal-sub { font-size: 12px; color: var(--fg-2); margin: 6px 0 8px; }
 .modal-text { font-size: 12.5px; color: var(--fg-2); line-height: 1.75; margin: 10px 0 14px; white-space: pre-line; }

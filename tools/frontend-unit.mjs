@@ -202,6 +202,39 @@ function testThemeConsistency() {
     '存在不一致的默认强调色或旧亮蓝');
 }
 
+/* ---------------- 2b. CSP 兼容的内联样式护栏 ----------------
+   管理台 CSP 是 style-src 'self'，HTML 模板里的 style="..." 会被浏览器静默丢弃
+   （不影响元素挂载，只丢样式，极易在评审外漏掉）。模板必须用 data-s="..."，
+   由 app-core.js 的 applyDataStyles() 通过 CSSOM 写入；这里静态拦住回退。 */
+
+function testCspSafeStyles() {
+  const stripComments = (text) => text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+  const files = [];
+  for (const name of fs.readdirSync(dist)) {
+    if (/\.(js|html)$/.test(name)) files.push({ label: name, text: fs.readFileSync(path.join(dist, name), 'utf8') });
+  }
+  for (const name of fs.readdirSync(path.join(root, 'internal', 'web'))) {
+    // theme_gallery.go 的官方主题预览页使用独立 CSP（明确允许 inline style）；
+    // 其余 Go 输出页面仍按 style-src 'self' 检查。
+    if (name.endsWith('.go') && !name.endsWith('_test.go') && name !== 'theme_gallery.go') {
+      files.push({ label: 'go/' + name, text: fs.readFileSync(path.join(root, 'internal', 'web', name), 'utf8') });
+    }
+  }
+  const raw = [];
+  for (const { label, text } of files) {
+    const hits = [...stripComments(text).matchAll(/(?<![\w-])style\s*=\s*["']/g)];
+    if (hits.length) raw.push(`${label}×${hits.length}`);
+  }
+  ok('模板不使用会被 CSP 拦截的内联 style 属性（统一 data-s + CSSOM）',
+    raw.length === 0, raw.slice(0, 8).join(', '));
+  const middleware = fs.readFileSync(path.join(root, 'internal', 'web', 'middleware.go'), 'utf8');
+  ok('管理台 CSP 保持 style-src self（未用 unsafe-inline 掩盖内联样式问题）',
+    /style-src 'self'/.test(middleware) && !/style-src 'self' 'unsafe-inline'/.test(middleware),
+    'middleware.go 的 style-src 被放宽或移除');
+}
+
 /* ---------------- 3. 文档数字与代码事实保持一致 ---------------- */
 
 function testDocsGuard() {
@@ -445,6 +478,8 @@ console.log('前端纯逻辑单测：');
 await testRuntime();
 console.log('跨界面主题一致性：');
 testThemeConsistency();
+console.log('CSP 内联样式护栏：');
+testCspSafeStyles();
 console.log('公开状态页多语言词典护栏：');
 testStatusI18n();
 console.log('管理台多语言词典与 HTML 片段安全护栏：');

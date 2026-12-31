@@ -3,6 +3,17 @@
 > 本文件保存 Rollcall 逐版本的改动说明、根因分析与生产验证记录（按时间倒序）。
 > 安装、升级、安全设计与开发工具说明见 [README.md](README.md)。
 
+### v1.81.1（2026-12-31，修复严格 CSP 下断言 v2 / 多步编辑器与检测结果弹窗样式丢失）
+
+- **根因**：v1.81.0 新增的断言数组 v2 与多步流程编辑模板（`internal/web/dist/app-views-services.js` 的 `assertionRowHTML`、`extractRowHTML`、`stepRowHTML`、`httpExtensions` 与 `serviceTestResultBody`）直接写了 HTML 内联 `style="..."`。管理台响应头 `Content-Security-Policy: style-src 'self'`（不含 `'unsafe-inline'`）会让浏览器**静默丢弃**这些样式：元素仍挂载，但 flex 横排、间距、边框与字号全部失效，表现为表单控件挤在一起、边框错位。管理台其他页面此前已统一使用 `data-s` + `applyDataStyles()`（插入 DOM 后经 CSSOM 写入 `style.cssText`，不受 `style-src` 限制），v1.81.0 的新模板漏用了这一机制。
+- **修复**：
+  - `app-views-services.js`：上述模板全部 `style="..."` 改为 `data-s="..."`，由 `app-core.js` 的 `applyDataStyles()`（含 `MutationObserver`，动态新增的断言/步骤/提取行同样生效）转换为 CSSOM 内联样式；
+  - `app-statuspage.js`：`openDialog(title, bodyHTML, onClose, opts)` 新增 `opts.wide`，为弹窗附加 `modal-wide`；服务编辑弹窗与「检测结果」弹窗启用宽版，给断言/多步编辑器与多步结果足够横向空间；
+  - `style.css`：新增 `.modal.modal-wide { max-width: 900px }`；补充 `.field input[type="file"]` 与 `::file-selector-button` 样式，替换浏览器默认文件选择按钮外观，与面板按钮风格一致；
+  - `tools/frontend-unit.mjs`：新增 **CSP 内联样式护栏** `testCspSafeStyles()`（`frontend-unit` 44 → 46 项）：静态扫描 `internal/web/dist/*.{js,html}` 与 `internal/web/*.go`（`theme_gallery.go` 使用独立 CSP 明确允许内联样式，豁免）中会被 CSP 拦截的 HTML `style="..."` 属性，并断言 `middleware.go` 的 CSP 仍为 `style-src 'self'` 且未被放宽为 `'unsafe-inline'`。
+- **本地验证**：`frontend-unit` 46/46（含新增 2 条 CSP 护栏）、`ui-check` 63/63、ESLint、tsc、`go test ./...`、`staticcheck`、`go vet` 通过；还原 v1.81.0 页面时的「框框/挤压」样式问题在本地演示实例上用真实浏览器复验：服务编辑弹窗 `modal-wide` 900px，断言行 `display:flex`（gap 6px、字段 `flex:0 0 130px`）、步骤行 `flex` + `column`、头行 `space-between`、提取行 `flex`，动态新增行同样生效且无 `data-s` 残留；检测结果弹窗宽版、`white-space: pre-wrap`；全程无 `securitypolicyviolation`、无 JS 错误（`.auth/ui_v1811.mjs` 15 项 + `.auth/ui_v1811_result.mjs` 全部通过）。
+- **文档**：README / README_EN 版本行。
+
 ### v1.81.0（2026-12-30，探测断言 v2/多步、容器生命周期告警、SLA、GitOps、官方主题画廊、传感器、MCP 安全增强、Windows 一键接入与签名自更新）
 
 - **探测：断言数组 v2 与 HTTP-only 多步**

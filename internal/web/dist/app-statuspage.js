@@ -169,10 +169,10 @@ export function trapDialogFocus(e) {
   }
 }
 
-export function openDialog(title, bodyHTML, onClose) {
+export function openDialog(title, bodyHTML, onClose, opts = {}) {
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
-  mask.innerHTML = `<div class="modal"><div class="modal-title">${esc(title)}</div>${bodyHTML}</div>`;
+  mask.innerHTML = `<div class="modal${opts.wide ? ' modal-wide' : ''}"><div class="modal-title">${esc(title)}</div>${bodyHTML}</div>`;
   document.body.appendChild(mask);
   enhanceDialog(mask);
   let closed = false;
