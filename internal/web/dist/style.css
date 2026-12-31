@@ -202,6 +202,8 @@ body {
 /* 移动端「更多」：桌面端隐藏在侧栏里的按钮与浮层 */
 .nav-more-btn { display: none; }
 .nav-more-menu { display: none; }
+.nav-more-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-more-label { padding: 6px 14px 2px; font-size: 11px; font-weight: 600; color: var(--fg-3); }
 .nav-more-menu[hidden] { display: none !important; }
 
 .sidebar-foot {
@@ -964,13 +966,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     position: relative;
     flex-direction: column;
     gap: 2px;
-    /* 底部栏：6 个主入口 + 「更多」，375px 下每个约 50px，字号不小于 10px。 */
+    /* 底部栏：概览 / 节点 / 服务 / 告警 4 个主入口 + 「更多」，共 5 项，375px 下每项约 75px，字号不小于 10px。 */
     font-size: 10px;
     padding: 6px 4px;
     flex: 1;
   }
   .nav-item span { display: block; }
-  /* 低频三项收进「更多」浮层（桌面端仍以普通侧栏项展示） */
+  /* 非底栏页面收进「更多」浮层（桌面端仍以普通侧栏项展示） */
   .nav-item.nav-more-target { display: none; }
   .nav-more-btn {
     display: flex;
@@ -2215,6 +2217,9 @@ thead th[data-sort="desc"]::after { content: " ↓"; color: var(--accent); }
 /* 概览：机群趋势与资源 Top */
 .seg { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .seg .btn { margin: 0; }
+/* 分段选择用「选中态」而非主按钮：与筛选 chip 的 .on 同语义，避免与页面主操作抢注意力 */
+.seg .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.seg .btn.on:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .fleet-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

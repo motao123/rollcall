@@ -20,6 +20,8 @@ const MAX_DOC_BYTES = 1024 * 1024;
 let draft = '';
 let baseline = '';
 let loadedOnce = false;
+// 最近一次成功预演对应的文本：只有当前文本与它一致时「应用配置」才可用。
+let plannedText = '';
 
 function setDocState(text) {
   const el = $('#gitopsDocState');
@@ -33,9 +35,28 @@ function currentText() {
 
 function setDraft(text, stateText) {
   draft = String(text == null ? '' : text);
+  plannedText = '';
   const ta = $('#gitopsDoc');
   if (ta) ta.value = draft;
   if (stateText) setDocState(stateText);
+  syncApplyGate();
+}
+
+// 应用配置属于高危动作（覆盖线上配置）：只有对当前文本成功预演过才允许点击，
+// 编辑区再次改动或重新载入后立即回到禁用态，并在按钮旁写明原因。
+function syncApplyGate() {
+  const bt = $('#gitopsApplyBtn');
+  const hint = $('#gitopsApplyHint');
+  const ready = plannedText !== '' && currentText() === plannedText;
+  const reason = ready ? '' : tr("先预演变更（Dry Run），通过后才能应用");
+  if (bt) {
+    bt.disabled = !ready;
+    bt.title = reason;
+  }
+  if (hint) {
+    hint.textContent = reason;
+    hint.hidden = ready;
+  }
 }
 
 // triggerDownload 用 Blob + 临时 <a download> 触发下载；导出文本来自服务端，不经过页面渲染。
@@ -302,8 +323,9 @@ export async function viewGitops() {
             <span class="field-hint" id="gitopsHint">${esc(tr("文本域内容即请求体。以导出为模板编辑；保存到 Git 前请确认敏感字段只使用 ${KEEP} 或 env: 引用。"))}</span>
           </div>
           <div class="form-actions" data-s="justify-content:flex-start;margin-top:12px">
-            <button class="btn" type="button" id="gitopsPlanBtn">${esc(tr("预演变更（Dry Run）"))}</button>
-            <button class="btn primary" type="button" id="gitopsApplyBtn">${esc(tr("应用配置"))}</button>
+            <button class="btn primary" type="button" id="gitopsPlanBtn">${esc(tr("预演变更（Dry Run）"))}</button>
+            <button class="btn danger" type="button" id="gitopsApplyBtn" disabled>${esc(tr("应用配置"))}</button>
+            <span class="field-hint" id="gitopsApplyHint"></span>
           </div>
         </div>
       </section>
@@ -316,7 +338,7 @@ export async function viewGitops() {
     renderEmptyResult();
 
     if (ta) {
-      ta.addEventListener('input', () => { draft = String(ta.value || ''); });
+      ta.addEventListener('input', () => { draft = String(ta.value || ''); syncApplyGate(); });
     }
 
     const exportBtn = $('#gitopsExportBtn');
@@ -364,6 +386,8 @@ export async function viewGitops() {
       const d = res.data || {};
       const sm = summaryCounts(d.summary);
       const ok = res.ok && d.valid === true;
+      plannedText = ok ? text : '';
+      syncApplyGate();
       showResult(d, ok ? 'plan' : 'plan-invalid');
       if (!ok) {
         toast(tr("配置校验失败，请修正错误"), 'err');
@@ -376,6 +400,7 @@ export async function viewGitops() {
 
     const applyBtn = $('#gitopsApplyBtn');
     if (applyBtn) applyBtn.onclick = () => withBusy(applyBtn, async () => {
+      try {
       const text = currentText();
       if (!String(text).trim()) { toast(tr("请先粘贴或上传配置 JSON"), 'err'); return; }
       // 先预演拿到最新差异，再用确认弹窗展示摘要（避免拿过期/未校验的文档直接应用）。
@@ -398,7 +423,7 @@ export async function viewGitops() {
       ];
       if (sm.delete > 0) lines.push(tr("注意：prune 已开启，未在文档中声明的资源将被删除，此操作不可撤销。"));
       lines.push(tr("确认继续？"));
-      const confirmed = await modalConfirm(tr("应用声明式配置"), lines.join('\n'), sm.delete > 0 ? { danger: true, okText: tr("确认应用") } : { okText: tr("确认应用") });
+      const confirmed = await modalConfirm(tr("应用声明式配置"), lines.join('\n'), { danger: true, okText: tr("应用配置") });
       if (!confirmed) return;
       const res = await gitopsRequest('/api/admin/gitops/apply', { method: 'POST', body: text });
       const d = res.data || {};
@@ -415,6 +440,10 @@ export async function viewGitops() {
       } else {
         toast(tr("应用失败，请查看错误信息"), 'err');
       }
+      } finally {
+        plannedText = '';
+        syncApplyGate();
+      }
     });
 
     // 首次进入自动载入服务端配置作为编辑起点；之后路由切换保留草稿。
@@ -425,6 +454,7 @@ export async function viewGitops() {
     } else {
       setDocState(tr("未载入：可粘贴或上传 JSON"));
     }
+    syncApplyGate();
   } else {
     // 同页面重复调用（例如 render 重入）：只刷新状态提示，避免重建 DOM 丢失输入。
     renderEmptyResult();

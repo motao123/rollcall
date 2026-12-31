@@ -138,7 +138,7 @@ export function bindHeartbeatUI() {
             <button class="btn tiny" type="button" data-hb-logs="${esc(it.id)}">${tr("最近记录")}</button>
             <button class="btn tiny" type="button" data-hb-edit="${esc(it.id)}">${tr("编辑")}</button>
             <button class="btn tiny" type="button" data-hb-toggle="${esc(it.id)}">${it.enabled ? tr("停用") : tr("启用")}</button>
-            <button class="btn tiny danger" type="button" data-hb-del="${esc(it.id)}">${tr("删除")}</button>
+            <button class="btn tiny" type="button" data-hb-del="${esc(it.id)}">${tr("删除")}</button>
           </div></td>
         </tr>`;
       }).join('')}</tbody></table></div>
@@ -225,7 +225,7 @@ export function bindHeartbeatUI() {
     if (el.dataset.hbDel) {
       const it = items.find((x) => x.id === el.dataset.hbDel);
       if (!it) return;
-      if (!(await modalConfirm(tr("删除心跳项"), `${tr("确认删除「")}${it.name}${tr("」？其名下活跃的心跳告警会一并关闭。")}`, { danger: true, okText: tr("删除") }))) return;
+      if (!(await modalConfirm(tr("删除心跳项"), `${tr("确认删除「")}${it.name}${tr("」？其名下活跃的心跳告警会一并关闭。")}`, { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'DELETE' });
         toast(tr("已删除"));
@@ -261,7 +261,7 @@ export function bindVantageUI() {
           <td>${esc(wk.region || '—')}</td>
           <td data-s="font-size:11.5px">${wk.lastSeen ? esc(clock(wk.lastSeen)) : '—'}${wk.lastIp ? `<div class="field-hint mono">${esc(wk.lastIp)}</div>` : ''}</td>
           <td><div class="row-actions"><input class="mono" data-s="width:210px" readonly value="${esc(workerCmd(wk))}${tr("\" aria-label=\"worker 接入命令\"><button class=\"btn tiny\" type=\"button\" data-vg-copy=\"")}${esc(wk.id)}${tr("\">复制</button></div></td>\n          <td class=\"num\"><div class=\"row-actions\">\n            <button class=\"btn tiny\" type=\"button\" data-vg-toggle=\"")}${esc(wk.id)}">${wk.enabled ? tr("停用") : tr("启用")}</button>
-            <button class="btn tiny danger" type="button" data-vg-del="${esc(wk.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
+            <button class="btn tiny" type="button" data-vg-del="${esc(wk.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
       }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">已收到 ")}${covered}${tr(" 个服务的外部视角结果。worker 二进制在 release 的 <code>rollcall-vantage-linux-&lt;arch&gt;</code>（或 <code>go build ./cmd/vantage</code>）；它只拉取探测目标并上报结果，不接收管理指令、不复用 Agent 上报通道。</p>")}`;
   };
   const load = async () => {
@@ -317,7 +317,7 @@ export function bindVantageUI() {
     if (el.dataset.vgDel) {
       const wk = workers.find((x) => x.id === el.dataset.vgDel);
       if (!wk) return;
-      if (!(await modalConfirm(tr("删除探测节点"), `${tr("确认删除「")}${wk.name}${tr("」？其全部探测结果会一并清除，对应令牌立即失效。")}`, { danger: true, okText: tr("删除") }))) return;
+      if (!(await modalConfirm(tr("删除探测节点"), `${tr("确认删除「")}${wk.name}${tr("」？其全部探测结果会一并清除，对应令牌立即失效。")}`, { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/vantages/' + encodeURIComponent(wk.id), { method: 'DELETE' });
         toast(tr("已删除"));

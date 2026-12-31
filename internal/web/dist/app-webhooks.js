@@ -64,7 +64,7 @@ export function bindWebhookUI() {
         <td>${evSummary(it.events)}</td>
         <td class="num"><div class="row-actions">
           <button class="btn tiny" type="button" data-wh-test="${esc(it.id)}${tr("\">测试</button>\n          <button class=\"btn tiny\" type=\"button\" data-wh-edit=\"")}${esc(it.id)}${tr("\">编辑</button>\n          <button class=\"btn tiny\" type=\"button\" data-wh-toggle=\"")}${esc(it.id)}">${it.enabled ? tr("停用") : tr("启用")}</button>
-          <button class="btn tiny danger" type="button" data-wh-del="${esc(it.id)}${tr("\">删除</button>\n        </div></td>\n      </tr>")}`).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">每个事件以 JSON POST 发送到订阅地址：请求体为 <code>{id,type,ts,data}</code>，签名头为 <code>X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + \".\" + 请求体))</code>，时间戳在 <code>X-Rollcall-Timestamp</code>，事件类型在 <code>X-Rollcall-Event</code>。响应 2xx 视为送达，不跟随重定向。</p>")}`;
+          <button class="btn tiny" type="button" data-wh-del="${esc(it.id)}${tr("\">删除</button>\n        </div></td>\n      </tr>")}`).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">每个事件以 JSON POST 发送到订阅地址：请求体为 <code>{id,type,ts,data}</code>，签名头为 <code>X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + \".\" + 请求体))</code>，时间戳在 <code>X-Rollcall-Timestamp</code>，事件类型在 <code>X-Rollcall-Event</code>。响应 2xx 视为送达，不跟随重定向。</p>")}`;
   };
   const load = async () => {
     try {
@@ -187,7 +187,7 @@ export function bindWebhookUI() {
     if (el.dataset.whDel) {
       const it = subs.find((x) => x.id === el.dataset.whDel);
       if (!it) return;
-      if (!(await modalConfirm(tr("删除事件订阅"), `${tr("确认删除「")}${it.name}${tr("」？待重试的投递会一并丢弃。")}`, { danger: true, okText: tr("删除") }))) return;
+      if (!(await modalConfirm(tr("删除事件订阅"), `${tr("确认删除「")}${it.name}${tr("」？待重试的投递会一并丢弃。")}`, { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/webhooks/' + encodeURIComponent(it.id), { method: 'DELETE' });
         toast(tr("订阅已删除"));

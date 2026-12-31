@@ -285,11 +285,11 @@ function fleetTrendHTML(trend) {
   const last = trend.points[trend.points.length - 1];
   const ranges = [['24h', tr("24 小时")], ['7d', tr("7 天")]];
   const metric = state.ovTopMetric || 'cpu';
-  return `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">机群趋势</h2>\n        <div class=\"seg\" role=\"group\" aria-label=\"趋势时间范围\">\n          ")}${ranges.map(([k, t]) => `<button class="btn sm ${state.ovRange === k ? 'primary' : ''}" data-ov-range="${k}">${t}</button>`).join('')}${tr("\n        </div>\n      </div>\n      <div class=\"fleet-grid\">\n        <div class=\"panel chart-panel\">\n          <div class=\"panel-head\">\n            <span>平均 CPU</span>\n            <span class=\"mono\">")}${fixed(last.cpu, 1)}%</span>
+  return `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">机群趋势</h2>\n        <div class=\"seg\" role=\"group\" aria-label=\"趋势时间范围\">\n          ")}${ranges.map(([k, t]) => `<button class="btn sm ${state.ovRange === k ? 'on' : ''}" data-ov-range="${k}" aria-pressed="${state.ovRange === k}">${t}</button>`).join('')}${tr("\n        </div>\n      </div>\n      <div class=\"fleet-grid\">\n        <div class=\"panel chart-panel\">\n          <div class=\"panel-head\">\n            <span>平均 CPU</span>\n            <span class=\"mono\">")}${fixed(last.cpu, 1)}%</span>
           </div>
           ${areaChart(cpu, 'var(--accent)', { times, label: 'CPU', height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n        <div class=\"panel chart-panel\">\n          <div class=\"panel-head\">\n            <span>平均内存</span>\n            <span class=\"mono\">")}${fixed(last.mem, 1)}%</span>
           </div>
-          ${areaChart(mem, 'var(--ok)', { times, label: tr("内存"), height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n      </div>\n      <div class=\"panel top-panel\">\n        <div class=\"panel-head\">\n          <span>资源占用 Top 8</span>\n          <div class=\"seg\" role=\"group\" aria-label=\"Top 指标\">\n            ")}${TOP_METRICS.map(([k, t]) => `<button class="btn sm ${metric === k ? 'primary' : ''}" data-ov-top="${k}">${t}</button>`).join('')}
+          ${areaChart(mem, 'var(--ok)', { times, label: tr("内存"), height: 120, fmt: (v) => fixed(v, 1) + '%' })}${tr("\n        </div>\n      </div>\n      <div class=\"panel top-panel\">\n        <div class=\"panel-head\">\n          <span>资源占用 Top 8</span>\n          <div class=\"seg\" role=\"group\" aria-label=\"Top 指标\">\n            ")}${TOP_METRICS.map(([k, t]) => `<button class="btn sm ${metric === k ? 'on' : ''}" data-ov-top="${k}" aria-pressed="${metric === k}">${t}</button>`).join('')}
           </div>
         </div>
         <div id="topList">${topListHTML(trend, metric)}</div>
@@ -310,8 +310,6 @@ export async function viewOverview() {
   state.livePending = false;
   setAlertBadge(ov.activeAlert || 0);
 
-  // 角色分层（v1.72.0）：接入节点等写操作仅管理员 / 主账号可见；只读与运维角色只读浏览。
-  const canManage = isAdminRole();
   const providerRows = overviewGroups(nodes);
   const lists = providerRows.flatMap((r) => r.ns);
   const alerting = nodes.filter((n) => n.alerts > 0);
@@ -337,7 +335,7 @@ export async function viewOverview() {
       </div>
     </section>` : ''}
 
-    ${fleetTrendHTML(trend)}${tr("\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点状态</h2>\n        ")}${sectionActions(`${lists.length}${tr(" 台 · 按服务商分组")}`, canManage ? tr("<button class=\"btn sm primary\" id=\"wizBtn\">＋ 接入节点</button>") : '')}
+    ${fleetTrendHTML(trend)}${tr("\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">节点状态</h2>\n        ")}${sectionActions(`${lists.length}${tr(" 台 · 按服务商分组")}`, '')}
       </div>
       <div class="prov-strip">${provChipsHTML(providerRows)}${tr("</div>\n      <div class=\"table-wrap\"><table class=\"node-table\" data-page-size=\"10\">\n        <thead><tr>\n          <th>状态</th><th>节点</th><th>位置</th><th>系统</th>\n          <th class=\"num\">CPU</th><th class=\"num\">内存</th><th class=\"num\">磁盘</th>\n          <th class=\"num\">负载</th><th class=\"num\">流量 ↓/↑</th><th class=\"num\">在线</th><th>24 小时 CPU</th>\n        </tr></thead>\n        <tbody>\n          ")}${providerRows.map((r) => `
             <tr class="prov-row" id="provrow-${esc(r.p)}"><td colspan="11">${provRowInner(r)}</td></tr>
@@ -364,7 +362,7 @@ export async function viewOverview() {
   $$('[data-ov-top]').forEach((b) => {
     b.onclick = () => {
       state.ovTopMetric = b.dataset.ovTop;
-      $$('[data-ov-top]').forEach((x) => x.classList.toggle('primary', x === b));
+      $$('[data-ov-top]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       const box = $('#topList');
       if (box) box.innerHTML = topListHTML(trend, state.ovTopMetric);
       bindNodeClicks();
@@ -439,7 +437,7 @@ export async function viewNodes() {
             ${canManage ? `<td class="col-check"><input type="checkbox" class="row-sel" data-id="${esc(n.id)}${tr("\" aria-label=\"选择 ")}${esc(n.name)}"></td>` : ''}
             ${nodesRowCells(n)}
             ${canManage ? `<td class="num"><div class="row-actions">
-              ${n.agentOutdated ? `<button class="btn tiny primary" data-node-upgrade="${esc(n.id)}${tr("\" title=\"获取该机器的 Agent 升级命令\">升级</button>")}` : ''}
+              ${n.agentOutdated ? `<button class="btn tiny" data-node-upgrade="${esc(n.id)}${tr("\" title=\"获取该机器的 Agent 升级命令\">升级命令</button>")}` : ''}
               <button class="btn tiny" data-node-edit="${esc(n.id)}${tr("\">编辑</button>\n              <button class=\"btn tiny\" data-node-agent=\"")}${esc(n.id)}${tr("\">接入</button>\n            </div></td>")}` : ''}
           </tr>`).join('') || `<tr><td colspan="${canManage ? 13 : 11}" class="cell-empty">${emptyNodes}</td></tr>`}</tbody>
       </table></div>`}

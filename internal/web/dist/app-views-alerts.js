@@ -91,7 +91,7 @@ export async function viewAlerts() {
             </td>
             ${(canManage || canOperate) ? `<td class="num" data-s="white-space:nowrap">
               ${canOperate ? `<button class="btn tiny" data-rule-silence="${esc(r.id)}">${sil ? tr("静默设置") : tr("静默")}</button>` : ''}
-              ${canManage ? `<button class="btn tiny" data-rule-edit="${esc(r.id)}${tr("\">编辑</button>\n              <button class=\"btn tiny danger\" data-rule-del=\"")}${esc(r.id)}${tr("\">删除</button>")}` : ''}
+              ${canManage ? `<button class="btn tiny" data-rule-edit="${esc(r.id)}${tr("\">编辑</button>\n              <button class=\"btn tiny\" data-rule-del=\"")}${esc(r.id)}${tr("\">删除</button>")}` : ''}
             </td>` : ''}
           </tr>`;
         }).join('') || `<tr><td colspan="${(canManage || canOperate) ? 6 : 5}" class="cell-empty">${state.search ? emptyForSearch(tr("规则")) : emptyStateHTML(tr("还没有告警规则"), { hint: canManage ? tr("点击右上角「规则模板」选择常用规则，或「＋ 新增规则」自定义阈值与级别。") : tr("尚未配置告警规则，请联系管理员配置。") })}</td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警记录</h2>\n        ")}${sectionActions(`${state.search ? `${tr("检索命中 ")}${totalRecords}${tr(" 条")}` : `${tr("共 ")}${totalRecords}${tr(" 条")}`}`)}
@@ -129,7 +129,7 @@ export async function viewAlerts() {
         ${(canManage || canOperate) ? `<div data-s="margin-left:auto;display:flex;gap:8px">
           ${canManage ? tr("<button class=\"btn tiny\" id=\"notifyJobsAllBtn\" title=\"分页查看全部投递记录（队列最多保留 2000 条）\">全部投递记录</button>") : ''}
           ${canOperate ? `<button class="btn tiny" id="globalSilenceBtn">${globalSil ? tr("调整全局静默") : tr("全局静默")}</button>
-          ${globalSil ? tr("<button class=\"btn tiny danger\" id=\"globalUnsilenceBtn\">取消静默</button>") : ''}` : ''}
+          ${globalSil ? tr("<button class=\"btn tiny\" id=\"globalUnsilenceBtn\">取消静默</button>") : ''}` : ''}
         </div>` : ''}
       </div>
     </section>`;
@@ -154,7 +154,7 @@ export async function viewAlerts() {
     b.onclick = async () => {
       if (!canManage) { toast(tr("当前角色无权修改告警规则（需要管理员或主账号）"), 'err'); return; }
       if (!(await modalConfirm(tr("删除告警规则"), tr("确认删除该规则？其进行中的告警会一并关闭。"),
-        { danger: true, okText: tr("删除") }))) return;
+        { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/rules/' + b.dataset.ruleDel, { method: 'DELETE' });
         toast(tr("规则已删除")); viewAlerts();
@@ -262,7 +262,7 @@ function openSilenceDialog(scope, label, current) {
       ${field(tr("备注"), 'reason', '', { placeholder: tr("例如：机房维护、迁移窗口") })}
       <div class="form-actions">
         <button class="btn primary" type="submit">${current ? tr("重新静默") : tr("开始静默")}</button>
-        ${current ? tr("<button class=\"btn danger\" type=\"button\" id=\"silenceRemove\">取消静默</button>") : ''}${tr("\n        <button class=\"btn\" type=\"button\" id=\"silenceCancel\">关闭</button>\n      </div>\n    </form>\n  </div>")}`;
+        ${current ? tr("<button class=\"btn\" type=\"button\" id=\"silenceRemove\">取消静默</button>") : ''}${tr("\n        <button class=\"btn\" type=\"button\" id=\"silenceCancel\">关闭</button>\n      </div>\n    </form>\n  </div>")}`;
   document.body.appendChild(dlg);
 
   const close = () => dlg.remove();
@@ -508,7 +508,7 @@ function openRuleTemplateDialog(meta, rules) {
       </div>
       ${on
         ? tr("<span class=\"badge ok\" data-s=\"flex-shrink:0\">已启用</span>")
-        : `<button class="btn tiny primary" type="button" data-tpl-create="${esc(t.id)}${tr("\" data-s=\"flex-shrink:0\">创建</button>")}`}
+        : `<button class="btn tiny" type="button" data-tpl-create="${esc(t.id)}${tr("\" data-s=\"flex-shrink:0\">创建</button>")}`}
     </div>`;
   }).join('');
 

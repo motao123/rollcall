@@ -536,18 +536,20 @@ try {
 
   /* ---------- 9. 组件规范与交互反馈（v1.57.0） ---------- */
 
-  // 服务表：1366 桌面宽度下不再横向溢出，且 4 个行内操作按钮全部可见
+  // 服务表：1366 桌面宽度下不再横向溢出，且 4 个行内操作控件（检测 / 编辑 / 启停开关 / 删除）全部可见
   await sess.goto('#/services', 1800);
   await sess.waitStableView({ selector: '#view .services-table' });
   const svcFit = await sess.eval(`JSON.stringify((()=>{
     const wrap = document.querySelector('#view .table-wrap');
     const table = wrap.querySelector('.services-table:not(.svc-compare-table)');
-    const acts = Array.from((table.querySelector('tbody tr') || { querySelectorAll: () => [] }).querySelectorAll('.row-actions button'));
+    const row = table.querySelector('tbody tr') || { querySelectorAll: () => [] };
+    const acts = Array.from(row.querySelectorAll('.row-actions button, .row-actions .switch'));
+    const switches = row.querySelectorAll('.row-actions .switch input[type=checkbox]').length;
     const wr = wrap.getBoundingClientRect();
-    const allVisible = acts.length === 4 && acts.every((b) => { const r = b.getBoundingClientRect(); return r.width > 20 && r.right <= wr.right + 1; });
-    return { over: wrap.scrollWidth - wrap.clientWidth, buttons: acts.length, allVisible };
+    const allVisible = acts.length === 4 && switches === 1 && acts.every((b) => { const r = b.getBoundingClientRect(); return r.width > 20 && r.right <= wr.right + 1; });
+    return { over: wrap.scrollWidth - wrap.clientWidth, buttons: acts.length, switches, allVisible };
   })())`);
-  await sess.ok('服务表桌面宽度下无横向溢出且操作按钮齐全', svcFit.over === 0 && svcFit.buttons === 4 && svcFit.allVisible, JSON.stringify(svcFit));
+  await sess.ok('服务表桌面宽度下无横向溢出且操作按钮齐全', svcFit.over === 0 && svcFit.buttons === 4 && svcFit.switches === 1 && svcFit.allVisible, JSON.stringify(svcFit));
 
   // 对比页：筛选条并入「节点对比」区，不再单独占一个大面板；表格无横向溢出
   await sess.goto('#/compare', 1800);

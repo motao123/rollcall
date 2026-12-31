@@ -124,8 +124,8 @@ export async function viewServices() {
             <td class="spark-cell"><div class="spark-box">${sparkline(spark, s.ok ? 'var(--ok)' : 'var(--crit)', 22)}</div></td>
             <td>${vCell}</td>
             ${canManage ? `<td class="num"><div class="row-actions">
-              <button class="btn tiny" data-svc-test="${esc(s.id)}${tr("\">检测</button>\n              <button class=\"btn tiny\" data-svc-edit=\"")}${esc(s.id)}${tr("\">编辑</button>\n              <button class=\"btn tiny\" data-svc-toggle=\"")}${esc(s.id)}">${enabled ? tr("停用") : tr("启用")}</button>
-              <button class="btn tiny danger" data-svc-del="${esc(s.id)}${tr("\">删除</button>\n            </div></td>")}` : ''}
+              <button class="btn tiny" data-svc-test="${esc(s.id)}${tr("\">检测</button>\n              <button class=\"btn tiny\" data-svc-edit=\"")}${esc(s.id)}${tr("\">编辑</button>\n              <label class=\"switch\"><input type=\"checkbox\" data-svc-toggle=\"")}${esc(s.id)}\"${enabled ? ' checked' : ''} aria-label=\"${enabled ? tr("停用") : tr("启用")}\"><span></span></label>
+              <button class="btn tiny" data-svc-del="${esc(s.id)}${tr("\">删除</button>\n            </div></td>")}` : ''}
           </tr>`;
         }).join('') || `<tr><td colspan="${canManage ? 11 : 10}" class="cell-empty">${state.search
           ? emptyForSearch(tr("服务"))
@@ -149,21 +149,24 @@ export async function viewServices() {
     };
   });
   $$('[data-svc-toggle]').forEach((b) => {
-    b.onclick = async () => {
+    // 启停用开关表达即时状态：切换后立即提交，失败回滚到原状态。
+    b.onchange = async () => {
       const svc = svcs.find((x) => x.id === b.dataset.svcToggle);
       if (!svc) return;
+      const wasEnabled = svc.enabled !== false;
       setBusy(b, true);
       try {
         await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), {
           method: 'PUT',
           body: JSON.stringify({
             name: svc.name, type: svc.type, target: svc.target,
-            interval: svc.interval, nodeId: svc.nodeId || '', enabled: svc.enabled === false,
+            interval: svc.interval, nodeId: svc.nodeId || '', enabled: !wasEnabled,
           }),
         });
-        toast(svc.enabled === false ? tr("探测已启用") : tr("探测已停用"));
+        toast(!wasEnabled ? tr("探测已启用") : tr("探测已停用"));
         viewServices();
       } catch (e) {
+        b.checked = wasEnabled;
         toast(tr("操作失败：") + e.message, 'err');
         setBusy(b, false);
       }
@@ -172,7 +175,7 @@ export async function viewServices() {
   $$('[data-svc-del]').forEach((b) => {
     b.onclick = async () => {
       if (!(await modalConfirm(tr("删除探测目标"), tr("确认删除该探测目标？其历史探测数据会一并删除。"),
-        { danger: true, okText: tr("删除") }))) return;
+        { okText: tr("删除") }))) return;
       setBusy(b, true);
       try {
         await adminApi('/api/admin/services/' + encodeURIComponent(b.dataset.svcDel), { method: 'DELETE' });
@@ -270,7 +273,7 @@ function assertionRowHTML(a = {}) {
     <label class="check inline" data-s="margin-bottom:7px" title="${esc(tr("仅影响文本比较与正则匹配"))}">
       <input type="checkbox" data-af="ignoreCase"${a.ignoreCase === true ? ' checked' : ''}><span>${esc(tr("忽略大小写"))}</span>
     </label>
-    <button type="button" class="btn tiny danger" data-assert-remove data-s="margin-bottom:4px">${esc(tr("删除"))}</button>
+    <button type="button" class="btn tiny" data-assert-remove data-s="margin-bottom:4px">${esc(tr("删除"))}</button>
   </div>`;
 }
 
@@ -347,7 +350,7 @@ function extractRowHTML(name = '', spec = 'status') {
       <span class="field-label">${esc(tr("路径 / 头名 / 正则"))}</span>
       <input type="text" data-ef="arg" value="${esc(arg)}" maxlength="256" placeholder="${esc(meta.placeholder || '')}" autocomplete="off">
     </label>
-    <button type="button" class="btn tiny danger" data-extract-remove data-s="margin-bottom:4px">${esc(tr("删除"))}</button>
+    <button type="button" class="btn tiny" data-extract-remove data-s="margin-bottom:4px">${esc(tr("删除"))}</button>
   </div>`;
 }
 
@@ -387,7 +390,7 @@ function stepRowHTML(step = {}) {
   return `<div data-step-row data-s="grid-column:1/-1;border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
     <div data-s="display:flex;align-items:center;justify-content:space-between;gap:8px">
       <strong data-s="font-size:12.5px">${esc(tr("步骤"))} <span data-step-num></span></strong>
-      <button type="button" class="btn tiny danger" data-step-remove>${esc(tr("删除步骤"))}</button>
+      <button type="button" class="btn tiny" data-step-remove>${esc(tr("删除步骤"))}</button>
     </div>
     <div data-s="display:flex;flex-wrap:wrap;gap:8px">
       <label class="field" data-s="flex:1 1 120px"><span class="field-label">${esc(tr("步骤名称（可选）"))}</span><input type="text" data-sf="name" value="${esc(step.name || '')}" maxlength="64" placeholder="${esc(tr("例如 登录"))}" autocomplete="off"></label>

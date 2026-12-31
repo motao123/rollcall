@@ -114,7 +114,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   $$('[data-del-token]').forEach((b) => {
     b.onclick = async () => {
       if (!(await modalConfirm(tr("删除 API 令牌"), tr("删除该 API 令牌？使用它的自动化会立即失去访问权限。"),
-        { danger: true, okText: tr("删除") }))) return;
+        { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/tokens/' + encodeURIComponent(b.dataset.delToken), { method: 'DELETE' });
         toast(tr("令牌已删除"));
@@ -490,7 +490,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
 
   $$('[data-del-svc]').forEach((b) => {
     b.onclick = async () => {
-      if (!(await modalConfirm(tr("删除探测目标"), tr("确认删除该探测目标？"), { danger: true, okText: tr("删除") }))) return;
+      if (!(await modalConfirm(tr("删除探测目标"), tr("确认删除该探测目标？"), { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/services/' + b.dataset.delSvc, { method: 'DELETE' });
         toast(tr("探测目标已删除")); viewSettings();
@@ -567,7 +567,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
   $$('[data-upgrade-del]').forEach((b) => {
     b.onclick = async () => {
       if (!(await modalConfirm(tr("删除升级清单"), tr("删除这条升级清单记录？不会影响节点本身。"),
-        { danger: true, okText: tr("删除") }))) return;
+        { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/agent-upgrades/' + encodeURIComponent(b.dataset.upgradeDel), { method: 'DELETE' });
         toast(tr("升级清单已删除"));
@@ -623,7 +623,7 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     return `<div class="ch-card" data-id="${esc(ch.id)}" data-type="${esc(ch.type)}">
       <div class="ch-head">
         <span class="badge mute">${esc(d.label)}</span>
-        <input class="ch-name" value="${esc(ch.name || d.label)}${tr("\" placeholder=\"通道名称\">\n        <label class=\"check inline\"><input type=\"checkbox\" class=\"ch-en\"")}${ch.enabled ? ' checked' : ''}${tr("><span>启用</span></label>\n        <button class=\"btn tiny\" data-act=\"test\" type=\"button\">测试</button>\n        <button class=\"btn tiny danger\" data-act=\"del\" type=\"button\">删除</button>\n      </div>\n      <div class=\"form-grid ch-fields\">\n        ")}${d.fields.map((f) => `<label class="field">
+        <input class="ch-name" value="${esc(ch.name || d.label)}${tr("\" placeholder=\"通道名称\">\n        <label class=\"check inline\"><input type=\"checkbox\" class=\"ch-en\"")}${ch.enabled ? ' checked' : ''}${tr("><span>启用</span></label>\n        <button class=\"btn tiny\" data-act=\"test\" type=\"button\">测试</button>\n        <button class=\"btn tiny\" data-act=\"del\" type=\"button\">删除</button>\n      </div>\n      <div class=\"form-grid ch-fields\">\n        ")}${d.fields.map((f) => `<label class="field">
           <span class="field-label">${esc(f.label)}${f.required ? ' *' : ''}</span>
           <input type="${f.type === 'number' ? 'number' : (f.secret ? 'password' : 'text')}"
                  class="ch-opt" data-key="${esc(f.key)}"

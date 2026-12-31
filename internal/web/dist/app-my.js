@@ -54,7 +54,7 @@ function openMyTOTPSetupDialog() {
 
 // openMyTOTPDisableDialog 团队成员停用两步验证（当前密码 + 动态验证码）。
 function openMyTOTPDisableDialog() {
-  const dlg = openDialog(tr("停用两步验证"), `${tr("\n    <p class=\"modal-sub\" data-s=\"color:var(--warn)\">停用后仅凭密码即可登录，安全性会下降。请输入当前密码与动态验证码确认。</p>\n    <form id=\"myTotpDisableForm\" class=\"form-grid\">\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"password\" required autocomplete=\"current-password\">\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">动态验证码 *</span>\n        <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" required autocomplete=\"one-time-code\">\n      </label>\n      <div class=\"form-actions\">\n        <button class=\"btn danger\" type=\"submit\">确认停用</button>\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n      </div>\n    </form>")}`);
+  const dlg = openDialog(tr("停用两步验证"), `${tr("\n    <p class=\"modal-sub\" data-s=\"color:var(--warn)\">停用后仅凭密码即可登录，安全性会下降。请输入当前密码与动态验证码确认。</p>\n    <form id=\"myTotpDisableForm\" class=\"form-grid\">\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"password\" required autocomplete=\"current-password\">\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">动态验证码 *</span>\n        <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" required autocomplete=\"one-time-code\">\n      </label>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"submit\">确认停用</button>\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n      </div>\n    </form>")}`);
   const form = dlg.querySelector('#myTotpDisableForm');
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -82,7 +82,7 @@ export function viewMyAccount() {
     $('#view').innerHTML = `${tr("\n      <section class=\"section\">\n        <div class=\"section-head\">\n          <h2 class=\"section-title\">我的账号</h2>\n          <span class=\"section-meta\">主账号</span>\n        </div>\n        <div class=\"panel panel-pad account-panel\">\n          <span class=\"account-avatar\" aria-hidden=\"true\">")}${esc((u.username || 'A').slice(0, 1).toUpperCase())}</span>
           <div class="account-info">
             <div class="account-name">${esc(u.username || 'admin')}</div>
-            <div class="field-hint">${esc(u.email || tr("未设置邮箱"))}${tr(" · 角色 主账号</div>\n          </div>\n          <div class=\"account-actions\">\n            <a class=\"btn primary\" href=\"#/settings?tab=account\">前往 设置 → 账号安全</a>\n          </div>\n        </div>\n        <p class=\"field-hint section-hint\">主账号的账号资料、密码、两步验证（TOTP）与 Passkey 在「设置 → 账号安全」中管理。</p>\n      </section>")}`;
+            <div class="field-hint">${esc(u.email || tr("未设置邮箱"))}${tr(" · 角色 主账号</div>\n          </div>\n          <div class=\"account-actions\">\n            <a class=\"btn\" href=\"#/settings?tab=account\">前往 设置 → 账号安全</a>\n          </div>\n        </div>\n        <p class=\"field-hint section-hint\">主账号的账号资料、密码、两步验证（TOTP）与 Passkey 在「设置 → 账号安全」中管理。</p>\n      </section>")}`;
     return;
   }
   const totpOn = u.totpEnabled === true || String(u.totpEnabled) === 'true';
@@ -95,7 +95,7 @@ export function viewMyAccount() {
           <div class="account-name">${esc(u.username || '')}</div>
           <div class="field-hint">${esc(u.email || tr("未设置邮箱"))}${tr(" · 角色 ")}${esc(roleLabel)}${tr("</div>\n        </div>\n      </div>\n      <p class=\"field-hint section-hint\">账号资料、角色、邮箱与密码由主账号在「设置 → 账号安全 → 团队成员」中管理；两步验证可在此自助开启或停用。</p>\n    </section>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">两步验证</h2>\n        <span class=\"section-meta\">登录时在密码之外额外校验身份验证器动态码（TOTP，30 秒轮换）</span>\n      </div>\n      <div class=\"panel panel-pad inline-panel\">\n        <span class=\"badge ")}${totpOn ? 'ok' : 'mute'}">${totpOn ? tr("两步验证已启用") : tr("两步验证未启用")}</span>
         <span class="section-meta">${totpOn ? tr("密码登录需要输入 6 位动态码；SSO 登录不受影响。") : tr("启用后密码登录需额外输入 6 位动态码；不影响 SSO 登录。")}</span>
-        <button class="btn ${totpOn ? 'danger' : 'primary'}" id="myTotpBtn" type="button">${totpOn ? tr("停用两步验证") : tr("启用两步验证")}${tr("</button>\n      </div>\n    </section>\n    <section class=\"section\" id=\"myPasskeySection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">Passkey</h2>\n        <span class=\"section-meta\">注册后可免密码登录（设备指纹 / PIN / 安全密钥）；启用两步验证时添加或吊销凭据需额外输入动态码</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div id=\"myPkList\" class=\"field-hint\">正在加载…</div>\n        <div class=\"form-actions\" data-s=\"margin-top:10px\">\n          <button class=\"btn primary\" id=\"myPkAddBtn\" type=\"button\">添加 Passkey</button>\n        </div>\n      </div>\n    </section>")}`;
+        <button class="btn" id="myTotpBtn" type="button">${totpOn ? tr("停用两步验证") : tr("启用两步验证")}${tr("</button>\n      </div>\n    </section>\n    <section class=\"section\" id=\"myPasskeySection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">Passkey</h2>\n        <span class=\"section-meta\">注册后可免密码登录（设备指纹 / PIN / 安全密钥）；启用两步验证时添加或吊销凭据需额外输入动态码</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div id=\"myPkList\" class=\"field-hint\">正在加载…</div>\n        <div class=\"form-actions\" data-s=\"margin-top:10px\">\n          <button class=\"btn primary\" id=\"myPkAddBtn\" type=\"button\">添加 Passkey</button>\n        </div>\n      </div>\n    </section>")}`;
   $('#myTotpBtn').onclick = () => {
     if (totpOn) openMyTOTPDisableDialog();
     else openMyTOTPSetupDialog();
@@ -133,7 +133,7 @@ async function refreshMyPasskeys() {
     box.innerHTML = list.length
       ? list.map((pk) => `<div class="info-row" data-s="align-items:center;gap:10px">
           <span class="info-k" data-s="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pk.name || 'Passkey')}${tr("<br><span class=\"field-hint\">创建 ")}${esc(fmtPkTime(pk.createdAt))}${tr(" · 最近使用 ")}${esc(pk.lastUsedAt ? fmtPkTime(pk.lastUsedAt) : tr("从未"))}</span></span>
-          <button class="btn tiny danger" type="button" data-my-pk-remove="${esc(pk.id)}" data-my-pk-name="${esc(pk.name || '')}${tr("\">吊销</button>\n        </div>")}`).join('')
+          <button class="btn tiny" type="button" data-my-pk-remove="${esc(pk.id)}" data-my-pk-name="${esc(pk.name || '')}${tr("\">吊销</button>\n        </div>")}`).join('')
       : tr("<div class=\"field-hint\">尚未注册 Passkey。点击「添加 Passkey」用当前设备创建一把。</div>");
     box.querySelectorAll('[data-my-pk-remove]').forEach((b) => {
       b.onclick = () => openMyPasskeyRemoveDialog(b.dataset.myPkRemove, b.dataset.myPkName);
@@ -200,7 +200,7 @@ function openMyPasskeyAddDialog() {
 function openMyPasskeyRemoveDialog(credID, name) {
   const u = state.user || {};
   const totpOn = u.totpEnabled === true || String(u.totpEnabled) === 'true';
-  const dlg = openDialog(tr("吊销 Passkey"), `${tr("\n    <p class=\"modal-sub\">吊销「")}${esc(name || tr("该凭据"))}${tr("」后，对应设备将无法再用它登录。需要当前密码确认。</p>\n    <label class=\"field\"><span class=\"field-label\">当前密码 *</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    ")}${totpOn ? tr("<label class=\"field\"><span class=\"field-label\">动态验证码 *</span><input name=\"pkTotp\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\" required></label>") : ''}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn danger\" type=\"button\" id=\"myPkRevokeGo\">吊销</button>\n    </div>")}`);
+  const dlg = openDialog(tr("吊销 Passkey"), `${tr("\n    <p class=\"modal-sub\">吊销「")}${esc(name || tr("该凭据"))}${tr("」后，对应设备将无法再用它登录。需要当前密码确认。</p>\n    <label class=\"field\"><span class=\"field-label\">当前密码 *</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    ")}${totpOn ? tr("<label class=\"field\"><span class=\"field-label\">动态验证码 *</span><input name=\"pkTotp\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\" required></label>") : ''}${tr("\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn\" type=\"button\" id=\"myPkRevokeGo\">吊销</button>\n    </div>")}`);
   dlg.querySelector('#myPkRevokeGo').onclick = async () => {
     const password = dlg.querySelector('[name=pkPassword]').value;
     const totpEl = dlg.querySelector('[name=pkTotp]');

@@ -465,7 +465,7 @@ export async function viewStatusPage() {
       <td>${status}</td>
       <td class="num"><div class="row-actions">
         ${active ? `<button class="btn tiny" data-end-mt="${esc(m.id)}${tr("\">结束</button>")}` : ''}
-        <button class="btn tiny" data-edit-mt="${esc(m.id)}${tr("\">编辑</button>\n        <button class=\"btn tiny danger\" data-del-mt=\"")}${esc(m.id)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
+        <button class="btn tiny" data-edit-mt="${esc(m.id)}${tr("\">编辑</button>\n        <button class=\"btn tiny\" data-del-mt=\"")}${esc(m.id)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
   }).join('');
 
   const incRows = incs.map((it) => {
@@ -484,7 +484,7 @@ export async function viewStatusPage() {
       <td class="num"><div class="row-actions">
         <button class="btn tiny" data-update-inc="${esc(it.id)}${tr("\">进展")}${updates.length ? ` (${updates.length})` : ''}</button>
         ${ongoing && nowSec >= it.startAt ? `<button class="btn tiny" data-end-inc="${esc(it.id)}${tr("\">结束</button>")}` : ''}
-        <button class="btn tiny" data-edit-inc="${esc(it.id)}${tr("\">编辑</button>\n        <button class=\"btn tiny danger\" data-del-inc=\"")}${esc(it.id)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
+        <button class="btn tiny" data-edit-inc="${esc(it.id)}${tr("\">编辑</button>\n        <button class=\"btn tiny\" data-del-inc=\"")}${esc(it.id)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
   }).join('');
 
   const xpRows = xpPages.map((p) => {
@@ -498,7 +498,7 @@ export async function viewStatusPage() {
       <td>${tokSet ? tr("<span class=\"badge warn\">需令牌</span>") : tr("<span class=\"badge mute\">公开</span>")}</td>
       <td class="mono cell-compact">${esc((c.domains || []).join(', ') || '—')}</td>
       <td class="num"><div class="row-actions">
-        <button class="btn tiny" data-xp-edit="${esc(slug)}${tr("\">编辑</button>\n        <button class=\"btn tiny\" data-xp-token=\"")}${esc(slug)}${tr("\">轮换令牌</button>\n        <button class=\"btn tiny danger\" data-xp-del=\"")}${esc(slug)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
+        <button class="btn tiny" data-xp-edit="${esc(slug)}${tr("\">编辑</button>\n        <button class=\"btn tiny\" data-xp-token=\"")}${esc(slug)}${tr("\">轮换令牌</button>\n        <button class=\"btn tiny\" data-xp-del=\"")}${esc(slug)}${tr("\">删除</button>\n      </div></td>\n    </tr>")}`;
   }).join('');
 
   $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">展示配置</h2>\n        ")}${sectionActions(tr("公开页 /status"), tr("<a class=\"btn sm\" href=\"/status\" target=\"_blank\" rel=\"noopener\">打开公开页 ↗</a>"))}${tr("\n      </div>\n      <form id=\"spForm\" class=\"panel panel-pad form-stack\">\n        <div class=\"field\">\n          <span class=\"field-label\">访问门槛</span>\n          <div class=\"grid-2\">\n            ")}${checkbox(tr("启用公开页（关闭后 /status 与 /api/status* 一律 404）"), 'spEnabled', !!cfg.enabled)}${tr("\n            <div>\n              <span class=\"field-label\">访问令牌（可选；留空表示知道地址即可访问）</span>\n              <div class=\"row-actions\" data-s=\"gap:8px\">\n                <input id=\"spToken\" name=\"spToken\" type=\"text\" maxlength=\"64\" value=\"")}${esc(cfg.token || '')}${tr("\"\n                  placeholder=\"16–64 位字母 / 数字 / - / _\">\n                <button type=\"button\" class=\"btn sm\" id=\"spTokenGen\">生成</button>\n              </div>\n              <p class=\"field-hint\">令牌会出现在链接里（?t=…）；怀疑外泄点「生成」即立刻换链，旧链接立即失效。</p>\n            </div>\n          </div>\n        </div>\n        <div class=\"field\">\n          <span class=\"field-label\">逐台可见性</span>\n          <p class=\"field-hint\">取消「对外公开」即从公开页隐藏（连详情页一起 404）；备注只在公开页显示，与台账里的内部备注互不影响。</p>\n          <div class=\"table-wrap\"><table class=\"maint-table\" data-page-size=\"10\">\n            <thead><tr><th>节点</th><th data-s=\"width:96px\">对外公开</th><th>公开备注</th></tr></thead>\n            <tbody>")}${spNodeRows}</tbody>
@@ -557,7 +557,7 @@ export async function viewStatusPage() {
   $$('[data-xp-token]').forEach((b) => {
     b.onclick = async () => {
       const slug = b.dataset.xpToken;
-      if (!(await modalConfirm(tr("轮换访问令牌"), `${tr("为附加页 /status/")}${slug}${tr(" 生成新的访问令牌？旧链接会立即失效。")}`, { okText: tr("轮换") }))) return;
+      if (!(await modalConfirm(tr("轮换访问令牌"), `${tr("为附加页 /status/")}${slug}${tr(" 生成新的访问令牌？旧链接会立即失效。")}`, { danger: true, okText: tr("轮换令牌") }))) return;
       try {
         const r = await adminApi('/api/admin/status-pages/' + encodeURIComponent(slug) + '/token', { method: 'POST' });
         toast(tr("已生成新令牌：") + (r.token || ''));
@@ -568,7 +568,7 @@ export async function viewStatusPage() {
   $$('[data-xp-del]').forEach((b) => {
     b.onclick = async () => {
       const slug = b.dataset.xpDel;
-      if (!(await modalConfirm(tr("删除附加状态页"), `${tr("删除附加页 /status/")}${slug}${tr("？删除后该路径与它的数据接口立即 404，自定义域名映射一并移除。")}`, { danger: true, okText: tr("删除") }))) return;
+      if (!(await modalConfirm(tr("删除附加状态页"), `${tr("删除附加页 /status/")}${slug}${tr("？删除后该路径与它的数据接口立即 404，自定义域名映射一并移除。")}`, { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/status-pages/' + encodeURIComponent(slug), { method: 'DELETE' });
         toast(tr("附加状态页已删除"));
@@ -606,7 +606,7 @@ export async function viewStatusPage() {
   $$('[data-del-mt]').forEach((b) => {
     b.onclick = async () => {
       if (!(await modalConfirm(tr("删除维护窗口"), tr("删除该维护窗口？窗口内正在进行的维护不会再显示。"),
-        { danger: true, okText: tr("删除") }))) return;
+        { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/maintenance/' + encodeURIComponent(b.dataset.delMt), { method: 'DELETE' });
         toast(tr("已删除"));
@@ -651,7 +651,7 @@ export async function viewStatusPage() {
   $$('[data-del-inc]').forEach((b) => {
     b.onclick = async () => {
       if (!(await modalConfirm(tr("删除事件"), tr("删除该事件？它会同时从公开页时间线消失。"),
-        { danger: true, okText: tr("删除") }))) return;
+        { okText: tr("删除") }))) return;
       try {
         await adminApi('/api/admin/incidents/' + encodeURIComponent(b.dataset.delInc), { method: 'DELETE' });
         toast(tr("已删除"));

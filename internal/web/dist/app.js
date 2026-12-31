@@ -30,11 +30,25 @@ window.__rcTestHooks = Object.freeze({ setBusy, toast, openToastHistory });
 const ADMIN_ONLY_ROUTES = ['statuspage', 'gitops', 'audit', 'settings'];
 
 // applyRoleNav 按当前角色显隐导航项（侧栏与移动端「更多」浮层共用路由集合）。
+// 分组标题/分组容器下没有任何可见页面时一并隐藏，避免低权限角色看到空分组。
 function applyRoleNav() {
   const admin = isAdminRole();
   $$('.nav-item, .nav-more-item').forEach((a) => {
     const r = a.dataset.route || a.dataset.moreRoute;
     if (ADMIN_ONLY_ROUTES.indexOf(r) >= 0) a.style.display = admin ? '' : 'none';
+  });
+  $$('.nav-label').forEach((label) => {
+    let el = label.nextElementSibling;
+    let visible = false;
+    while (el && !el.classList.contains('nav-label')) {
+      if (el.classList.contains('nav-item') && !el.classList.contains('nav-more-btn') && el.style.display !== 'none') { visible = true; break; }
+      el = el.nextElementSibling;
+    }
+    label.style.display = visible ? '' : 'none';
+  });
+  $$('.nav-more-group').forEach((group) => {
+    const any = [...group.querySelectorAll('.nav-more-item')].some((a) => a.style.display !== 'none');
+    group.hidden = !any;
   });
 }
 
@@ -74,7 +88,7 @@ function setActiveNav(route) {
   // 否则停在这些页面时底部栏看不出自己在哪一档。
   const moreBtn = document.getElementById('navMoreBtn');
   if (moreBtn) {
-    const inMore = route === 'statuspage' || route === 'gitops' || route === 'audit' || route === 'settings' || route === 'sla';
+    const inMore = route === 'compare' || route === 'sla' || route === 'assets' || route === 'statuspage' || route === 'gitops' || route === 'audit' || route === 'settings';
     moreBtn.classList.toggle('active', inMore);
     if (inMore) moreBtn.setAttribute('aria-current', 'page');
     else moreBtn.removeAttribute('aria-current');

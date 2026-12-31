@@ -126,7 +126,7 @@ export async function viewSettings() {
   }
 
   if (loadErr) {
-    $('#view').innerHTML = `${tr("\n      <div class=\"panel panel-pad\">\n        <div data-s=\"color:var(--crit);font-weight:600;font-size:13px;margin-bottom:4px\">管理接口不可用</div>\n        <div data-s=\"font-size:12px;color:var(--fg-2)\">")}${esc(loadErr)}${tr("</div>\n        <div class=\"form-actions\" data-s=\"margin-top:14px\">\n          <button class=\"btn\" id=\"retryBtn\">重新加载</button>\n          <button class=\"btn danger\" id=\"logoutBtn\">退出登录</button>\n        </div>\n      </div>")}`;
+    $('#view').innerHTML = `${tr("\n      <div class=\"panel panel-pad\">\n        <div data-s=\"color:var(--crit);font-weight:600;font-size:13px;margin-bottom:4px\">管理接口不可用</div>\n        <div data-s=\"font-size:12px;color:var(--fg-2)\">")}${esc(loadErr)}${tr("</div>\n        <div class=\"form-actions\" data-s=\"margin-top:14px\">\n          <button class=\"btn\" id=\"retryBtn\">重新加载</button>\n          <button class=\"btn\" id=\"logoutBtn\">退出登录</button>\n        </div>\n      </div>")}`;
     $('#retryBtn').onclick = viewSettings;
     $('#logoutBtn').onclick = doLogout;
     return;
@@ -192,7 +192,7 @@ export async function viewSettings() {
     <td data-s="font-size:11.5px">${tk.lastUsedAt
       ? `<span class="mono">${clock(tk.lastUsedAt)}</span>${tk.lastUsedIp ? `<br><span class="text-faint mono">${esc(tk.lastUsedIp)}</span>` : ''}`
       : tr("<span class=\"text-faint\">从未使用</span>")}</td>
-    <td class="num"><button class="btn tiny danger" data-del-token="${esc(tk.id)}${tr("\">删除</button></td>\n  </tr>")}`).join('') || `${tr("<tr><td colspan=\"9\"><div class=\"empty\">尚未创建 API 令牌</div></td></tr>")}`;
+    <td class="num"><button class="btn tiny" data-del-token="${esc(tk.id)}${tr("\">删除</button></td>\n  </tr>")}`).join('') || `${tr("<tr><td colspan=\"9\"><div class=\"empty\">尚未创建 API 令牌</div></td></tr>")}`;
   const packList = Array.isArray(themePacks.packs) ? themePacks.packs : [];
   const packOpts = [{ v: '', t: tr("内置（默认）") }].concat(
     packList.filter((p) => !p.error).map((p) => ({
@@ -224,7 +224,7 @@ export async function viewSettings() {
     return `${tr("<div class=\"panel panel-pad\" data-s=\"margin-bottom:10px\">\n      <div class=\"panel-head\">\n        <span class=\"panel-title\">目标 ")}${esc(b.targetVersion || '—')}
           <span class="badge ${pct === 100 ? 'ok' : 'warn'}">${b.done}/${b.total}${tr(" 完成</span>\n          ")}${b.note ? `<span class="field-hint" data-s="margin-left:8px">${esc(b.note)}</span>` : ''}
         </span>
-        <button class="btn tiny danger" data-upgrade-del="${esc(b.id)}${tr("\">删除</button>\n      </div>\n      <div class=\"meter\" data-s=\"margin:8px 0 4px\"><i data-s=\"width:")}${pct}%;background:${pct === 100 ? 'var(--ok)' : 'var(--warn)'}${tr("\"></i></div>\n      <div class=\"field-hint\" data-s=\"margin-bottom:10px\">创建于 ")}${esc(clock(b.createdAt))} · ${b.total}${tr(" 台 · 按各节点最近上报的 Agent 版本推导进度</div>\n      <details>\n        <summary class=\"sum\">查看节点明细</summary>\n        <div class=\"table-wrap\" data-s=\"margin-top:8px\"><table class=\"maint-table\" data-page-size=\"10\">\n          <thead><tr><th>节点</th><th>创建时版本</th><th>当前版本</th><th>状态</th><th>操作</th></tr></thead>\n          <tbody>")}${rows}</tbody>
+        <button class="btn tiny" data-upgrade-del="${esc(b.id)}${tr("\">删除</button>\n      </div>\n      <div class=\"meter\" data-s=\"margin:8px 0 4px\"><i data-s=\"width:")}${pct}%;background:${pct === 100 ? 'var(--ok)' : 'var(--warn)'}${tr("\"></i></div>\n      <div class=\"field-hint\" data-s=\"margin-bottom:10px\">创建于 ")}${esc(clock(b.createdAt))} · ${b.total}${tr(" 台 · 按各节点最近上报的 Agent 版本推导进度</div>\n      <details>\n        <summary class=\"sum\">查看节点明细</summary>\n        <div class=\"table-wrap\" data-s=\"margin-top:8px\"><table class=\"maint-table\" data-page-size=\"10\">\n          <thead><tr><th>节点</th><th>创建时版本</th><th>当前版本</th><th>状态</th><th>操作</th></tr></thead>\n          <tbody>")}${rows}</tbody>
         </table></div>
       </details>
     </div>`;
@@ -443,7 +443,7 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           <td class="num mono">${s.interval}s</td>
           <td class="num"><div class="row-actions">
             <button class="btn tiny" data-svc-setting-test="${esc(s.id)}${tr("\">检测</button>\n            <button class=\"btn tiny\" data-svc-setting-edit=\"")}${esc(s.id)}${tr("\">编辑</button>\n            <button class=\"btn tiny\" data-svc-setting-toggle=\"")}${esc(s.id)}">${on ? tr("停用") : tr("启用")}</button>
-            <button class="btn tiny danger" data-del-svc="${esc(s.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
+            <button class="btn tiny" data-del-svc="${esc(s.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
         }).join('') || `${tr("<tr><td colspan=\"6\"><div class=\"empty\">暂无探测目标</div></td></tr>")}`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警通知</h2>\n        <span class=\"section-meta\">")}${chans.length ? tr("已启用：") + chans.join(' / ') : tr("尚未配置通道")}${tr("</span>\n      </div>\n\n      <div class=\"panel panel-pad\" data-s=\"margin-bottom:12px\">\n        <div class=\"sub-title\" data-s=\"margin-bottom:10px\">基础</div>\n        <div class=\"form-grid\">\n          ")}${checkbox(tr("启用通知"), 'nEnabled', !!cfg.enabled)}
           ${selectField(tr("最低严重度"), 'nMinSeverity', cfg.minSeverity || 'warn',
             [{ v: 'info', t: tr("信息及以上") }, { v: 'warn', t: tr("警告及以上") }, { v: 'critical', t: tr("仅严重") }])}
@@ -484,7 +484,7 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
     <div class="tab-page${tabId === 'webhooks' ? ' active' : ''}${tr("\" data-tp=\"webhooks\" id=\"tp-webhooks\" role=\"tabpanel\" aria-labelledby=\"stab-webhooks\">\n    <section class=\"section\" id=\"webhookSection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">事件订阅（Webhook）</h2>\n        ")}${sectionActions(tr("事件发生时向订阅地址发送带 HMAC 签名的 JSON POST；失败自动退避重试"), tr("<button class=\"btn sm\" id=\"whRefreshBtn\" type=\"button\">刷新</button><button class=\"btn sm primary\" id=\"whAddBtn\" type=\"button\">＋ 新增订阅</button>"))}${tr("\n      </div>\n      <div id=\"whPanel\"><div class=\"panel panel-pad\"><div class=\"empty\">正在读取事件订阅…</div></div></div>\n      <div id=\"whDeliveries\" data-s=\"margin-top:14px\"></div>\n    </section>\n    </div>\n\n    <div class=\"tab-page")}${tabId === 'account' ? ' active' : ''}${tr("\" data-tp=\"account\" id=\"tp-account\" role=\"tabpanel\" aria-labelledby=\"stab-account\">\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">管理员账号</h2>\n        <span class=\"section-meta\">密码仅以 PBKDF2 哈希保存在服务端</span>\n      </div>\n      <div class=\"panel panel-pad account-panel\">\n        <span class=\"account-avatar\" aria-hidden=\"true\">")}${esc(accountInitial)}</span>
         <div class="account-info">
           <div class="account-name">${esc(accountName)}</div>
-          <div class="field-hint">${esc(accountEmail)}${tr(" · 会话有效期 7 天</div>\n        </div>\n        <div class=\"account-actions\">\n          ")}${owner ? `${tr("<button class=\"btn\" id=\"editAccountBtn\" type=\"button\">编辑账号</button>\n          <button class=\"btn\" id=\"changePasswordBtn\" type=\"button\">修改密码</button>")}` : ''}${tr("\n          <a class=\"btn\" href=\"/status\" target=\"_blank\" rel=\"noopener\">公开状态页 ↗</a>\n          <button class=\"btn danger\" id=\"logoutBtn\" type=\"button\">退出登录</button>\n        </div>\n      </div>\n      <p class=\"field-hint section-hint\">\n        ")}${owner
+          <div class="field-hint">${esc(accountEmail)}${tr(" · 会话有效期 7 天</div>\n        </div>\n        <div class=\"account-actions\">\n          ")}${owner ? `${tr("<button class=\"btn\" id=\"editAccountBtn\" type=\"button\">编辑账号</button>\n          <button class=\"btn\" id=\"changePasswordBtn\" type=\"button\">修改密码</button>")}` : ''}${tr("\n          <a class=\"btn\" href=\"/status\" target=\"_blank\" rel=\"noopener\">公开状态页 ↗</a>\n          <button class=\"btn\" id=\"logoutBtn\" type=\"button\">退出登录</button>\n        </div>\n      </div>\n      <p class=\"field-hint section-hint\">\n        ")}${owner
     ? tr("账号资料与密码可在此直接修改，保存时需验证当前密码；修改后当前浏览器自动续签，其他设备需重新登录。忘记密码时需在服务器上停止服务，执行 <code>rollcall-server -reset-admin-password</code> 重置一次后再启动（见 README「重置管理员密码」）。")
     : `${tr("团队成员账号的角色、邮箱、密码与启用状态由主账号在下方「团队成员」中管理；当前角色为 <b>")}${esc(ROLE_LABELS[userRole()] || userRole())}</b>。`}
       </p>
@@ -507,7 +507,7 @@ function settingsTemplate({ nodes, services, cfg, chans, defs, themeCfg, themePa
           <div data-s="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)">
             <span class="strong">${esc(p.name || 'Passkey')}${tr("</span>\n            <span class=\"section-meta\">添加于 ")}${p.createdAt ? new Date(p.createdAt * 1000).toLocaleDateString('zh-CN') : '—'}${p.lastUsedAt ? tr(" · 上次使用 ") + new Date(p.lastUsedAt * 1000).toLocaleString('zh-CN') : tr(" · 未使用过")}</span>
             <span data-s="flex:1"></span>
-            <button class="btn tiny danger" data-passkey-revoke="${esc(p.id)}" data-passkey-name="${esc(p.name)}${tr("\" type=\"button\">吊销</button>\n          </div>")}`).join('')}</div>` : ''}
+            <button class="btn tiny" data-passkey-revoke="${esc(p.id)}" data-passkey-name="${esc(p.name)}${tr("\" type=\"button\">吊销</button>\n          </div>")}`).join('')}</div>` : ''}
       </div>` : ''}
       <div class="panel panel-pad inline-panel">
         <span class="badge ${repSec && repSec.requireSignature ? 'ok' : 'mute'}">${repSec && repSec.requireSignature ? tr("已要求签名上报") : tr("未强制签名上报")}${tr("</span>\n        <span class=\"section-meta\">\n          上报带时间戳与 HMAC-SHA256 签名，服务端只接受 ±")}${repSec ? repSec.windowSeconds : 90}${tr(" 秒内的请求，重复 nonce 直接拒绝。\n          关闭时未签名的旧 Agent 仍可上报")}${repSec && repSec.signedCount ? `${tr("（当前 ")}${repSec.signedCount}${tr(" 台已签名")}` : ''}${repSec && (repSec.unsignedNodes || []).length ? `${tr("，未签名：")}${esc((repSec.unsignedNodes || []).join('、'))}）` : repSec && repSec.signedCount ? '）' : ''}。

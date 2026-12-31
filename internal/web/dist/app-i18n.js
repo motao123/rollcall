@@ -2488,6 +2488,11 @@ const EN = {
   "按 UTC 统计月度/季度可用率；进行中的周期只统计到当前时刻。切换周期或日期后会自动查询。": "Monthly/quarterly availability is calculated in UTC; an in-progress period is counted only up to the current time. Changing the period or date queries automatically.",
   "可用率报表": "Availability Reports",
   "月度/季度可用率、维护扣除与数据覆盖": "Monthly/quarterly availability, maintenance deductions and data coverage",
+  "分析": "Analytics",
+  "资产与对外": "Assets & Public",
+  "平台": "Platform",
+  "升级命令": "Upgrade command",
+  "先预演变更（Dry Run），通过后才能应用": "Run a dry-run plan (Dry Run) first; apply is available only after it passes",
 };
 
 // ---------- 运行时初始化 ----------
