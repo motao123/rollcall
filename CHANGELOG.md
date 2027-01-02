@@ -25,6 +25,15 @@
   - `docs/manual.md`：导航与设置页说明更新为 7 页签，修正手册中旧页签路径（账号安全 / 监控告警 / 存储备份 / 事件订阅 / 管理员账号等）；`docs/admin-ui-plan.md` 追加第二轮实施状态与剩余项。
 - **本地验证**：`frontend-unit` 46/46、ESLint、tsc、`go test ./internal/web/`（仅 `TestAgentInstallPSScriptHelpers` 因本机沙箱无法创建 junction 失败，属既知环境限制）通过；本地演示实例 `ui-check` 64/64；浏览器专项验收 21 项（设置页 7 页签、旧深链映射、节点唯一接入入口、接入弹窗两种方式、告警页链接/开关、我的账号入口等）与 12 项（批量条分组/跨页选择/取消/菜单/红色删除确认）全部通过；空白实例验收 4 项空状态联动全部通过（告警规则为空场景在清空规则后另测通过）；心跳项与事件订阅开关的创建 → 切换 → 服务端状态回读端到端通过。
 
+- **生产验证（v1.81.4，2027-01-02）**：① 部署到 `163.227.192.54`（备份 `rollcall-server.v1.81.3.bak`，15,786,144 字节），`/readyz` → `{"ready":true,"version":"v1.81.4"}`，
+  部署脚本 80 项检查全部为真（含新增 `v1814_settings_tabs`、`v1814_tab_alias`、`v1814_alerts_ui`、`v1814_wizard`、`v1814_batch_ui`、`v1814_empty_ui`、`v1814_403_readonly`、`v1814_switches`、`v1814_i18n`、`v1814_my_account`），`journalctl -p err` 无输出；
+  发布文件经 GitHub 临时分支（`dist-upload-1814`，已删除）由服务器 `codeload` 拉取，`sha256sum -c` 11/11 一致；
+  ② 控制端本机 Agent 与 11 台远程节点全部升级到 v1.81.4（10 台经 `/agent/install.sh --upgrade`；腾讯云-上海因下载带宽低改用本机 SFTP 直传 7.26MB + SHA-256 校验替换并重启，旧二进制保留 `.v1.81.3.bak`）；
+  控制面板回读 12/12 节点（含控制端 `Hostdzire-控制端`）均为 `v1.81.4`，`psi`/`diskio`/`cpuMaxCore` 正常；
+  ③ `.auth/verify_v1814.py`（只读）67 项检查全部通过、`errors=[]`（含 11 项 v1.81.4 前端静态标记）；
+  ④ tag `v1.81.4` 与 main 流水线全绿（test / race / ui / windows / macos-agent / freebsd-agent / docker / release），Release 41 个资产：
+  32 个发布二进制与本地构建摘要 32/32 一致、`SHA256SUMS`、8 个服务端 `.sig`（本地 `rollsign verify-release -pubkey release.pub` 8/8 通过并已补传）。
+
 ### v1.81.3（2026-12-31，修复畸形 WebAuthn 证明对象可触发 CBOR 解码 panic）
 
 - **根因**：`internal/webauthn/webauthn.go` 的 `cborDecode` 按 CBOR 头部声明的元素数量直接 `make([]any, 0, int(val))` / `make(map[any]any, int(val))` 预分配，而 `val` 来自输入（可达 `MaxUint64` 或 2^32），转 `int` 超范围直接 panic（`makeslice: cap out of range`）；字节串/文本串的长度检查写成 `len(b) < n+val`，`uint64` 加法在 `val` 极大时回绕导致越界切片；递归解码也没有深度上限。
