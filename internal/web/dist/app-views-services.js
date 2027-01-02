@@ -94,7 +94,7 @@ export async function viewServices() {
   const vSummary = (vantages && vantages.summary) || {};
   state.data.nodes = nodes;
   const list = svcs.filter((s) => matchesSearch([s.name, s.target, s.type, s.enabled === false ? tr("已停用") : '']));
-  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">服务探测</h2>\n        ")}${sectionActions(`${list.length}/${svcs.length}${tr(" 个目标 · 由服务端主动探测")}`, canManage ? tr("<button class=\"btn sm primary\" id=\"svcAdd\">＋ 新增探测</button>") : '')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"services-table\" data-page-size=\"10\">\n        <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th>\n          <th class=\"num\" title=\"最近一次探测的往返延迟\">延迟</th><th class=\"num\" title=\"ICMP 探测的丢包率与延迟抖动\">丢包 / 抖动</th><th class=\"num\" title=\"HTTPS/TLS 目标的证书剩余天数，或 domain 探测的域名剩余天数\">证书 / 域名</th><th class=\"num\" title=\"最近 24 小时探测成功率\">24 小时可用率</th><th>最近 2 小时</th>\n          <th title=\"由独立部署的多视角探测 worker 从其他网络位置上报的结果（与左侧「状态」列的服务端视角不同）\">外部视角</th>")}${canManage ? tr("<th class=\"num\">操作</th>") : ''}</tr></thead>
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">服务探测</h2>\n        ")}${sectionActions(`${list.length}/${svcs.length}${tr(" 个目标 · 由服务端主动探测")}`, canManage && svcs.length ? tr("<button class=\"btn sm primary\" id=\"svcAdd\">＋ 新增探测</button>") : '')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"services-table\" data-page-size=\"10\">\n        <thead><tr><th>状态</th><th>名称</th><th>类型</th><th>目标</th>\n          <th class=\"num\" title=\"最近一次探测的往返延迟\">延迟</th><th class=\"num\" title=\"ICMP 探测的丢包率与延迟抖动\">丢包 / 抖动</th><th class=\"num\" title=\"HTTPS/TLS 目标的证书剩余天数，或 domain 探测的域名剩余天数\">证书 / 域名</th><th class=\"num\" title=\"最近 24 小时探测成功率\">24 小时可用率</th><th>最近 2 小时</th>\n          <th title=\"由独立部署的多视角探测 worker 从其他网络位置上报的结果（与左侧「状态」列的服务端视角不同）\">外部视角</th>")}${canManage ? tr("<th class=\"num\">操作</th>") : ''}</tr></thead>
         <tbody>${list.map((s) => {
           const spark = (s.spark || []).slice(-120).map((p) => p[1]);
           const up = s.uptime || 0;
@@ -129,13 +129,18 @@ export async function viewServices() {
           </tr>`;
         }).join('') || `<tr><td colspan="${canManage ? 11 : 10}" class="cell-empty">${state.search
           ? emptyForSearch(tr("服务"))
-          : emptyStateHTML(tr("还没有探测目标"), { hint: tr("添加 HTTP / TCP / DNS / ICMP 目标后，系统会按间隔主动探测可用性、延迟与证书到期。") })}</td></tr>`}</tbody>
+          : emptyStateHTML(tr("还没有探测目标"), {
+            hint: canManage ? tr("添加 HTTP / TCP / DNS / ICMP 目标后，系统会按间隔主动探测可用性、延迟与证书到期。") : tr("暂无数据，等待管理员添加探测目标。"),
+            action: canManage ? tr("<button class=\"btn sm\" type=\"button\" id=\"emptyAddSvc\">＋ 新增探测</button>") : '',
+          })}</td></tr>`}</tbody>
       </table></div>
     </section>
     ${serviceCompareSection(svcCompare)}`;
 
   const svcAddBtn = $('#svcAdd');
   if (svcAddBtn) svcAddBtn.onclick = () => openServiceDialog(null, nodes);
+  const emptyAddSvc = $('#emptyAddSvc');
+  if (emptyAddSvc) emptyAddSvc.onclick = () => openServiceDialog(null, nodes);
   $$('[data-svc-test]').forEach((b) => {
     b.onclick = () => {
       const svc = svcs.find((x) => x.id === b.dataset.svcTest);
@@ -190,7 +195,7 @@ export async function viewServices() {
 }
 
 // openServiceDialog 新增或编辑探测目标。后端用 PUT 更新，保留探测历史。
-export async function testServiceNow(svc, btn) {
+async function testServiceNow(svc, btn) {
   await withBusy(btn, async () => {
     try {
       const r = await adminApi('/api/admin/services/' + encodeURIComponent(svc.id) + '/test', { method: 'POST' });
@@ -496,7 +501,7 @@ function showServiceTestResult(svc, r) {
   openDialog(`${svc.name} · ${tr("检测结果")}`, serviceTestResultBody(r), undefined, { wide: true });
 }
 
-export function openServiceDialog(svc, nodes, after) {
+function openServiceDialog(svc, nodes, after) {
   const editing = !!svc;
   const headersText = Object.entries(svc?.headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
   const dnsFields = `<div data-svc-types="dns">${selectField(tr("DNS 记录类型"), 'dnsRecord', svc?.dnsRecord || 'auto', [{ v: 'auto', t: tr("自动（A + AAAA）") }, { v: 'a', t: 'A' }, { v: 'aaaa', t: 'AAAA' }, { v: 'cname', t: 'CNAME' }, { v: 'mx', t: 'MX' }, { v: 'txt', t: 'TXT' }, { v: 'ns', t: 'NS' }])}${field(tr("DNS 期望值（可选）"), 'dnsExpect', svc?.dnsExpect || '', { maxlength: 256, placeholder: tr("例如 93.184.216 或 mail.example.com"), hint: tr("解析结果需包含该值（IP / 域名 / TXT 片段）；留空只判断能否解析") })}</div>`;

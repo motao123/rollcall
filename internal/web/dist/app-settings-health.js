@@ -150,11 +150,25 @@ export function capMatrixHTML() {
     </section>`;
 }
 
+// 设置页 7 个页签：按「诊断 → 采集 → 通知 → 权限 → 数据 → 外观」排列。
+// 页签 id 与提示文案供视图模板与激活逻辑共用（v1.81.4 页签重组）。
+export const SETTINGS_TABS = ['instance', 'nodes', 'probe', 'notify', 'access', 'backup', 'appearance'];
+export const SETTINGS_TAB_LABELS = {
+  instance: '实例状态', nodes: '节点与 Agent', probe: '探测与采集', notify: '通知与集成',
+  access: '成员与权限', backup: '备份与数据', appearance: '外观主题',
+};
+// 旧版页签 id 与 ?tab= 深链映射到新页签：health→instance、monitor→probe、webhooks→notify、account→access、storage→backup。
+export const SETTINGS_TAB_ALIAS = {
+  health: 'instance', nodes: 'nodes', monitor: 'probe', webhooks: 'notify', account: 'access',
+  storage: 'backup', appearance: 'appearance',
+  instance: 'instance', probe: 'probe', notify: 'notify', access: 'access', backup: 'backup',
+};
+
 // 切换设置页分类页签：只切换可见性，不重新拉数据（DOM 全量在册，绑定不受影响）。
 // 用 replaceState 写回 ?tab= 便于刷新/分享定位——它不触发 hashchange，不会整页重渲染。
 export function activateSettingsTab(id) {
-  const VALID = ['health', 'nodes', 'monitor', 'webhooks', 'account', 'appearance', 'storage'];
-  if (!VALID.includes(id)) id = 'health';
+  id = SETTINGS_TAB_ALIAS[id] || 'instance';
+  if (!SETTINGS_TABS.includes(id)) id = 'instance';
   $$('#settingsTabs .settings-tab').forEach((b) => {
     const on = b.dataset.tab === id;
     b.classList.toggle('active', on);

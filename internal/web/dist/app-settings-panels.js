@@ -137,7 +137,7 @@ export function bindHeartbeatUI() {
           <td class="num"><div class="row-actions">
             <button class="btn tiny" type="button" data-hb-logs="${esc(it.id)}">${tr("最近记录")}</button>
             <button class="btn tiny" type="button" data-hb-edit="${esc(it.id)}">${tr("编辑")}</button>
-            <button class="btn tiny" type="button" data-hb-toggle="${esc(it.id)}">${it.enabled ? tr("停用") : tr("启用")}</button>
+            <label class="switch" title="${it.enabled ? tr("停用") : tr("启用")}"><input type="checkbox" data-hb-toggle="${esc(it.id)}"${it.enabled ? ' checked' : ''} aria-label="${it.enabled ? tr("停用") : tr("启用")}"><span></span></label>
             <button class="btn tiny" type="button" data-hb-del="${esc(it.id)}">${tr("删除")}</button>
           </div></td>
         </tr>`;
@@ -193,6 +193,18 @@ export function bindHeartbeatUI() {
   };
   const addBtn = $('#hbAddBtn');
   if (addBtn) addBtn.onclick = () => openForm(null);
+  panel.onchange = async (e) => {
+    const el = e.target;
+    if (!el || !el.dataset || !el.dataset.hbToggle) return;
+    const it = items.find((x) => x.id === el.dataset.hbToggle);
+    if (!it) return;
+    el.disabled = true;
+    try {
+      await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify({ enabled: !it.enabled }) });
+      toast(it.enabled ? tr("已停用") : tr("已启用"));
+      load();
+    } catch (err) { el.checked = !!it.enabled; el.disabled = false; toast(tr("操作失败：") + err.message, 'err'); }
+  };
   panel.onclick = async (e) => {
     const el = e.target.closest ? e.target.closest('button') : null;
     if (!el) return;
@@ -209,17 +221,6 @@ export function bindHeartbeatUI() {
     if (el.dataset.hbEdit) {
       const it = items.find((x) => x.id === el.dataset.hbEdit);
       if (it) openForm(it);
-      return;
-    }
-    if (el.dataset.hbToggle) {
-      const it = items.find((x) => x.id === el.dataset.hbToggle);
-      if (!it) return;
-      setBusy(el, true);
-      try {
-        await adminApi('/api/admin/heartbeats/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify({ enabled: !it.enabled }) });
-        toast(it.enabled ? tr("已停用") : tr("已启用"));
-        load();
-      } catch (err) { toast(tr("操作失败：") + err.message, 'err'); setBusy(el, false); }
       return;
     }
     if (el.dataset.hbDel) {
@@ -260,7 +261,7 @@ export function bindVantageUI() {
           <td class="strong">${esc(wk.name)}</td>
           <td>${esc(wk.region || '—')}</td>
           <td data-s="font-size:11.5px">${wk.lastSeen ? esc(clock(wk.lastSeen)) : '—'}${wk.lastIp ? `<div class="field-hint mono">${esc(wk.lastIp)}</div>` : ''}</td>
-          <td><div class="row-actions"><input class="mono" data-s="width:210px" readonly value="${esc(workerCmd(wk))}${tr("\" aria-label=\"worker 接入命令\"><button class=\"btn tiny\" type=\"button\" data-vg-copy=\"")}${esc(wk.id)}${tr("\">复制</button></div></td>\n          <td class=\"num\"><div class=\"row-actions\">\n            <button class=\"btn tiny\" type=\"button\" data-vg-toggle=\"")}${esc(wk.id)}">${wk.enabled ? tr("停用") : tr("启用")}</button>
+          <td><div class="row-actions"><input class="mono" data-s="width:210px" readonly value="${esc(workerCmd(wk))}${tr("\" aria-label=\"worker 接入命令\"><button class=\"btn tiny\" type=\"button\" data-vg-copy=\"")}${esc(wk.id)}${tr("\">复制</button></div></td>\n          <td class=\"num\"><div class=\"row-actions\">\n            <label class=\"switch\"><input type=\"checkbox\" data-vg-toggle=\"")}${esc(wk.id)}"${wk.enabled ? ' checked' : ''} aria-label="${wk.enabled ? esc(tr("停用")) : esc(tr("启用"))}"><span></span></label>
             <button class="btn tiny" type="button" data-vg-del="${esc(wk.id)}${tr("\">删除</button>\n          </div></td>\n        </tr>")}`;
       }).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">已收到 ")}${covered}${tr(" 个服务的外部视角结果。worker 二进制在 release 的 <code>rollcall-vantage-linux-&lt;arch&gt;</code>（或 <code>go build ./cmd/vantage</code>）；它只拉取探测目标并上报结果，不接收管理指令、不复用 Agent 上报通道。</p>")}`;
   };
@@ -292,6 +293,18 @@ export function bindVantageUI() {
   };
   const addBtn = $('#vgAddBtn');
   if (addBtn) addBtn.onclick = openAdd;
+  panel.onchange = async (e) => {
+    const el = e.target;
+    if (!el || !el.dataset || !el.dataset.vgToggle) return;
+    const wk = workers.find((x) => x.id === el.dataset.vgToggle);
+    if (!wk) return;
+    el.disabled = true;
+    try {
+      await adminApi('/api/admin/vantages/' + encodeURIComponent(wk.id), { method: 'PUT', body: JSON.stringify({ enabled: !wk.enabled }) });
+      toast(wk.enabled ? tr("已停用") : tr("已启用"));
+      load();
+    } catch (err) { el.checked = !!wk.enabled; el.disabled = false; toast(tr("操作失败：") + err.message, 'err'); }
+  };
   panel.onclick = async (e) => {
     const el = e.target.closest ? e.target.closest('button') : null;
     if (!el) return;
@@ -301,17 +314,6 @@ export function bindVantageUI() {
         try { await navigator.clipboard.writeText(workerCmd(wk)); toast(tr("已复制到剪贴板")); }
         catch (_) { toast(tr("复制失败，请手动选择复制"), 'err'); }
       }
-      return;
-    }
-    if (el.dataset.vgToggle) {
-      const wk = workers.find((x) => x.id === el.dataset.vgToggle);
-      if (!wk) return;
-      setBusy(el, true);
-      try {
-        await adminApi('/api/admin/vantages/' + encodeURIComponent(wk.id), { method: 'PUT', body: JSON.stringify({ enabled: !wk.enabled }) });
-        toast(wk.enabled ? tr("已停用") : tr("已启用"));
-        load();
-      } catch (err) { toast(tr("操作失败：") + err.message, 'err'); setBusy(el, false); }
       return;
     }
     if (el.dataset.vgDel) {

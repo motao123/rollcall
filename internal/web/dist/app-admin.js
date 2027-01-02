@@ -4,7 +4,6 @@ import { tr } from './app-i18n.js';
  */
 
 import { $, authLost, esc, reqEnd, reqStart, setBusy, state } from './app-core.js';
-import { viewSettings } from './app-settings-view.js';
 import { openDialog } from './app-statuspage.js';
 import { updateUserMenu } from './app.js';
 
@@ -248,7 +247,7 @@ function applyAccountResponse(res) {
   refreshAccountCard();
 }
 
-export function showAccountDialog() {
+export function showAccountDialog(after) {
   const u = state.user || {};
   const dlg = openDialog(tr("编辑管理员账号"), `${tr("\n    <p class=\"modal-sub\">保存后当前浏览器会自动续签会话，其他已登录设备需要重新登录。</p>\n    <form class=\"form-grid\" id=\"accountForm\">\n      <label class=\"field\">\n        <span class=\"field-label\">用户名 *</span>\n        <input type=\"text\" name=\"username\" value=\"")}${esc(u.username || '')}${tr("\" required minlength=\"2\" maxlength=\"32\"\n          pattern=\"[A-Za-z0-9][A-Za-z0-9._-]{1,31}\" autocomplete=\"username\">\n        <span class=\"field-hint\">2–32 位字母、数字、点、下划线或连字符</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">邮箱</span>\n        <input type=\"email\" name=\"email\" value=\"")}${esc(u.email || '')}${tr("\" maxlength=\"254\" autocomplete=\"email\">\n        <span class=\"field-hint\">可选；填写后可用邮箱登录</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"currentPassword\" required autocomplete=\"current-password\">\n        <span class=\"field-hint\">验证身份后才能保存</span>\n      </label>\n      ")}${String(u.totpEnabled) === 'true' ? `${tr("\n      <label class=\"field\">\n        <span class=\"field-label\">动态验证码 *</span>\n        <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\"\n          autocomplete=\"one-time-code\" placeholder=\"身份验证器中的 6 位数字\" required>\n        <span class=\"field-hint\">已启用两步验证，修改账号需要动态码（每个码只能用一次）</span>\n      </label>")}` : ''}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">保存账号</button>\n      </div>\n    </form>")}`);
   const form = dlg.querySelector('#accountForm');
@@ -269,6 +268,7 @@ export function showAccountDialog() {
       applyAccountResponse(res);
       dlg.close();
       toast(tr("账号已更新"));
+      if (after) after();
     } catch (err) {
       setBusy(btn, false);
       btn.textContent = tr("保存账号");
@@ -278,7 +278,7 @@ export function showAccountDialog() {
   form.querySelector('input[name=username]').focus();
 }
 
-export function showPasswordDialog() {
+export function showPasswordDialog(after) {
   const dlg = openDialog(tr("修改管理员密码"), `${tr("\n    <p class=\"modal-sub\">密码至少 12 个字符。修改成功后其他设备上的会话立即失效，当前浏览器自动续签。</p>\n    <form class=\"form-grid\" id=\"passwordForm\">\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"currentPassword\" required autocomplete=\"current-password\">\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">新密码 *</span>\n        <input type=\"password\" name=\"newPassword\" required minlength=\"12\" autocomplete=\"new-password\">\n        <span class=\"field-hint\">至少 12 个字符</span>\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">确认新密码 *</span>\n        <input type=\"password\" name=\"confirmPassword\" required minlength=\"12\" autocomplete=\"new-password\">\n      </label>\n      ")}${String((state.user || {}).totpEnabled) === 'true' ? `${tr("\n      <label class=\"field\">\n        <span class=\"field-label\">动态验证码 *</span>\n        <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\"\n          autocomplete=\"one-time-code\" placeholder=\"身份验证器中的 6 位数字\" required>\n        <span class=\"field-hint\">已启用两步验证，修改密码需要动态码（每个码只能用一次）</span>\n      </label>")}` : ''}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">修改密码</button>\n      </div>\n    </form>")}`);
   const form = dlg.querySelector('#passwordForm');
   form.onsubmit = async (e) => {
@@ -301,6 +301,7 @@ export function showPasswordDialog() {
       applyAccountResponse(res);
       dlg.close();
       toast(tr("密码已修改，其他设备需重新登录"));
+      if (after) after();
     } catch (err) {
       setBusy(btn, false);
       btn.textContent = tr("修改密码");
@@ -308,74 +309,6 @@ export function showPasswordDialog() {
     }
   };
   form.querySelector('input[name=currentPassword]').focus();
-}
-
-/* ---------------- 两步验证 ---------------- */
-
-export function showTOTPSetupDialog() {
-  const dlg = openDialog(tr("启用两步验证"), `${tr("\n    <p class=\"modal-sub\">使用 Google Authenticator、1Password、Microsoft Authenticator 等扫描或手动录入密钥。启用后登录需要额外输入 6 位动态码。</p>\n    <form id=\"totpSetupForm\" class=\"form-grid\">\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"password\" required autocomplete=\"current-password\">\n        <span class=\"field-hint\">生成密钥前需要验证身份</span>\n      </label>\n      <div class=\"form-actions\">\n        <button class=\"btn primary\" type=\"button\" id=\"totpGen\">生成密钥</button>\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n      </div>\n    </form>\n    <div id=\"totpStep2\" hidden>\n      <div class=\"panel panel-pad\" data-s=\"margin-top:12px\">\n        <div class=\"field-label\">手动录入密钥</div>\n        <pre class=\"code\" id=\"totpSecret\" data-s=\"word-break:break-all\"></pre>\n        <p class=\"field-hint\" data-s=\"margin:6px 0 0\">在身份验证器中选择「手动输入」，类型选 TOTP，粘贴上面的密钥。</p>\n        <details data-s=\"margin-top:8px\">\n          <summary class=\"field-hint\" data-s=\"cursor:pointer\">显示 otpauth 链接</summary>\n          <pre class=\"code\" id=\"totpURL\" data-s=\"word-break:break-all\"></pre>\n        </details>\n      </div>\n      <form id=\"totpEnableForm\" class=\"form-grid\" data-s=\"margin-top:10px\">\n        <label class=\"field\">\n          <span class=\"field-label\">动态验证码 *</span>\n          <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" placeholder=\"6 位数字\" required autocomplete=\"one-time-code\">\n          <span class=\"field-hint\">输入身份验证器中当前显示的 6 位数字</span>\n        </label>\n        <div class=\"form-actions\">\n          <button class=\"btn primary\" type=\"submit\">验证并启用</button>\n        </div>\n      </form>\n    </div>")}`);
-  const form = dlg.querySelector('#totpSetupForm');
-  let password = '';
-  dlg.querySelector('#totpGen').onclick = async (e) => {
-    const pwd = form.password.value;
-    if (!pwd) { toast(tr("请输入当前密码"), 'err'); return; }
-    setBusy(e.target, true);
-    try {
-      const r = await adminApi('/api/admin/account/totp', {
-        method: 'POST', body: JSON.stringify({ action: 'setup', currentPassword: pwd }),
-      });
-      password = pwd;
-      dlg.querySelector('#totpSecret').textContent = r.secret || '';
-      dlg.querySelector('#totpURL').textContent = r.otpauth || '';
-      dlg.querySelector('#totpStep2').hidden = false;
-      form.hidden = true;
-      dlg.querySelector('#totpEnableForm [name=code]').focus();
-    } catch (err) {
-      toast(tr("生成失败：") + err.message, 'err');
-      setBusy(e.target, false);
-    }
-  };
-  dlg.querySelector('#totpEnableForm').onsubmit = async (e) => {
-    e.preventDefault();
-    const code = e.target.code.value.trim();
-    const btn = e.target.querySelector('button[type=submit]');
-    setBusy(btn, true);
-    try {
-      const r = await adminApi('/api/admin/account/totp', {
-        method: 'POST', body: JSON.stringify({ action: 'enable', currentPassword: password, code }),
-      });
-      applyAccountResponse(r);
-      dlg.close();
-      toast(tr("两步验证已启用，下次登录需输入动态码"));
-      viewSettings();
-    } catch (err) {
-      toast(tr("启用失败：") + err.message, 'err');
-      setBusy(btn, false);
-    }
-  };
-}
-
-export function showTOTPDisableDialog() {
-  const dlg = openDialog(tr("停用两步验证"), `${tr("\n    <p class=\"modal-sub\" data-s=\"color:var(--warn)\">停用后仅凭密码即可登录，安全性会下降。请输入当前密码与动态验证码确认。</p>\n    <form id=\"totpDisableForm\" class=\"form-grid\">\n      <label class=\"field\">\n        <span class=\"field-label\">当前密码 *</span>\n        <input type=\"password\" name=\"password\" required autocomplete=\"current-password\">\n      </label>\n      <label class=\"field\">\n        <span class=\"field-label\">动态验证码 *</span>\n        <input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" required autocomplete=\"one-time-code\">\n      </label>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"submit\">确认停用</button>\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n      </div>\n    </form>")}`);
-  const form = dlg.querySelector('#totpDisableForm');
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const v = formData(form);
-    const btn = form.querySelector('button[type=submit]');
-    setBusy(btn, true);
-    try {
-      const r = await adminApi('/api/admin/account/totp', {
-        method: 'POST', body: JSON.stringify({ action: 'disable', currentPassword: v.password, code: v.code }),
-      });
-      applyAccountResponse(r);
-      dlg.close();
-      toast(tr("两步验证已停用"));
-      viewSettings();
-    } catch (err) {
-      toast(tr("停用失败：") + err.message, 'err');
-      setBusy(btn, false);
-    }
-  };
 }
 
 export function showRawToken(token, meta) {

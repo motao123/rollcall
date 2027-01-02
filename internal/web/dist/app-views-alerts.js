@@ -7,11 +7,11 @@ import { $, $$, api, clock, emptyForSearch, emptyStateHTML, esc, isAdminRole, is
 import { kpi } from './app-ui.js';
 import { adminApi, checkbox, field, formData, selectField, toast } from './app-admin.js';
 import { setAlertBadge } from './app-views-overview.js';
-import { modalConfirm, openDialog, openNotifyJobsDialog } from './app-statuspage.js';
+import { modalConfirm, openDialog } from './app-statuspage.js';
 
 export async function viewAlerts() {
-  // 角色分层：规则编辑 / 删除与「全部投递记录」是管理动作（管理员 / 主账号）；
-  // 告警确认、静默是运维动作（运维 / 管理员 / 主账号）；只读角色只能查看。
+  // 角色分层：规则编辑 / 删除与「查看全部投递记录」链接是管理动作（管理员 / 主账号）；
+  // 告警确认、静默（含全局静默开关）是运维动作（运维 / 管理员 / 主账号）；只读角色只能查看。
   const canManage = isAdminRole();
   const canOperate = isOperatorRole();
   // 告警历史改为服务端分页（/api/v1/alerts）：存储保留 500 条，而老接口
@@ -36,6 +36,8 @@ export async function viewAlerts() {
   setAlertBadge(d.active || 0);
   const rulesAll = rules || [];
   const filteredRules = rulesAll.filter((r) => matchesSearch([r.name, r.metric, r.severity, ...(r.groups || [])]));
+  // 推荐规则模板中尚未启用的项：仅在缺失时于规则区块顶部给出内联补齐提醒。
+  const tplMissing = ((meta && meta.templates) || []).filter((t) => !rulesAll.some((r) => r.id === t.id));
 
   const metricMap = {};
   (meta.metrics || []).forEach((m) => { metricMap[m.value] = m; });
@@ -68,7 +70,11 @@ export async function viewAlerts() {
       ${kpi(tr("活跃告警"), d.active, '', d.active ? tr("需要处理") : tr("全部恢复"))}
       ${kpi(tr("启用规则"), (rules || []).filter((r) => r.enabled).length, '', `${tr("共 ")}${(rules || []).length}${tr(" 条")}`)}
       ${kpi(tr("历史记录"), totalRecords, '', tr("可翻页至最早记录"))}
-      ${kpi(tr("待投递通知"), nq.pending || 0, tr("条"), `${tr("失败 ")}${nq.failed || 0}${tr(" · 静默拦截 ")}${nq.suppressed || 0}`)}${tr("\n    </div>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警规则</h2>\n        ")}${sectionActions(`${filteredRules.length}/${rulesAll.length}${tr(" 条 · 阈值、持续时间与级别均可调整")}`, canManage ? tr("<button class=\"btn sm\" id=\"ruleTplBtn\">规则模板</button> <button class=\"btn sm primary\" id=\"addRuleBtn\">＋ 新增规则</button>") : '')}${tr("\n      </div>\n      <div class=\"table-wrap\"><table class=\"alerts-table\" data-page-size=\"10\">\n        <thead><tr><th>规则</th><th>条件</th><th class=\"num\">持续</th><th>级别</th><th class=\"num\">启用</th>")}${(canManage || canOperate) ? tr("<th class=\"num\">操作</th>") : ''}</tr></thead>
+      ${kpi(tr("待投递通知"), nq.pending || 0, tr("条"), `${tr("失败 ")}${nq.failed || 0}${tr(" · 静默拦截 ")}${nq.suppressed || 0}`)}${tr("\n    </div>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警规则</h2>\n        ")}${sectionActions(`${filteredRules.length}/${rulesAll.length}${tr(" 条 · 阈值、持续时间与级别均可调整")}`, `${canOperate ? `<label class="switch" title="${esc(tr("全局静默"))}"><input type="checkbox" id="globalSilenceToggle" aria-label="${esc(tr("全局静默"))}"${globalSil ? ' checked' : ''}><span></span></label><span class="section-meta">${esc(tr("全局静默"))}</span>` : (globalSil ? `<span class="badge warn">${esc(tr("全局静默中"))}</span>` : '')}${canManage ? `${tr("<button class=\"btn sm\" id=\"ruleTplBtn\" type=\"button\">规则模板</button> ")}${rulesAll.length ? tr("<button class=\"btn sm primary\" id=\"addRuleBtn\" type=\"button\">＋ 新增规则</button>") : ''}` : ''}`)}${tr("\n      </div>\n      ")}${canManage && tplMissing.length ? `<div class="notice-bar" data-missing-templates>
+        <span class="badge warn">${tplMissing.length}${esc(tr(" 条常用规则缺失"))}</span>
+        <span>${esc(tr("以下推荐规则尚未启用："))}${esc(tplMissing.map((t) => t.name).join('、'))}</span>
+        <button class="btn sm" type="button" id="tplFillMissing">${esc(tr("一键补齐"))}</button>
+      </div>` : ''}${tr("<div class=\"table-wrap\"><table class=\"alerts-table\" data-page-size=\"10\">\n        <thead><tr><th>规则</th><th>条件</th><th class=\"num\">持续</th><th>级别</th><th class=\"num\">启用</th>")}${(canManage || canOperate) ? tr("<th class=\"num\">操作</th>") : ''}</tr></thead>
         <tbody>${filteredRules.map((r) => {
           const m = metricMap[r.metric];
           const unit = m ? m.unit : '';
@@ -94,7 +100,10 @@ export async function viewAlerts() {
               ${canManage ? `<button class="btn tiny" data-rule-edit="${esc(r.id)}${tr("\">编辑</button>\n              <button class=\"btn tiny\" data-rule-del=\"")}${esc(r.id)}${tr("\">删除</button>")}` : ''}
             </td>` : ''}
           </tr>`;
-        }).join('') || `<tr><td colspan="${(canManage || canOperate) ? 6 : 5}" class="cell-empty">${state.search ? emptyForSearch(tr("规则")) : emptyStateHTML(tr("还没有告警规则"), { hint: canManage ? tr("点击右上角「规则模板」选择常用规则，或「＋ 新增规则」自定义阈值与级别。") : tr("尚未配置告警规则，请联系管理员配置。") })}</td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警记录</h2>\n        ")}${sectionActions(`${state.search ? `${tr("检索命中 ")}${totalRecords}${tr(" 条")}` : `${tr("共 ")}${totalRecords}${tr(" 条")}`}`)}
+        }).join('') || `<tr><td colspan="${(canManage || canOperate) ? 6 : 5}" class="cell-empty">${state.search ? emptyForSearch(tr("规则")) : emptyStateHTML(tr("还没有告警规则"), {
+            hint: canManage ? tr("从上方「规则模板」选择常用规则，或点击下方按钮新增一条自定义阈值与级别的规则。") : tr("尚未配置告警规则，请联系管理员配置。"),
+            action: canManage ? tr("<button class=\"btn sm\" type=\"button\" id=\"emptyAddRule\">＋ 新增规则</button>") : '',
+          })}</td></tr>`}${tr("</tbody>\n      </table></div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">告警记录</h2>\n        ")}${sectionActions(`${state.search ? `${tr("检索命中 ")}${totalRecords}${tr(" 条")}` : `${tr("共 ")}${totalRecords}${tr(" 条")}`}`)}
       </div>
       <div class="panel">
         ${pageItems.map((a) => {
@@ -126,11 +135,7 @@ export async function viewAlerts() {
           : emptyStateHTML(tr("暂无告警记录"), { hint: tr("规则触发后会在这里留下记录；恢复后的记录同样保留，可翻页查看。") }))}
         ${alertPages > 1 ? `${tr("<div class=\"table-pager\" role=\"navigation\" aria-label=\"告警记录分页\" data-s=\"padding:0 14px 14px\">\n          <button class=\"btn tiny\" type=\"button\" data-alert-page=\"-1\" aria-label=\"上一页\" ")}${alertPage <= 1 ? 'disabled' : ''}${tr(">上一页</button>\n          <span class=\"pager-info\" aria-live=\"polite\">第 <b class=\"mono\">")}${alertPage}</b> / ${alertPages}${tr(" 页 · 共 ")}${totalRecords}${tr(" 条</span>\n          <button class=\"btn tiny\" type=\"button\" data-alert-page=\"1\" aria-label=\"下一页\" ")}${alertPage >= alertPages ? 'disabled' : ''}${tr(">下一页</button>\n        </div>")}` : ''}${tr("\n      </div>\n    </section>\n\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">通知投递</h2>\n        <span class=\"section-meta\">告警始终记录；静默仅拦截通知</span>\n      </div>\n      <div class=\"panel panel-pad\" data-s=\"display:flex;gap:14px;align-items:center;flex-wrap:wrap\">\n        <span class=\"badge ")}${globalSil ? 'warn' : 'ok'}">${globalSil ? tr("全局静默 ") + esc(silLabel(globalSil)) : tr("全局通知正常")}${tr("</span>\n        <span class=\"section-meta\">队列：待投递 ")}${nq.pending || 0}${tr(" · 已送达 ")}${nq.sent || 0}${tr(" · 失败 ")}${nq.failed || 0}${tr(" · 重试 ")}${nq.retries || 0}</span>
         <span class="section-meta">${nq.lastSuccess ? tr("最近成功 ") + clock(nq.lastSuccess) : tr("尚无成功记录")}</span>
-        ${(canManage || canOperate) ? `<div data-s="margin-left:auto;display:flex;gap:8px">
-          ${canManage ? tr("<button class=\"btn tiny\" id=\"notifyJobsAllBtn\" title=\"分页查看全部投递记录（队列最多保留 2000 条）\">全部投递记录</button>") : ''}
-          ${canOperate ? `<button class="btn tiny" id="globalSilenceBtn">${globalSil ? tr("调整全局静默") : tr("全局静默")}</button>
-          ${globalSil ? tr("<button class=\"btn tiny\" id=\"globalUnsilenceBtn\">取消静默</button>") : ''}` : ''}
-        </div>` : ''}
+        ${canManage ? `<span data-s="margin-left:auto"><a class="row-link" id="notifyJobsLink" href="#/settings?tab=notify">${esc(tr("查看全部投递记录 →"))}</a></span>` : ''}
       </div>
     </section>`;
 
@@ -177,6 +182,13 @@ export async function viewAlerts() {
       openRuleDialog(null, meta, nodes);
     };
   }
+  const emptyAddRule = $('#emptyAddRule');
+  if (emptyAddRule) {
+    emptyAddRule.onclick = () => {
+      if (!canManage) { toast(tr("当前角色无权创建 / 编辑告警规则（需要管理员或主账号）"), 'err'); return; }
+      openRuleDialog(null, meta, nodes);
+    };
+  }
 
   const ruleTplBtn = $('#ruleTplBtn');
   if (ruleTplBtn) {
@@ -186,24 +198,40 @@ export async function viewAlerts() {
     };
   }
 
-  const notifyJobsBtn = $('#notifyJobsAllBtn');
-  if (notifyJobsBtn) notifyJobsBtn.onclick = () => openNotifyJobsDialog();
-  const globalSilenceBtn = $('#globalSilenceBtn');
-  if (globalSilenceBtn) {
-    globalSilenceBtn.onclick = () => {
+  // 全局静默开关：视觉状态只由服务端数据决定（重绘同步），点击本身不改勾选态。
+  // 未静默 → 打开时长/备注弹窗；静默中 → 确认后取消。失败或取消时开关保持原状。
+  const globalToggle = $('#globalSilenceToggle');
+  if (globalToggle) {
+    globalToggle.onclick = async (e) => {
+      e.preventDefault();
       if (!canOperate) { toast(tr("当前角色无权设置静默（需要运维或管理员）"), 'err'); return; }
+      if (globalSil) {
+        if (!(await modalConfirm(tr("取消全局静默"), tr("取消后告警通知会立即恢复投递。"), { okText: tr("取消静默") }))) return;
+        try {
+          await adminApi('/api/admin/silences/global', { method: 'DELETE' });
+          toast(tr("全局静默已取消"));
+          viewAlerts();
+        } catch (err) { toast(tr("取消失败：") + err.message, 'err'); }
+        return;
+      }
       openSilenceDialog('global', tr("全局通知"), globalSil);
     };
   }
-  const globalUnsilenceBtn = $('#globalUnsilenceBtn');
-  if (globalUnsilenceBtn) {
-    globalUnsilenceBtn.onclick = async () => {
-      if (!canOperate) { toast(tr("当前角色无权取消静默（需要运维或管理员）"), 'err'); return; }
-      try {
-        await adminApi('/api/admin/silences/global', { method: 'DELETE' });
-        toast(tr("全局静默已取消"));
-        viewAlerts();
-      } catch (e) { toast(tr("取消失败：") + e.message, 'err'); }
+  const fillBtn = $('#tplFillMissing');
+  if (fillBtn) {
+    fillBtn.onclick = async () => {
+      if (!canManage) { toast(tr("当前角色无权创建 / 编辑告警规则（需要管理员或主账号）"), 'err'); return; }
+      setBusy(fillBtn, true);
+      let ok = 0, skip = 0, fail = 0;
+      for (const t of tplMissing) {
+        const r = await createRuleFromTemplate(t);
+        if (r === 'ok') ok++;
+        else if (r === 'exists') skip++;
+        else fail++;
+      }
+      const head = ok ? `${tr("已创建 ")}${ok}${tr(" 条规则")}` : tr("没有新建规则");
+      toast(fail ? `${head}，${fail}${tr(" 条失败")}` : `${head}${skip ? `（${skip}${tr(" 条已存在）")}` : ''}`, fail ? 'err' : '');
+      viewAlerts();
     };
   }
   $$('[data-rule-silence]').forEach((b) => {
@@ -485,6 +513,26 @@ function ruleCondText(r, metricMap) {
   return `${m ? m.label : r.metric} ${op} ${r.threshold}${unit}`;
 }
 
+// ruleTemplatePayload 由模板项构造创建规则的请求体：offline / service_down / 心跳类没有阈值，其余带 threshold。
+function ruleTemplatePayload(t) {
+  const payload = {
+    id: t.id, name: t.name, metric: t.metric, op: t.op,
+    duration: t.duration, severity: t.severity, enabled: true,
+  };
+  if (!['offline', 'service_down', 'heartbeat_missed', 'heartbeat_failed'].includes(t.metric)) payload.threshold = t.threshold;
+  return payload;
+}
+
+// createRuleFromTemplate 按模板创建一条规则；返回 'ok' | 'exists'（409 已存在）| 'fail'。
+async function createRuleFromTemplate(t) {
+  try {
+    await adminApi('/api/admin/rules', { method: 'POST', body: JSON.stringify(ruleTemplatePayload(t)) });
+    return 'ok';
+  } catch (err) {
+    return /已存在|409/.test(err.message || '') ? 'exists' : 'fail';
+  }
+}
+
 // openRuleTemplateDialog 规则模板：内置一组常见故障的预设，一键建成正式规则。
 // 模板带固定 ID，因此"补齐缺失"是幂等的；已存在的会显示为「已启用」。
 function openRuleTemplateDialog(meta, rules) {
@@ -493,7 +541,6 @@ function openRuleTemplateDialog(meta, rules) {
   const metricMap = {};
   (meta.metrics || []).forEach((m) => { metricMap[m.value] = m; });
   const sevLabel = { critical: tr("严重"), warn: tr("警告"), info: tr("信息") };
-  const missing = tpls.filter((t) => !existing.has(t.id)).length;
 
   const rows = tpls.map((t) => {
     const on = existing.has(t.id);
@@ -512,25 +559,7 @@ function openRuleTemplateDialog(meta, rules) {
     </div>`;
   }).join('');
 
-  const dlg = openDialog(tr("规则模板"), `${tr("\n    <p class=\"modal-sub\">这些是最常见的故障场景，阈值与持续时长都按经验设好；创建后仍可照常编辑阈值、级别与定向范围。模板使用固定 ID，重复套用不会产生同名规则。</p>\n    <div data-s=\"max-height:52vh;overflow:auto\">")}${rows || tr("<div class=\"empty\">服务端未下发模板（可能是旧版本）</div>")}${tr("</div>\n    <div class=\"form-actions\" data-s=\"margin-top:12px\">\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n      ")}${missing > 0 ? `${tr("<button class=\"btn primary\" type=\"button\" id=\"tplCreateAll\">一键补齐缺失的 ")}${missing}${tr(" 条</button>")}` : ''}
-    </div>`);
-
-  // createOne 建一条模板规则；返回 'ok' | 'exists' | 'fail'。
-  async function createOne(t) {
-    const payload = {
-      id: t.id, name: t.name, metric: t.metric, op: t.op,
-      duration: t.duration, severity: t.severity, enabled: true,
-    };
-    // offline / service_down / 心跳类没有阈值，后端也会忽略；其余必须带上。
-    if (!['offline', 'service_down', 'heartbeat_missed', 'heartbeat_failed'].includes(t.metric)) payload.threshold = t.threshold;
-    try {
-      await adminApi('/api/admin/rules', { method: 'POST', body: JSON.stringify(payload) });
-      return 'ok';
-    } catch (err) {
-      // 409 = 同 ID 已存在（例如另一个浏览器刚刚建过），按"已存在"处理即可。
-      return /已存在|409/.test(err.message || '') ? 'exists' : 'fail';
-    }
-  }
+  const dlg = openDialog(tr("规则模板"), `${tr("\n    <p class=\"modal-sub\">这些是最常见的故障场景，阈值与持续时长都按经验设好；创建后仍可照常编辑阈值、级别与定向范围。模板使用固定 ID，重复套用不会产生同名规则。</p>\n    <div data-s=\"max-height:52vh;overflow:auto\">")}${rows || tr("<div class=\"empty\">服务端未下发模板（可能是旧版本）</div>")}${tr("</div>\n    <div class=\"form-actions\" data-s=\"margin-top:12px\">\n      <button class=\"btn\" type=\"button\" data-close>关闭</button>\n    </div>")}`);
 
   dlg.querySelectorAll('[data-tpl-create]').forEach((b) => {
     b.onclick = async () => {
@@ -538,7 +567,7 @@ function openRuleTemplateDialog(meta, rules) {
       const t = tpls.find((x) => x.id === b.dataset.tplCreate);
       if (!t) return;
       setBusy(b, true);
-      const r = await createOne(t);
+      const r = await createRuleFromTemplate(t);
       if (r === 'fail') { setBusy(b, false); toast(tr("创建失败：") + t.name, 'err'); return; }
       toast(r === 'exists' ? tr("该规则已存在") : tr("已创建：") + t.name);
       dlg.close();
@@ -546,23 +575,4 @@ function openRuleTemplateDialog(meta, rules) {
     };
   });
 
-  const all = dlg.querySelector('#tplCreateAll');
-  if (all) {
-    all.onclick = async () => {
-      if (!state.authenticated) { toast(tr("当前会话没有管理权限"), 'err'); return; }
-      setBusy(all, true);
-      let ok = 0, skip = 0, fail = 0;
-      for (const t of tpls) {
-        if (existing.has(t.id)) { skip++; continue; }
-        const r = await createOne(t);
-        if (r === 'ok') ok++;
-        else if (r === 'exists') skip++;
-        else fail++;
-      }
-      dlg.close();
-      viewAlerts();
-      const head = ok ? `${tr("已创建 ")}${ok}${tr(" 条规则")}` : tr("没有新建规则");
-      toast(fail ? `${head}，${fail}${tr(" 条失败")}` : `${head}${skip ? `（${skip}${tr(" 条已存在）")}` : ''}`, fail ? 'err' : '');
-    };
-  }
 }

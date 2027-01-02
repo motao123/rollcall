@@ -4,31 +4,23 @@ import { tr } from './app-i18n.js';
  */
 
 import { $, $$, esc, setBusy, state } from './app-core.js';
-import { adminApi, formData, setServerTheme, showAccountDialog, showPasswordDialog, showRawToken, showTOTPDisableDialog, showTOTPSetupDialog, toast } from './app-admin.js';
-import { openServiceDialog, testServiceNow } from './app-views-services.js';
-import { modalConfirm, openDialog, openNotifyJobsDialog, openUpgradeBatchDialog, showNodeEdit, splitTags } from './app-statuspage.js';
-import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, applyThemeVars, doLogout, showPasskeyRegisterDialog, showPasskeyRevokeDialog } from './app.js';
+import { adminApi, formData, setServerTheme, showRawToken, toast } from './app-admin.js';
+import { modalConfirm, openDialog, openNotifyJobsDialog, openUpgradeBatchDialog } from './app-statuspage.js';
+import { THEME_DEFAULT_ACCENT, THEME_DEFAULT_ACCENT_DARK, applyThemeVars } from './app.js';
 
 import { viewSettings } from './app-settings-view.js';
-import { openRemoteRestoreDialog, showAgentConfig, showImportResult } from './app-settings-agent.js';
+import { openRemoteRestoreDialog, showAgentConfig } from './app-settings-agent.js';
 import { bindHeartbeatUI, bindVantageUI, loadUpdateHint } from './app-settings-panels.js';
 import { bindWebhookUI } from './app-webhooks.js';
 
 export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrades, repSec, t, m, quietStart, quietEnd }) {
+  // 说明：个人账号资料 / 密码 / 两步验证 / Passkey 已统一迁到「我的账号」（#/account），
+  // 设置页不再渲染这些按钮与表单；节点表与服务探测表同理只在节点页 / 服务页维护。
   // 心跳 / 多视角探测 / 版本更新提示（各自从接口加载并填充占位容器）。
   bindHeartbeatUI();
   bindVantageUI();
   bindWebhookUI();
   loadUpdateHint();
-  // 事件绑定：账号资料 / 改密 / TOTP / Passkey 仅主账号视图渲染（团队成员看不到这些按钮），
-  // 绑定前判空，避免非主账号打开设置页时因元素缺失抛错。
-  const logoutBtn = $('#logoutBtn');
-  if (logoutBtn) logoutBtn.onclick = doLogout;
-  const editAccountBtn = $('#editAccountBtn');
-  if (editAccountBtn) editAccountBtn.onclick = showAccountDialog;
-  const changePasswordBtn = $('#changePasswordBtn');
-  if (changePasswordBtn) changePasswordBtn.onclick = showPasswordDialog;
-
   // 升级批次明细行的「接入命令」：与节点页同一弹窗（含该节点自己的令牌）。
   $$('[data-node-agent]', $('#view')).forEach((b) => {
     b.onclick = async (e) => {
@@ -40,36 +32,20 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     };
   });
 
-  /* ---- 两步验证（仅主账号） ---- */
-  const totpBtn = $('#totpBtn');
-  if (totpBtn) {
-    totpBtn.onclick = () => {
-      if (String((state.user || {}).totpEnabled) === 'true') showTOTPDisableDialog();
-      else showTOTPSetupDialog();
-    };
-  }
-
-  /* ---- Passkey 管理（仅主账号；注册需浏览器 WebAuthn API + 当前密码确认） ---- */
-  const passkeyAddBtn = $('#passkeyAddBtn');
-  if (passkeyAddBtn) passkeyAddBtn.onclick = () => showPasskeyRegisterDialog();
-  $$('[data-passkey-revoke]').forEach((b) => {
-    b.onclick = () => showPasskeyRevokeDialog(b.dataset.passkeyRevoke, b.dataset.passkeyName);
-  });
-
-  /* ---- 上报签名策略 ---- */
-  const repSigBtn = $('#repSigBtn');
-  if (repSigBtn) {
-    repSigBtn.onclick = async () => {
-      const on = !(repSec && repSec.requireSignature);
+  /* ---- 上报签名策略（开关：切换即提交，失败回滚；打开前若仍有未签名节点先确认） ---- */
+  const repSigToggle = $('#repSigToggle');
+  if (repSigToggle) {
+    repSigToggle.onchange = async () => {
+      const on = repSigToggle.checked;
       const pending = (repSec && repSec.unsignedNodes) || [];
       // 开启会把没签名的节点踢下线（它们会一直 401），必须先说清楚。
       if (on && pending.length) {
         const ok = await modalConfirm(tr("这些节点会立刻失联"),
           `${tr("以下 ")}${pending.length}${tr(" 台节点还没有签名上报，开启后会立刻被 401 拒绝、在面板上显示离线：")}${pending.join('、')}${tr("。建议先把它们升到 v1.16.0 再开启。")}`,
           { danger: true, okText: tr("仍然开启") });
-        if (!ok) return;
+        if (!ok) { repSigToggle.checked = false; return; }
       }
-      setBusy(repSigBtn, true);
+      repSigToggle.disabled = true;
       try {
         await adminApi('/api/admin/report-security', {
           method: 'PUT', body: JSON.stringify({ requireSignature: on }),
@@ -77,9 +53,9 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
         toast(on ? tr("已要求签名上报") : tr("已取消强制签名"));
         viewSettings();
       } catch (e) {
+        repSigToggle.checked = !on;
+        repSigToggle.disabled = false;
         toast(tr("保存失败：") + e.message, 'err');
-      } finally {
-        setBusy(repSigBtn, false);
       }
     };
   }
@@ -470,34 +446,6 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     };
   });
 
-  $$('[data-edit-node]').forEach((b) => {
-    b.onclick = () => {
-      const n = nodes.find((x) => x.id === b.dataset.editNode);
-      if (n) showNodeEdit(n);
-    };
-  });
-
-  $$('[data-del-node]').forEach((b) => {
-    b.onclick = async () => {
-      if (!(await modalConfirm(tr("删除节点"), tr("确认删除该节点？其监控数据也会一并移除。"),
-        { danger: true, okText: tr("删除") }))) return;
-      try {
-        await adminApi('/api/admin/nodes/' + b.dataset.delNode, { method: 'DELETE' });
-        toast(tr("节点已删除")); viewSettings();
-      } catch (e) { toast(tr("删除失败：") + e.message, 'err'); }
-    };
-  });
-
-  $$('[data-del-svc]').forEach((b) => {
-    b.onclick = async () => {
-      if (!(await modalConfirm(tr("删除探测目标"), tr("确认删除该探测目标？"), { okText: tr("删除") }))) return;
-      try {
-        await adminApi('/api/admin/services/' + b.dataset.delSvc, { method: 'DELETE' });
-        toast(tr("探测目标已删除")); viewSettings();
-      } catch (e) { toast(tr("删除失败：") + e.message, 'err'); }
-    };
-  });
-
   $('#panelLinkForm').onsubmit = async (e) => {
     e.preventDefault();
     const input = e.target.querySelector('input[name=link]');
@@ -519,49 +467,6 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
     }
   };
 
-  $('#nodeImportForm').onsubmit = async (e) => {
-    e.preventDefault();
-    const raw = (e.target.querySelector('textarea[name=list]').value || '');
-    const rows = raw.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
-    if (!rows.length) { toast(tr("没有可导入的行"), 'err'); return; }
-    // 列序固定：名称,服务商,地区,国家,分组；多余列忽略。
-    const nodes = rows.map((line) => {
-      const c = line.split(/[,\t]/).map((x) => x.trim());
-      return { name: c[0] || '', provider: c[1] || '', region: c[2] || '',
-        country: (c[3] || '').toUpperCase(), group: c[4] || '' };
-    });
-    const btn = e.target.querySelector('button[type=submit]');
-    setBusy(btn, true);
-    try {
-      const r = await adminApi('/api/admin/nodes/import', { method: 'POST', body: JSON.stringify({ nodes }) });
-      showImportResult(r);
-    } catch (err) {
-      toast(tr("导入失败：") + err.message, 'err');
-    } finally {
-      setBusy(btn, false);
-    }
-  };
-
-  $('#nodeForm').onsubmit = async (e) => {
-    e.preventDefault();
-    const d = formData(e.target);
-    try {
-      const r = await adminApi('/api/admin/nodes', { method: 'POST', body: JSON.stringify({
-        name: d.name, provider: d.provider, region: d.region, group: d.group,
-        country: (d.country || '').toUpperCase(),
-        expireAt: d.expireAt, price: Number(d.price) || 0, currency: d.currency,
-        trafficQuotaGb: Number(d.trafficQuotaGb) || 0,
-        trafficResetDay: Number(d.trafficResetDay) || 0,
-        trafficMode: d.trafficMode || 'sum',
-        tags: splitTags(d.tags),
-        note: d.note, weight: Number(d.weight) || 0, favorite: !!d.favorite,
-      }) });
-      toast(tr("节点已创建"));
-      showAgentConfig(r);
-      viewSettings();
-    } catch (err) { toast(tr("创建失败：") + err.message, 'err'); }
-  };
-
   const upAdd = $('#upBatchAdd');
   if (upAdd) upAdd.onclick = () => openUpgradeBatchDialog(nodes);
   $$('[data-upgrade-del]').forEach((b) => {
@@ -573,41 +478,6 @@ export function bindSettingsEvents({ nodes, services, cfg, defs, tokens, upgrade
         toast(tr("升级清单已删除"));
         viewSettings();
       } catch (e) { toast(tr("删除失败：") + e.message, 'err'); }
-    };
-  });
-
-  $('#settingsSvcAdd').onclick = () => openServiceDialog(null, nodes, viewSettings);
-  $$('[data-svc-setting-test]').forEach((b) => {
-    b.onclick = () => {
-      const svc = services.find((x) => x.id === b.dataset.svcSettingTest);
-      if (svc) testServiceNow(svc, b);
-    };
-  });
-  $$('[data-svc-setting-edit]').forEach((b) => {
-    b.onclick = () => {
-      const svc = services.find((x) => x.id === b.dataset.svcSettingEdit);
-      if (svc) openServiceDialog(svc, nodes, viewSettings);
-    };
-  });
-  $$('[data-svc-setting-toggle]').forEach((b) => {
-    b.onclick = async () => {
-      const svc = services.find((x) => x.id === b.dataset.svcSettingToggle);
-      if (!svc) return;
-      setBusy(b, true);
-      try {
-        await adminApi('/api/admin/services/' + encodeURIComponent(svc.id), {
-          method: 'PUT',
-          body: JSON.stringify({
-            name: svc.name, type: svc.type, target: svc.target,
-            interval: svc.interval, nodeId: svc.nodeId || '', enabled: svc.enabled === false,
-          }),
-        });
-        toast(svc.enabled === false ? tr("探测已启用") : tr("探测已停用"));
-        viewSettings();
-      } catch (e) {
-        toast(tr("操作失败：") + e.message, 'err');
-        setBusy(b, false);
-      }
     };
   });
 

@@ -375,6 +375,23 @@ export async function doLogout() {
 
 // 错误态文案按「用户能采取的动作」分流：所有错误都提示"服务端没启动"
 // 会把 403/500/超时全部引向错误方向（还会暴露默认端口这种内部细节）。
+// forbiddenViewHTML 统一的「无权访问此页面」视图：标题、所需角色、当前角色徽章与返回概览。
+function forbiddenViewHTML(meta) {
+  return `<div class="panel panel-pad forbidden-view" data-forbidden-view>
+    <div class="empty">
+      <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>
+      <div class="empty-title">${esc(tr("无权访问此页面"))}</div>
+      <div class="empty-hint">${esc(tr("页面「"))}${esc(meta.title)}${esc(tr("」需要管理员或主账号权限；当前角色为"))} <span class="badge mute">${esc(ROLE_LABELS[userRole()] || userRole())}</span></div>
+      <div class="empty-actions"><a class="btn sm" href="#/overview">${esc(tr("返回概览"))}</a></div>
+    </div>
+  </div>`;
+}
+
+// isViewerReadonly 只读角色（viewer）不显示任何写按钮，由只读说明条代替。
+function isViewerReadonly() {
+  return userRole() === 'viewer';
+}
+
 function renderErrorHTML(e) {
   const status = e && e.status;
   let title = tr("数据加载失败");
@@ -457,8 +474,8 @@ export async function render() {
   $('#view').setAttribute('aria-busy', 'true');
   try {
     if (meta && ADMIN_ONLY_ROUTES.indexOf(route) >= 0 && !isAdminRole()) {
-      // 服务端同样会以 403 拒绝（角色不足）：这里只做界面提示，避免整页报错。
-      $('#view').innerHTML = `${tr("<div class=\"panel panel-pad\"><div class=\"empty\">当前角色（")}${esc(ROLE_LABELS[userRole()] || userRole())}${tr("）无权访问「")}${esc(meta.title)}${tr("」页面；该页面需要管理员或主账号权限。</div></div>")}`;
+      // 服务端同样会以 403 拒绝（角色不足）：显示统一的无权限视图（标题 / 所需角色 / 当前角色 / 返回概览）。
+      $('#view').innerHTML = forbiddenViewHTML(meta);
     } else if (route === 'nodes' && param) {
       $('#pageTitle').textContent = tr("节点详情");
       $('#pageSub').textContent = tr("历史趋势与系统信息");
@@ -468,6 +485,14 @@ export async function render() {
       await meta.fn();
     } else {
       location.hash = '#/overview';
+    }
+    if (isViewerReadonly() && ADMIN_ONLY_ROUTES.indexOf(route) < 0 && !(route === 'nodes' && param)) {
+      const v = $('#view');
+      const bar = document.createElement('div');
+      bar.className = 'notice-bar';
+      bar.setAttribute('data-readonly-banner', '');
+      bar.innerHTML = `<span class="badge mute">${esc(tr("只读"))}</span><span>${esc(tr("当前角色：只读 · 可查看全部监控数据，写操作已隐藏。"))}</span>`;
+      v.insertBefore(bar, v.firstChild);
     }
     markSynced();
   } catch (e) {
@@ -1195,155 +1220,71 @@ function openCommandPalette() {
   input.focus();
 }
 
-// showNezhaImport 从 Nezha 一键迁移：服务端拉取清单并批量建档，
-// 结果弹窗复用批量导入的展示（每台的接入命令 + 跳过原因）。
-// Nezha 令牌只在本次请求中使用，不落盘也不回显。
-export function showNezhaImport() {
-  if (!state.authenticated) { showLoginGate(); return; }
-  const d = document.createElement('div');
-  d.className = 'modal-mask';
-  d.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:560px\">\n    <div class=\"modal-title\">从 Nezha 迁移</div>\n    <p class=\"modal-sub\">填写 Nezha 主控地址与管理令牌（Nezha 后台「设置 → API 调用」里生成），\n      面板会拉取服务器清单并批量建档。重名的节点自动跳过；监控数据由 Rollcall Agent 重新采集。</p>\n    <form id=\"nezhaImportForm\">\n      <label class=\"field\"><span class=\"field-label\">Nezha 主控地址</span>\n        <input name=\"url\" type=\"text\" placeholder=\"https://nezha.example.com\" required></label>\n      <label class=\"field\"><span class=\"field-label\">管理令牌</span>\n        <input name=\"token\" type=\"password\" placeholder=\"Nezha 管理 API 令牌\" required></label>\n      <p class=\"field-hint\">令牌只用于本次拉取，不会被保存或写入日志。导入完成后到节点列表逐台点「接入」执行安装命令。</p>\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"nezhaCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\" id=\"nezhaGo\">拉取并导入</button>\n      </div>\n    </form>\n  </div>")}`;
-  document.body.appendChild(d);
-  const close = () => d.remove();
-  d.querySelector('#nezhaCancel').onclick = close;
-  d.onclick = (e) => { if (e.target === d) close(); };
-  d.querySelector('#nezhaImportForm').onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = d.querySelector('#nezhaGo');
-    setBusy(btn, true);
-    btn.textContent = tr("拉取中…");
-    try {
-      const r = await adminApi('/api/admin/nodes/import/nezha', {
-        method: 'POST',
-        body: JSON.stringify({ url: e.target.url.value.trim(), token: e.target.token.value }),
-      });
-      close();
-      toast(`${tr("已导入 ")}${r.created.length}${tr(" 台（跳过 ")}${r.skipped.length}）`);
-      showImportResult(r);
-      viewNodes();
-    } catch (err) {
-      setBusy(btn, false);
-      btn.textContent = tr("拉取并导入");
-      toast(tr("导入失败：") + err.message, 'err');
-    }
-  };
-}
-
-// Passkey 注册：WebAuthn create ceremony + 当前密码确认。
-// base64url 转换与登录层同一套逻辑（各处独立定义，避免跨弹窗共享状态）。
-export function showPasskeyRegisterDialog() {
-  const b64urlToBytes = (s) => {
-    const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
-    const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + pad);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  };
-  const bytesToB64url = (b) => {
-    let bin = '';
-    for (const c of b) bin += String.fromCharCode(c);
-    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  };
-  const d = openDialog(tr("添加 Passkey"), `${tr("\n    <p class=\"modal-sub\">浏览器会弹出认证器（设备指纹 / 安全密钥 / PIN）。注册成功后，\n      这台设备可以直接登录面板，无需输入密码。</p>\n    <label class=\"field\"><span class=\"field-label\">设备别名（可选）</span>\n      <input name=\"pkName\" type=\"text\" maxlength=\"64\" placeholder=\"例如：MacBook 触控 ID\"></label>\n    <label class=\"field\"><span class=\"field-label\">当前密码</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <p class=\"field-hint\">Passkey 绑定当前访问的域名（RP ID），换域名后需重新注册。</p>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn primary\" type=\"button\" id=\"pkRegisterGo\">开始注册</button>\n    </div>")}`);
-  d.querySelector('#pkRegisterGo').onclick = async () => {
-    const name = d.querySelector('[name=pkName]').value.trim();
-    const password = d.querySelector('[name=pkPassword]').value;
-    const btn = d.querySelector('#pkRegisterGo');
-    btn.disabled = true;
-    btn.textContent = tr("等待认证器…");
-    try {
-      const begin = await adminApi('/api/admin/account/passkey/register/begin', {
-        method: 'POST', body: JSON.stringify({ name }),
-      });
-      const cred = await navigator.credentials.create({
-        publicKey: {
-          challenge: b64urlToBytes(begin.challenge),
-          rp: { id: begin.rpId, name: 'Rollcall' },
-          user: {
-            id: b64urlToBytes(begin.userId),
-            name: begin.userName,
-            displayName: begin.userName,
-          },
-          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-          timeout: begin.timeout || 120000,
-          excludeCredentials: (begin.excludeCredentials || []).map((c) => ({
-            id: b64urlToBytes(c.id), type: c.type,
-          })),
-          authenticatorSelection: {
-            residentKey: 'required',
-            userVerification: 'preferred',
-          },
-          attestation: 'none',
-        },
-      });
-      const finishBody = {
-        challengeId: begin.challengeId,
-        name: name || (cred.id.slice(-8)),
-        id: cred.id,
-        type: cred.type,
-        currentPassword: password,
-        response: {
-          clientDataJSON: bytesToB64url(new Uint8Array(cred.response.clientDataJSON)),
-          attestationObject: bytesToB64url(new Uint8Array(cred.response.attestationObject)),
-        },
-      };
-      const fin = await adminApi('/api/admin/account/passkey/register/finish', {
-        method: 'POST', body: JSON.stringify(finishBody),
-      });
-      d.close();
-      toast(`${tr("Passkey 已注册（共 ")}${fin.passkeys}${tr(" 把）")}`);
-      viewSettings();
-    } catch (ex) {
-      setBusy(btn, false);
-      btn.textContent = tr("开始注册");
-      if (ex && /NotAllowedError/.test(ex.message || String(ex))) {
-        toast(tr("认证器操作被取消或超时"), 'err');
-      } else {
-        toast(tr("注册失败：") + (ex.message || ex), 'err');
-      }
-    }
-  };
-}
-
-export function showPasskeyRevokeDialog(credID, name) {
-  const d = openDialog(tr("吊销 Passkey"), `${tr("\n    <p class=\"modal-sub\">吊销「")}${esc(name || tr("该凭据"))}${tr("」后，对应设备将无法再用 Passkey 登录。此操作需当前密码确认。</p>\n    <label class=\"field\"><span class=\"field-label\">当前密码</span>\n      <input name=\"pkPassword\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <div class=\"form-actions\">\n      <button class=\"btn\" type=\"button\" data-close>取消</button>\n      <button class=\"btn danger\" type=\"button\" id=\"pkRevokeGo\">吊销</button>\n    </div>")}`);
-  d.querySelector('#pkRevokeGo').onclick = async () => {
-    const password = d.querySelector('[name=pkPassword]').value;
-    try {
-      const r = await adminApi('/api/admin/account/passkey/remove', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword: password, id: credID }),
-      });
-      d.close();
-      toast(`${tr("已吊销（剩余 ")}${r.passkeys}${tr(" 把）")}`);
-      viewSettings();
-    } catch (ex) {
-      toast(tr("吊销失败：") + (ex.message || ex), 'err');
-    }
-  };
-}
-
-// showAgentWizard 一站式接入向导：填台账 → 创建节点 → 直接给出安装命令。
-// 以前要「设置页建节点 → 复制 JSON → 手拼 systemd」，现在三步并一步。
+// showAgentWizard 一站式接入向导：弹窗内提供两种方式——Agent 接入（填台账 → 创建节点 → 给出安装命令）
+// 与从 Nezha 导入（服务端拉取清单批量建档）。页头只保留一个「＋ 接入节点」主入口。
 export function showAgentWizard() {
   if (!state.authenticated) { showLoginGate(); return; }
   const dlg = document.createElement('div');
   dlg.className = 'modal-mask';
-  dlg.innerHTML = `${tr("<div class=\"modal\" data-s=\"max-width:560px\">\n    <div class=\"modal-title\">接入新节点</div>\n    <p class=\"modal-sub\">填写台账信息并创建，随后会生成一条在目标服务器上执行的安装命令。</p>\n    <form id=\"wizardForm\" class=\"form-grid\">\n      ")}${field(tr("名称"), 'name', '', { required: true, placeholder: tr("例如 腾讯云-上海") })}
+  dlg.innerHTML = `<div class="modal" data-s="max-width:600px">
+    <div class="modal-title">${esc(tr("接入新节点"))}</div>
+    <p class="modal-sub">${esc(tr("新服务器用 Agent 接入：填写台账并创建，随后生成安装命令；已有 Nezha 机群可批量导入，重名节点自动跳过。"))}</p>
+    <div class="seg" role="tablist" aria-label="${esc(tr("接入方式"))}" data-s="margin-bottom:14px">
+      <button type="button" role="tab" class="btn sm on" id="wizModeAgent" data-wiz-mode="agent" aria-selected="true" aria-controls="wizardForm">${esc(tr("Agent 接入"))}</button>
+      <button type="button" role="tab" class="btn sm" id="wizModeNezha" data-wiz-mode="nezha" aria-selected="false" aria-controls="nezhaImportForm">${esc(tr("从 Nezha 导入"))}</button>
+    </div>
+    <form id="wizardForm" class="form-grid" role="tabpanel" aria-labelledby="wizModeAgent">
+      ${field(tr("名称"), 'name', '', { required: true, placeholder: tr("例如 腾讯云-上海") })}
       ${field(tr("服务商"), 'provider', '', { placeholder: tr("棉花云 / 腾讯云 …") })}
       ${field(tr("位置"), 'region', '', { placeholder: tr("美国 / 香港 …") })}
       ${field(tr("分组"), 'group', 'prod', { placeholder: 'prod / test / probe' })}
       ${field(tr("到期日"), 'expireAt', '', { placeholder: '2027-06-01' })}
       ${field(tr("年付价"), 'price', '', { type: 'number', placeholder: '11.00' })}
-      ${selectField(tr("币种"), 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" id=\"wizCancel\">取消</button>\n        <button class=\"btn primary\" type=\"submit\">创建并生成命令</button>\n      </div>\n    </form>\n  </div>")}`;
+      ${selectField(tr("币种"), 'currency', 'USD', [{ v: 'USD', t: 'USD ($)' }, { v: 'CNY', t: 'CNY (¥)' }])}
+      <div class="form-actions" data-s="grid-column:1/-1">
+        <button class="btn" type="button" id="wizCancel">${esc(tr("取消"))}</button>
+        <button class="btn primary" type="submit">${esc(tr("创建并生成命令"))}</button>
+      </div>
+    </form>
+    <form id="nezhaImportForm" role="tabpanel" aria-labelledby="wizModeNezha" hidden>
+      <p class="field-hint" data-s="margin:0 0 10px">${esc(tr("填写 Nezha 主控地址与管理令牌（Nezha 后台「设置 → API 调用」里生成）。清单拉取后批量建档；监控数据由 Rollcall Agent 重新采集。"))}</p>
+      <label class="field"><span class="field-label">${esc(tr("Nezha 主控地址"))}</span>
+        <input name="url" type="text" placeholder="https://nezha.example.com" autocomplete="off" required></label>
+      <label class="field"><span class="field-label">${esc(tr("管理令牌"))}</span>
+        <input name="token" type="password" placeholder="${esc(tr("Nezha 管理 API 令牌"))}" autocomplete="off" required></label>
+      <p class="field-hint">${esc(tr("令牌只用于本次拉取，不会被保存或写入日志。导入完成后到节点列表逐台点「接入」获取安装命令；改用 Agent 接入的节点请升级后自行卸载 Nezha Agent。"))}</p>
+      <div class="form-actions">
+        <button class="btn" type="button" id="nezhaCancel">${esc(tr("取消"))}</button>
+        <button class="btn primary" type="submit" id="nezhaGo">${esc(tr("拉取并导入"))}</button>
+      </div>
+    </form>
+  </div>`;
   document.body.appendChild(dlg);
   const close = () => dlg.remove();
-  dlg.querySelector('#wizCancel').onclick = close;
+  for (const id of ['#wizCancel', '#nezhaCancel']) dlg.querySelector(id).onclick = close;
   dlg.onclick = (e) => { if (e.target === dlg) close(); };
-  dlg.querySelector('#wizardForm').onsubmit = async (e) => {
+
+  // 方式切换：同屏只显示一个表单与一个主提交按钮。
+  const wf = dlg.querySelector('#wizardForm');
+  const nf = dlg.querySelector('#nezhaImportForm');
+  const setMode = (mode) => {
+    const nezha = mode === 'nezha';
+    wf.hidden = nezha;
+    nf.hidden = !nezha;
+    dlg.querySelectorAll('[data-wiz-mode]').forEach((b) => {
+      const on = b.dataset.wizMode === mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const first = (nezha ? nf : wf).querySelector('input');
+    if (first) first.focus();
+  };
+  dlg.querySelectorAll('[data-wiz-mode]').forEach((b) => { b.onclick = () => setMode(b.dataset.wizMode); });
+
+  wf.onsubmit = async (e) => {
     e.preventDefault();
-    const d = formData(e.target);
-    const btn = e.target.querySelector('button[type=submit]');
+    const d = formData(wf);
+    const btn = wf.querySelector('button[type=submit]');
     setBusy(btn, true);
     try {
       const r = await adminApi('/api/admin/nodes', { method: 'POST', body: JSON.stringify({
@@ -1357,6 +1298,28 @@ export function showAgentWizard() {
     } catch (err) {
       setBusy(btn, false);
       toast(tr("创建失败：") + err.message, 'err');
+    }
+  };
+
+  nf.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = dlg.querySelector('#nezhaGo');
+    setBusy(btn, true);
+    btn.textContent = tr("拉取中…");
+    try {
+      const nz = formData(/** @type {HTMLFormElement} */ (e.target));
+      const r = await adminApi('/api/admin/nodes/import/nezha', {
+        method: 'POST',
+        body: JSON.stringify({ url: String(nz.url || '').trim(), token: String(nz.token || '') }),
+      });
+      close();
+      toast(`${tr("已导入 ")}${r.created.length}${tr(" 台（跳过 ")}${r.skipped.length}）`);
+      showImportResult(r);
+      viewNodes();
+    } catch (err) {
+      setBusy(btn, false);
+      btn.textContent = tr("拉取并导入");
+      toast(tr("导入失败：") + err.message, 'err');
     }
   };
 }

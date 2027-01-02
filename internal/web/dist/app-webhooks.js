@@ -63,7 +63,7 @@ export function bindWebhookUI() {
         <td><span class="mono" data-s="font-size:11.5px;word-break:break-all">${esc(it.url)}</span></td>
         <td>${evSummary(it.events)}</td>
         <td class="num"><div class="row-actions">
-          <button class="btn tiny" type="button" data-wh-test="${esc(it.id)}${tr("\">测试</button>\n          <button class=\"btn tiny\" type=\"button\" data-wh-edit=\"")}${esc(it.id)}${tr("\">编辑</button>\n          <button class=\"btn tiny\" type=\"button\" data-wh-toggle=\"")}${esc(it.id)}">${it.enabled ? tr("停用") : tr("启用")}</button>
+          <button class="btn tiny" type="button" data-wh-test="${esc(it.id)}${tr("\">测试</button>\n          <button class=\"btn tiny\" type=\"button\" data-wh-edit=\"")}${esc(it.id)}${tr("\">编辑</button>\n          <label class=\"switch\"><input type=\"checkbox\" data-wh-toggle=\"")}${esc(it.id)}"${it.enabled ? ' checked' : ''} aria-label="${it.enabled ? esc(tr("停用")) : esc(tr("启用"))}"><span></span></label>
           <button class="btn tiny" type="button" data-wh-del="${esc(it.id)}${tr("\">删除</button>\n        </div></td>\n      </tr>")}`).join('')}${tr("</tbody></table></div>\n      <p class=\"field-hint\" data-s=\"margin:8px 0 0\">每个事件以 JSON POST 发送到订阅地址：请求体为 <code>{id,type,ts,data}</code>，签名头为 <code>X-Rollcall-Signature: sha256=hex(HMAC-SHA256(密钥, 时间戳 + \".\" + 请求体))</code>，时间戳在 <code>X-Rollcall-Timestamp</code>，事件类型在 <code>X-Rollcall-Event</code>。响应 2xx 视为送达，不跟随重定向。</p>")}`;
   };
   const load = async () => {
@@ -153,6 +153,18 @@ export function bindWebhookUI() {
   if (addBtn) addBtn.onclick = () => openForm(null);
   const refreshBtn = $('#whRefreshBtn');
   if (refreshBtn) refreshBtn.onclick = () => load();
+  panel.onchange = async (e) => {
+    const el = e.target;
+    if (!el || !el.dataset || !el.dataset.whToggle) return;
+    const it = subs.find((x) => x.id === el.dataset.whToggle);
+    if (!it) return;
+    el.disabled = true;
+    try {
+      await adminApi('/api/admin/webhooks/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify({ enabled: !it.enabled }) });
+      toast(it.enabled ? tr("已停用") : tr("已启用"));
+      load();
+    } catch (err) { el.checked = !!it.enabled; el.disabled = false; toast(tr("操作失败：") + err.message, 'err'); }
+  };
   panel.onclick = async (e) => {
     const el = e.target.closest ? e.target.closest('button') : null;
     if (!el) return;
@@ -171,17 +183,6 @@ export function bindWebhookUI() {
         else toast(tr("测试失败：") + ((d && d.error) || tr("未收到响应")), 'err');
         load();
       } catch (err) { toast(tr("测试失败：") + err.message, 'err'); setBusy(el, false); }
-      return;
-    }
-    if (el.dataset.whToggle) {
-      const it = subs.find((x) => x.id === el.dataset.whToggle);
-      if (!it) return;
-      setBusy(el, true);
-      try {
-        await adminApi('/api/admin/webhooks/' + encodeURIComponent(it.id), { method: 'PUT', body: JSON.stringify({ enabled: !it.enabled }) });
-        toast(it.enabled ? tr("已停用") : tr("已启用"));
-        load();
-      } catch (err) { toast(tr("操作失败：") + err.message, 'err'); setBusy(el, false); }
       return;
     }
     if (el.dataset.whDel) {

@@ -96,19 +96,20 @@ try {
   // 老实现只取最近 200 条再本地分页，存储里的 500 条有 300 条不可达。
   // 页面数必须以服务端 total 计算，而不是当前页条数。
   await sess.goto('/#/alerts', 2000);
-  await sess.waitStableView({ selector: '#notifyJobsAllBtn' });
+  await sess.waitStableView({ selector: '#notifyJobsLink' });
   const alertsPage = await sess.eval(`JSON.stringify((()=>{
     const meta = Array.from(document.querySelectorAll('.section-actions .section-meta'))
       .map(m => m.textContent.trim());
     const kpis = Array.from(document.querySelectorAll('.kpi')).map(k => k.textContent.trim().replace(/\\s+/g,' '));
+    const link = document.querySelector('#notifyJobsLink');
     return { meta, kpis, items: document.querySelectorAll('.alert-item').length,
-             hasAllJobsBtn: !!document.querySelector('#notifyJobsAllBtn') };
+             hasAllJobsBtn: !!link && link.getAttribute('href') === '#/settings?tab=notify' && /全部投递记录/.test(link.textContent || '') };
   })())`);
   const totalText = (alertsPage.meta.find((m) => /共 \d+ 条|检索命中 \d+ 条/.test(m)) || '');
   const totalNum = Number((totalText.match(/(\d+) 条/) || [])[1] || 0);
   await sess.ok('告警页显示服务端总数', totalNum > 0, totalText || '未找到总数文案');
   await sess.ok('单页不超过 10 条', alertsPage.items <= 10, `本页 ${alertsPage.items} 条（总数 ${totalNum}）`);
-  await sess.ok('存在「全部投递记录」入口', alertsPage.hasAllJobsBtn, '');
+  await sess.ok('存在「查看全部投递记录」文字链（指向设置通知队列）', alertsPage.hasAllJobsBtn, '');
 
   // 接口层：v1 信封必须完整（前端与外部脚本都依赖这五个字段）
   const env = await sess.eval(`fetch('/api/v1/alerts?limit=5',{headers:{'X-Requested-With':'XMLHttpRequest'}})
@@ -316,8 +317,9 @@ try {
     `${d2.svg} 张图 · 骨架 ${d2.skel} · ${d2.on} · ${String(d2.meta || '').trim()}`);
 
   /* ---------- 6. 无障碍不变量：页签语义 / 弹窗角色与焦点 / 排序表头 ---------- */
+  // 旧深链 ?tab=account 现在落到「成员与权限」页签；页签语义在设置页验证。
   await sess.goto('#/settings?tab=account', 1500);
-  await sess.waitStableView({ selector: '#editAccountBtn' });
+  await sess.waitStableView({ selector: '#settingsTabs .settings-tab' });
   const tabs = await sess.eval(`JSON.stringify((()=>{
     const list = Array.from(document.querySelectorAll('#settingsTabs .settings-tab'));
     return {
@@ -331,8 +333,11 @@ try {
   await sess.ok('设置页签具备 tab 语义', tabs.roles && tabs.panels === tabs.n && tabs.selected.length === 1 && tabs.roving === 1,
     `${tabs.n} 个页签 / ${tabs.panels} 个面板 / 选中 ${tabs.selected.join(',')}`);
 
+  // 我的账号与设置分离：账号编辑入口只在 #/account（主账号）。
+  await sess.goto('#/account', 1500);
+  await sess.waitStableView({ selector: '#myEditAccountBtn' });
   // 打开账号编辑弹窗：role=dialog、aria-modal、标题关联、焦点进入弹窗
-  await sess.eval(`(()=>{const b=document.querySelector('#editAccountBtn'); b.focus(); b.click();})()`);
+  await sess.eval(`(()=>{const b=document.querySelector('#myEditAccountBtn'); b.focus(); b.click();})()`);
   await new Promise((r) => setTimeout(r, 300));
   const dlg = await sess.eval(`JSON.stringify((()=>{
     const m = document.querySelector('.modal-mask');
@@ -353,7 +358,7 @@ try {
   await sess.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await new Promise((r) => setTimeout(r, 300));
   const esc = await sess.eval(`JSON.stringify({ masks: document.querySelectorAll('.modal-mask').length, activeId: document.activeElement && document.activeElement.id || '', bodyLocked: document.body.classList.contains('modal-open') })`);
-  await sess.ok('Esc 关闭弹窗并归还焦点', esc.masks === 0 && esc.activeId === 'editAccountBtn' && esc.bodyLocked === false, JSON.stringify(esc));
+  await sess.ok('Esc 关闭弹窗并归还焦点', esc.masks === 0 && esc.activeId === 'myEditAccountBtn' && esc.bodyLocked === false, JSON.stringify(esc));
 
   // 表头排序：键盘可聚焦 + Enter 切换并写 aria-sort
   await sess.goto('#/nodes', 1500);

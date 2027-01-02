@@ -1117,6 +1117,21 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   margin-bottom: 10px;
 }
 .batch-bar[hidden] { display: none; }
+.batch-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
+.batch-more { position: relative; display: inline-flex; }
+.batch-more-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 40;
+  min-width: 172px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow-pop);
+}
+.batch-more-menu[hidden] { display: none; }
+.batch-more-label { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; color: var(--fg-3); }
+.batch-more-item {
+  text-align: left; padding: 6px 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--fg-2); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.batch-more-item:hover, .batch-more-item:focus-visible { background: var(--panel-2); color: var(--fg); }
 
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field-label {
@@ -1742,6 +1757,17 @@ html[data-density="compact"] .form-grid { gap: 9px 12px; }
 .svc-compare-table tbody tr:first-child.svc-group-row td { border-top: none; }
 .svc-group-row .svc-group-meta { margin-left: 8px; font-size: 11.5px; color: var(--fg-3); }
 .section-note { margin: 0 0 10px; font-size: 12px; color: var(--fg-3); }
+/* 内联提醒条（只读说明 / 预演前置 / 缺失补齐）：条件出现，占一行；样式只用现有令牌。 */
+.notice-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--panel-2); font-size: 12px; color: var(--fg-2);
+}
+.notice-bar .badge { flex: none; }
+.notice-bar .btn { margin-left: auto; }
+.notice-bar.warn { border-color: var(--warn); background: var(--warn-soft); }
+.forbidden-view { padding: 44px 20px; text-align: center; }
 .alerts-table { min-width: 880px; }
 .assets-table { min-width: 860px; }
 .settings-nodes-table { min-width: 860px; }

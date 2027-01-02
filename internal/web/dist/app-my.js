@@ -2,13 +2,14 @@ import { tr } from './app-i18n.js';
 /* Rollcall 管理台模块：我的账号（所有已登录成员可访问）
  * 零构建链（go:embed 直接分发）。原生 ES 模块：index.html 仅加载入口 /app.js，其余模块通过显式 import 声明依赖。
  *
- * 主账号的账号资料 / 密码 / TOTP / Passkey 在「设置 → 账号安全」中管理；
- * 团队成员（admin / operator / viewer 任意角色）在此自助管理两步验证（TOTP，v1.72.0）。
+ * 个人账号（资料 / 密码 / 两步验证 TOTP / Passkey）统一在本页管理；
+ * 主账号的编辑资料与改密走 /api/admin/account*，两步验证与 Passkey 走自服务接口 /api/admin/me/*；
+ * 团队成员（admin / operator / viewer 任意角色）在此自助管理两步验证（TOTP，v1.72.0）与 Passkey。
  * 启用与停用都要求当前密码；停用还需提供并消费一个动态码。接口为 authSelf（仅面板会话）。
  */
 
 import { $, ROLE_LABELS, esc, isOwner, setBusy, state, userRole } from './app-core.js';
-import { adminApi, formData, toast } from './app-admin.js';
+import { adminApi, formData, showAccountDialog, showPasswordDialog, toast } from './app-admin.js';
 import { openDialog } from './app-statuspage.js';
 
 // openMyTOTPSetupDialog 团队成员启用两步验证：先验证当前密码生成密钥，再输入 6 位动态码确认。
@@ -75,27 +76,60 @@ function openMyTOTPDisableDialog() {
 }
 
 // viewMyAccount 渲染「我的账号」页面（路由 #/account，所有登录角色可访问）。
+// 个人账号（资料、密码、两步验证、Passkey）只在这里维护：主账号与团队成员共用同一入口，
+// 主账号额外显示「编辑账号 / 修改密码」，其余人由主账号在 设置 → 成员与权限 管理。
 export function viewMyAccount() {
   const u = state.user || {};
+  const owner = isOwner();
   const roleLabel = ROLE_LABELS[userRole()] || userRole();
-  if (isOwner()) {
-    $('#view').innerHTML = `${tr("\n      <section class=\"section\">\n        <div class=\"section-head\">\n          <h2 class=\"section-title\">我的账号</h2>\n          <span class=\"section-meta\">主账号</span>\n        </div>\n        <div class=\"panel panel-pad account-panel\">\n          <span class=\"account-avatar\" aria-hidden=\"true\">")}${esc((u.username || 'A').slice(0, 1).toUpperCase())}</span>
-          <div class="account-info">
-            <div class="account-name">${esc(u.username || 'admin')}</div>
-            <div class="field-hint">${esc(u.email || tr("未设置邮箱"))}${tr(" · 角色 主账号</div>\n          </div>\n          <div class=\"account-actions\">\n            <a class=\"btn\" href=\"#/settings?tab=account\">前往 设置 → 账号安全</a>\n          </div>\n        </div>\n        <p class=\"field-hint section-hint\">主账号的账号资料、密码、两步验证（TOTP）与 Passkey 在「设置 → 账号安全」中管理。</p>\n      </section>")}`;
-    return;
-  }
-  const totpOn = u.totpEnabled === true || String(u.totpEnabled) === 'true';
   const source = u.source === 'oidc' ? tr("SSO 账号") : tr("面板账号");
-  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">我的账号</h2>\n        <span class=\"section-meta\">")}${esc(roleLabel)} · ${esc(source)}</span>
+  const totpOn = u.totpEnabled === true || String(u.totpEnabled) === 'true';
+  const meta = owner ? tr("主账号") : `${esc(roleLabel)} · ${esc(source)}`;
+  const hint = owner
+    ? tr("账号资料、密码、两步验证（TOTP）与 Passkey 都在本页管理；修改后当前浏览器自动续签，其他设备需重新登录。忘记密码时需在服务器上停止服务，执行 <code>rollcall-server -reset-admin-password</code> 重置一次后再启动（见 README「重置管理员密码」）。")
+    : tr("账号资料、角色、邮箱与密码由主账号在「设置 → 成员与权限 → 团队成员」中管理；两步验证与 Passkey 可在此自助管理。");
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">我的账号</h2>\n        <span class=\"section-meta\">")}${meta}</span>
       </div>
       <div class="panel panel-pad account-panel">
         <span class="account-avatar" aria-hidden="true">${esc((u.username || 'U').slice(0, 1).toUpperCase())}</span>
         <div class="account-info">
           <div class="account-name">${esc(u.username || '')}</div>
-          <div class="field-hint">${esc(u.email || tr("未设置邮箱"))}${tr(" · 角色 ")}${esc(roleLabel)}${tr("</div>\n        </div>\n      </div>\n      <p class=\"field-hint section-hint\">账号资料、角色、邮箱与密码由主账号在「设置 → 账号安全 → 团队成员」中管理；两步验证可在此自助开启或停用。</p>\n    </section>\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">两步验证</h2>\n        <span class=\"section-meta\">登录时在密码之外额外校验身份验证器动态码（TOTP，30 秒轮换）</span>\n      </div>\n      <div class=\"panel panel-pad inline-panel\">\n        <span class=\"badge ")}${totpOn ? 'ok' : 'mute'}">${totpOn ? tr("两步验证已启用") : tr("两步验证未启用")}</span>
+          <div class="field-hint">${esc(u.email || tr("未设置邮箱"))}${tr(" · 角色 ")}${owner ? tr("主账号") : esc(roleLabel)}</div>
+        </div>
+        ${owner ? `<div class="account-actions">
+          <button class="btn" id="myEditAccountBtn" type="button">${esc(tr("编辑账号"))}</button>
+          <button class="btn" id="myChangePasswordBtn" type="button">${esc(tr("修改密码"))}</button>
+        </div>` : ''}
+      </div>
+      <p class="field-hint section-hint">${hint}</p>
+    </section>
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">${esc(tr("两步验证"))}</h2>
+        <span class="section-meta">${esc(tr("登录时在密码之外额外校验身份验证器动态码（TOTP，30 秒轮换）"))}</span>
+      </div>
+      <div class="panel panel-pad inline-panel">
+        <span class="badge ${totpOn ? 'ok' : 'mute'}">${totpOn ? tr("两步验证已启用") : tr("两步验证未启用")}</span>
         <span class="section-meta">${totpOn ? tr("密码登录需要输入 6 位动态码；SSO 登录不受影响。") : tr("启用后密码登录需额外输入 6 位动态码；不影响 SSO 登录。")}</span>
-        <button class="btn" id="myTotpBtn" type="button">${totpOn ? tr("停用两步验证") : tr("启用两步验证")}${tr("</button>\n      </div>\n    </section>\n    <section class=\"section\" id=\"myPasskeySection\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">Passkey</h2>\n        <span class=\"section-meta\">注册后可免密码登录（设备指纹 / PIN / 安全密钥）；启用两步验证时添加或吊销凭据需额外输入动态码</span>\n      </div>\n      <div class=\"panel panel-pad\">\n        <div id=\"myPkList\" class=\"field-hint\">正在加载…</div>\n        <div class=\"form-actions\" data-s=\"margin-top:10px\">\n          <button class=\"btn primary\" id=\"myPkAddBtn\" type=\"button\">添加 Passkey</button>\n        </div>\n      </div>\n    </section>")}`;
+        <button class="btn" id="myTotpBtn" type="button">${totpOn ? tr("停用两步验证") : tr("启用两步验证")}</button>
+      </div>
+    </section>
+    <section class="section" id="myPasskeySection">
+      <div class="section-head">
+        <h2 class="section-title">Passkey</h2>
+        <span class="section-meta">${esc(tr("注册后可免密码登录（设备指纹 / PIN / 安全密钥）；启用两步验证时添加或吊销凭据需额外输入动态码"))}</span>
+      </div>
+      <div class="panel panel-pad">
+        <div id="myPkList" class="field-hint">${esc(tr("正在加载…"))}</div>
+        <div class="form-actions" data-s="margin-top:10px">
+          <button class="btn" id="myPkAddBtn" type="button">${esc(tr("添加 Passkey"))}</button>
+        </div>
+      </div>
+    </section>`;
+  if (owner) {
+    $('#myEditAccountBtn').onclick = () => showAccountDialog(viewMyAccount);
+    $('#myChangePasswordBtn').onclick = () => showPasswordDialog(viewMyAccount);
+  }
   $('#myTotpBtn').onclick = () => {
     if (totpOn) openMyTOTPDisableDialog();
     else openMyTOTPSetupDialog();

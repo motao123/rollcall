@@ -835,11 +835,11 @@ export function openUpgradeBatchDialog(nodes, presetIDs, after) {
       // 创建成功必须有下一步指引：清单在设置页，这里直接弹确认 + 跳转按钮，
       // 不让用户猜"清单去哪了、接下来干什么"。
       const target = f.targetVersion.value.trim() || current || '—';
-      const done = openDialog(tr("升级清单已创建"), `${tr("\n        <p class=\"modal-sub\">已为 <b>")}${ids.length}${tr("</b> 台节点建立升级清单，目标版本 <b class=\"mono\">")}${esc(target)}${tr("</b>。</p>\n        <p class=\"modal-sub\">清单是<b>进度跟踪器</b>：到各节点执行接入命令升级 Agent，节点上报新版本后这里会自动标记完成。\n          清单与进度在 <b>设置 → Agent 升级批次</b> 查看。</p>\n        <div class=\"form-actions\">\n          <button class=\"btn\" type=\"button\" data-close>留在本页</button>\n          <button class=\"btn primary\" type=\"button\" id=\"gotoUpgrades\">前往升级批次</button>\n        </div>")}`);
+      const done = openDialog(tr("升级清单已创建"), `${tr("\n        <p class=\"modal-sub\">已为 <b>")}${ids.length}${tr("</b> 台节点建立升级清单，目标版本 <b class=\"mono\">")}${esc(target)}${tr("</b>。</p>\n        <p class=\"modal-sub\">清单是<b>进度跟踪器</b>：到各节点执行接入命令升级 Agent，节点上报新版本后这里会自动标记完成。\n          清单与进度在 <b>设置 → 节点与 Agent → Agent 升级批次</b> 查看，本页只做跳转。</p>\n        <div class=\"form-actions\">\n          <button class=\"btn\" type=\"button\" data-close>留在本页</button>\n          <button class=\"btn primary\" type=\"button\" id=\"gotoUpgrades\">前往升级批次</button>\n        </div>")}`);
       done.querySelector('#gotoUpgrades').onclick = () => {
         done.close();
         state.scrollToAgentUpgrades = true;
-        location.hash = '#/settings';
+        location.hash = '#/settings?tab=nodes';
       };
       if (after) after();
     } catch (err) { toast(tr("创建失败：") + err.message, 'err'); }

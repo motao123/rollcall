@@ -23,7 +23,7 @@ Rollcall is a self-hosted monitoring and operations console for **5–100 VPS in
 
 The central trade-off is simple: **the agent is read-only, never listens on a port, never imports `os/exec`, and the panel cannot push commands to nodes**. Even a compromised panel can at most forge metrics; it cannot run code on your fleet. That is a security boundary and a design premise, not a missing feature.
 
-Current version **v1.81.3** (`./rollcall-server -version`) · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
+Current version **v1.81.4** (`./rollcall-server -version`) · [Release](https://github.com/motao123/rollcall/releases/latest) · [CHANGELOG](CHANGELOG.md)
 
 > **Live demo** (read-only seeded data: 15 sample nodes, 24 h history, sample alerts; reset daily): [console view](https://demo.163.227.192.54.nip.io/monitor) · [public status page](https://demo.163.227.192.54.nip.io/status) · [read-only admin demo](https://demo.163.227.192.54.nip.io/admin) (username `demo`, password `rollcall-demo-viewer`, viewer role). Public pages are bilingual — add `?lang=en` to the URLs.
 

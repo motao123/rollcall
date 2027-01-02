@@ -8,7 +8,7 @@ import { kpi, nodeCard, tbar } from './app-ui.js';
 import { adminApi, field, selectField, toast } from './app-admin.js';
 import { showAgentConfig, showNodeUpgrade } from './app-settings-agent.js';
 import { editNodeById, modalConfirm, modalPrompt, openDialog, openUpgradeBatchDialog, splitTags } from './app-statuspage.js';
-import { bindNodeClicks, showAgentWizard, showNezhaImport } from './app.js';
+import { bindNodeClicks, showAgentWizard } from './app.js';
 
 /* ---------------- 视图 ---------------- */
 
@@ -321,7 +321,10 @@ export async function viewOverview() {
   // 空状态统一带标题与下一步提示；检索无结果时提供「清除检索」按钮。
   const emptyNodes = state.search
     ? emptyForSearch(tr("节点"))
-    : emptyStateHTML(tr("暂无节点"), { hint: tr("点击右上角「＋ 接入节点」生成安装命令；已有 Agent 的机器可在「节点」页从 Nezha 迁移。") });
+    : emptyStateHTML(tr("暂无节点"), {
+      hint: tr("前往「节点」页接入第一台服务器后，这里会出现实时指标与状态。"),
+      action: tr("<a class=\"btn sm\" href=\"#/nodes\">前往节点页接入</a>"),
+    });
 
   $('#view').innerHTML = `
     <div class="kpis">${overviewKpisHTML(ov)}</div>
@@ -413,22 +416,59 @@ export async function viewNodes() {
   // 之后记住选择。卡片模式没有复选框，批量操作条只在表格模式渲染。
   const viewMode = localStorage.getItem('rollcall-nodes-view')
     || (window.matchMedia('(max-width: 720px)').matches ? 'cards' : 'table');
+  // 空状态分类：搜索无结果给「清除检索」；首次为空（无任何节点）由空状态承接页头主按钮；
+  // 筛选后为空给「清除筛选」。首次为空时页头「＋ 接入节点」隐藏，避免同屏两个相同入口。
+  const noNodesAtAll = nodes.length === 0;
   const emptyNodes = state.search
     ? emptyForSearch(tr("节点"))
-    : emptyStateHTML(tr("没有符合条件的节点"), { hint: tr("当前筛选条件下没有节点；调整上方服务商 / 分组 / 状态筛选，或点击「重置筛选」。") });
+    : noNodesAtAll
+      ? emptyStateHTML(tr("还没有节点"), {
+        hint: canManage ? tr("接入第一台服务器后，这里会出现实时指标、状态与历史曲线。") : tr("暂无数据，等待管理员接入节点。"),
+        action: canManage ? tr("<button class=\"btn sm\" type=\"button\" id=\"emptyAddNode\">＋ 接入节点</button>") : '',
+      })
+      : emptyStateHTML(tr("没有符合条件的节点"), {
+        hint: tr("当前筛选条件下没有节点；调整上方服务商 / 分组 / 状态筛选，或点击「重置筛选」。"),
+        action: tr("<button class=\"btn sm\" type=\"button\" data-clear-node-filter>清除筛选</button>"),
+      });
   // 卡片模式分块渲染：大机群在手机上不必一次性渲染上百张卡片
   const CARD_PAGE = 12;
   const cardLimit = state.nodeCardLimit > 0 ? state.nodeCardLimit : CARD_PAGE;
   const shownCards = list.slice(0, cardLimit);
   const hiddenCards = Math.max(0, list.length - shownCards.length);
 
-  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">全部节点</h2>\n        ")}${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length}${tr(" 台</span>")}`, canManage ? tr("<button class=\"btn sm\" id=\"nezhaBtn\" type=\"button\">⇩ 从 Nezha 迁移</button><button class=\"btn sm primary\" id=\"wizBtn2\">＋ 接入节点</button>") : '')}${tr("\n      </div>\n      <div class=\"filter-bar\">\n        <select id=\"filterProvider\" aria-label=\"按服务商筛选\">")}${opt('', tr("全部服务商"), f.provider)}${providers.map((p) => opt(p, p, f.provider)).join('')}${tr("</select>\n        <select id=\"filterGroup\" aria-label=\"按分组筛选\">")}${opt('', tr("全部分组"), f.group)}${groups.map((g) => opt(g, g, f.group)).join('')}${tr("</select>\n        <div class=\"state-chips\" role=\"group\" aria-label=\"按状态筛选\">")}${stateChips}${tr("</div>\n        <button class=\"btn sm\" id=\"filterReset\" type=\"button\">重置筛选</button>\n        <span class=\"state-chips\" role=\"group\" aria-label=\"视图模式\">\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'table' ? ' on' : ''}${tr("\" data-view-mode=\"table\" title=\"表格视图（支持批量操作）\">表格</button>\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'cards' ? ' on' : ''}${tr("\" data-view-mode=\"cards\" title=\"卡片视图（移动端推荐）\">卡片</button>\n        </span>\n        ")}${(f.provider || f.group || f.state || state.search) ? `${tr("<span class=\"section-meta\">已启用筛选</span>")}` : ''}
+  $('#view').innerHTML = `${tr("\n    <section class=\"section\">\n      <div class=\"section-head\">\n        <h2 class=\"section-title\">全部节点</h2>\n        ")}${sectionActions(`<span id="nodesCountMeta">${list.length}/${nodes.length}${tr(" 台</span>")}`, canManage && !noNodesAtAll ? tr("<button class=\"btn sm primary\" id=\"wizBtn2\" type=\"button\">＋ 接入节点</button>") : '')}${tr("\n      </div>\n      <div class=\"filter-bar\">\n        <select id=\"filterProvider\" aria-label=\"按服务商筛选\">")}${opt('', tr("全部服务商"), f.provider)}${providers.map((p) => opt(p, p, f.provider)).join('')}${tr("</select>\n        <select id=\"filterGroup\" aria-label=\"按分组筛选\">")}${opt('', tr("全部分组"), f.group)}${groups.map((g) => opt(g, g, f.group)).join('')}${tr("</select>\n        <div class=\"state-chips\" role=\"group\" aria-label=\"按状态筛选\">")}${stateChips}${tr("</div>\n        <button class=\"btn sm\" id=\"filterReset\" type=\"button\">重置筛选</button>\n        <span class=\"state-chips\" role=\"group\" aria-label=\"视图模式\">\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'table' ? ' on' : ''}${tr("\" data-view-mode=\"table\" title=\"表格视图（支持批量操作）\">表格</button>\n          <button type=\"button\" class=\"state-chip")}${viewMode === 'cards' ? ' on' : ''}${tr("\" data-view-mode=\"cards\" title=\"卡片视图（移动端推荐）\">卡片</button>\n        </span>\n        ")}${(f.provider || f.group || f.state || state.search) ? `${tr("<span class=\"section-meta\">已启用筛选</span>")}` : ''}
       </div>
       ${viewMode === 'cards'
         ? `<div class="node-grid">${shownCards.map(nodeCard).join('') || `<div class="panel" data-s="grid-column:1/-1">${emptyNodes}</div>`}${hiddenCards ? `${tr("<div class=\"node-cards-more\" data-s=\"grid-column:1/-1\"><button class=\"btn sm\" id=\"nodeCardsMore\" type=\"button\">显示更多（剩余 ")}${hiddenCards}${tr(" 台）</button></div>")}` : ''}</div>
            ${canManage ? tr("<p class=\"field-hint\" data-s=\"margin-top:8px\">批量操作请切换到表格视图</p>") : ''}`
         : `
-      ${canManage ? `${tr("<div id=\"batchBar\" hidden class=\"batch-bar\">\n        <span data-s=\"font-size:12px;color:var(--fg-2)\">已选 <b id=\"batchCount\" class=\"mono\">0</b> 台</span>\n        <span data-s=\"flex:1\"></span>\n        <button class=\"btn tiny\" data-batch=\"group\">改分组</button>\n        <button class=\"btn tiny\" data-batch=\"provider\">改服务商</button>\n        <button class=\"btn tiny\" data-batch=\"region\">改地区</button>\n        <button class=\"btn tiny\" data-batch=\"expire\">改到期日</button>\n        <button class=\"btn tiny\" data-batch=\"currency\">改币种</button>\n        <button class=\"btn tiny\" data-batch=\"weight\">改权重</button>\n        <button class=\"btn tiny\" data-batch=\"favorite\">改收藏</button>\n        <button class=\"btn tiny\" data-batch=\"exempt\">告警豁免</button>\n        <button class=\"btn tiny\" data-batch=\"traffic\">改流量</button>\n        <button class=\"btn tiny\" data-batch=\"tags\">改标签</button>\n        <button class=\"btn tiny\" data-batch=\"upgrade\">加入升级清单</button>\n        <button class=\"btn tiny danger\" data-batch=\"delete\">删除</button>\n      </div>")}` : ''}
+      ${canManage ? `<div id="batchBar" hidden class="batch-bar">
+        <span data-s="font-size:12px;color:var(--fg-2)">${esc(tr("已选"))} <b id="batchCount" class="mono">0</b> ${esc(tr("台"))}<span id="batchScope" data-s="font-size:11.5px;color:var(--fg-3)"></span></span>
+        <button class="btn tiny" id="batchClear" type="button">${esc(tr("取消选择"))}</button>
+        <button class="btn tiny" id="batchSelectFiltered" type="button" hidden></button>
+        <span data-s="flex:1"></span>
+        <button class="btn tiny" data-batch="group" type="button">${esc(tr("改分组"))}</button>
+        <button class="btn tiny" data-batch="provider" type="button">${esc(tr("改服务商"))}</button>
+        <button class="btn tiny" data-batch="tags" type="button">${esc(tr("改标签"))}</button>
+        <div class="batch-more">
+          <button class="btn tiny" id="batchMoreBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="batchMoreMenu">${esc(tr("更多批量操作"))} ▾</button>
+          <div class="batch-more-menu" id="batchMoreMenu" role="menu" hidden>
+            <div class="batch-more-label" role="presentation">${esc(tr("资产与计费"))}</div>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="expire">${esc(tr("改到期日"))}</button>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="currency">${esc(tr("改币种"))}</button>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="weight">${esc(tr("改权重"))}</button>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="traffic">${esc(tr("改流量"))}</button>
+            <div class="batch-more-label" role="presentation">${esc(tr("属性"))}</div>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="region">${esc(tr("改地区"))}</button>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="favorite">${esc(tr("改收藏"))}</button>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="exempt">${esc(tr("告警豁免"))}</button>
+            <div class="batch-more-label" role="presentation">${esc(tr("升级"))}</div>
+            <button class="batch-more-item" role="menuitem" type="button" data-batch="upgrade">${esc(tr("加入升级清单"))}</button>
+          </div>
+        </div>
+        <span class="batch-sep" aria-hidden="true"></span>
+        <button class="btn tiny danger" data-batch="delete" type="button">${esc(tr("删除"))}</button>
+      </div>` : ''}
       <div class="table-wrap"><table class="nodes-table" data-page-size="10">
         <thead><tr>
           ${canManage ? tr("<th class=\"col-check\"><input type=\"checkbox\" id=\"selAll\" aria-label=\"全选\"></th>") : ''}${tr("\n          <th title=\"在线 / 离线：15 分钟无上报判为离线\">状态</th><th>节点</th><th>服务商</th><th title=\"机房所在地区\">位置</th><th title=\"操作系统与内核\">系统</th>\n          <th class=\"num\" title=\"当前 CPU 使用率\">CPU</th><th class=\"num\" title=\"当前内存使用率\">内存</th><th class=\"num\" title=\"磁盘空间使用率\">磁盘</th>\n          <th class=\"num\" title=\"1 / 5 / 15 分钟平均负载\">负载</th><th class=\"num\" title=\"自上次开机起的运行时长\">运行时长</th><th class=\"num\" title=\"实时网速与计费周期用量\">流量</th>")}${canManage ? tr("<th class=\"num\">操作</th>") : ''}
@@ -447,8 +487,8 @@ export async function viewNodes() {
   if (cardsMore) cardsMore.onclick = () => { state.nodeCardLimit = cardLimit + CARD_PAGE; viewNodes(); };
   const wiz2 = document.getElementById('wizBtn2');
   if (wiz2) wiz2.onclick = showAgentWizard;
-  const nzBtn = document.getElementById('nezhaBtn');
-  if (nzBtn) nzBtn.onclick = showNezhaImport;
+  const emptyAddNode = document.getElementById('emptyAddNode');
+  if (emptyAddNode) emptyAddNode.onclick = showAgentWizard;
   // 筛选变化后把条件写回 URL（replaceState 不产生多余历史记录）。
   const syncNodesHash = () => {
     const ff = state.nodeFilter;
@@ -475,13 +515,15 @@ export async function viewNodes() {
       viewNodes();
     };
   });
-  const reset = document.getElementById('filterReset');
-  if (reset) reset.onclick = () => {
+  const resetFilters = () => {
     state.nodeFilter = { provider: '', group: '', state: '' };
     state.nodeCardLimit = 0;
     syncNodesHash();
     viewNodes();
   };
+  const reset = document.getElementById('filterReset');
+  if (reset) reset.onclick = resetFilters;
+  $$('[data-clear-node-filter]').forEach((b) => { b.onclick = resetFilters; });
   $$('[data-node-upgrade]').forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
@@ -518,28 +560,73 @@ function bindBatchOps(list) {
   const count = document.getElementById('batchCount');
   if (!bar) return;
   const selAll = /** @type {HTMLInputElement | null} */ (document.getElementById('selAll'));
-  const checked = () => $$('.row-sel').filter((c) => c.checked).map((c) => c.dataset.id);
+  const scopeEl = document.getElementById('batchScope');
+  const moreBtn = document.getElementById('batchMoreBtn');
+  const moreMenu = document.getElementById('batchMoreMenu');
+  const selectFilteredBtn = document.getElementById('batchSelectFiltered');
+  const table = bar.closest('#view') ? bar.closest('#view').querySelector('.nodes-table') : null;
+  const pageSize = (table && Number(table.dataset.pageSize)) || 10;
+  const allChecks = () => /** @type {HTMLInputElement[]} */ ($$('.row-sel'));
+  const rowOf = (c) => c.closest('tr');
+  const visibleOf = (c) => { const tr = rowOf(c); return !!tr && tr.style.display !== 'none'; };
+  const checked = () => allChecks().filter((c) => c.checked).map((c) => c.dataset.id);
+  const closeMore = () => {
+    if (moreMenu) moreMenu.hidden = true;
+    if (moreBtn) moreBtn.setAttribute('aria-expanded', 'false');
+  };
   const sync = () => {
-    const ids = checked();
-    const rows = $$('.row-sel');
+    const all = allChecks();
+    const vis = all.filter(visibleOf);
+    const ids = all.filter((c) => c.checked).map((c) => c.dataset.id);
+    const visChecked = vis.filter((c) => c.checked).length;
     bar.hidden = ids.length === 0;
     if (count) count.textContent = String(ids.length);
-    // 全选框跟随行状态：部分选中显示半选（横杠），全部选中才打勾，
-    // 全不选恢复空框。之前全选框与行状态脱节，勾了行后表头仍是一个空框。
+    // 全选框只代表「当前页」：部分选中显示半选，整页选中才打勾。
     if (selAll) {
-      selAll.checked = rows.length > 0 && ids.length === rows.length;
-      selAll.indeterminate = ids.length > 0 && ids.length < rows.length;
+      selAll.checked = vis.length > 0 && visChecked === vis.length;
+      selAll.indeterminate = visChecked > 0 && visChecked < vis.length;
+    }
+    // 跨页计数：选中的行分布在几个分页上。
+    if (scopeEl) {
+      const pages = new Set();
+      all.forEach((c, i) => { if (c.checked) pages.add(Math.floor(i / pageSize)); });
+      scopeEl.textContent = pages.size > 1 ? `${tr(" · 跨 ")}${pages.size}${tr(" 页")}` : '';
+    }
+    // 整页选中但仍有关键筛选结果未选时，给出「选择全部 N 条筛选结果」文字链式按钮。
+    if (selectFilteredBtn) {
+      const showAll = vis.length > 0 && visChecked === vis.length && ids.length < all.length;
+      selectFilteredBtn.hidden = !showAll;
+      if (showAll) selectFilteredBtn.textContent = `${tr("选择全部 ")}${all.length}${tr(" 条筛选结果")}`;
     }
   };
-  $$('.row-sel').forEach((c) => {
+  allChecks().forEach((c) => {
     c.onclick = (e) => { e.stopPropagation(); sync(); };
   });
   if (selAll) {
     selAll.onclick = (e) => {
       e.stopPropagation();
-      $$('.row-sel').forEach((c) => { c.checked = selAll.checked; });
+      // 表头复选框 = 当前页全选（不是全量），跨页全选用「选择全部 N 条筛选结果」。
+      allChecks().filter(visibleOf).forEach((c) => { c.checked = selAll.checked; });
       sync();
     };
+  }
+  const clearBtn = document.getElementById('batchClear');
+  if (clearBtn) clearBtn.onclick = () => { allChecks().forEach((c) => { c.checked = false; }); closeMore(); sync(); };
+  if (selectFilteredBtn) selectFilteredBtn.onclick = () => { allChecks().forEach((c) => { c.checked = true; }); sync(); };
+  if (moreBtn && moreMenu) {
+    moreBtn.onclick = (e) => {
+      e.stopPropagation();
+      const open = moreMenu.hidden;
+      moreMenu.hidden = !open;
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    document.addEventListener('click', (e) => {
+      if (moreMenu.hidden) return;
+      const t = /** @type {Node} */ (e.target);
+      if (t === moreBtn || moreBtn.contains(t) || moreMenu.contains(t)) return;
+      closeMore();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !moreMenu.hidden) { closeMore(); moreBtn.focus(); } });
   }
   const reload = () => { state.data.nodes = null; viewNodes(); };
   const PROMPTS = {
@@ -555,11 +642,12 @@ function bindBatchOps(list) {
       const ids = checked();
       if (!ids.length) { toast(tr("请先勾选节点"), 'err'); return; }
       const action = b.dataset.batch;
+      closeMore();
       if (action === 'delete') {
         const names = ids.map((id) => { const n = list.find((x) => x.id === id); return n ? n.name : id; });
-        if (!(await modalConfirm(tr("批量删除节点"),
+        if (!(await modalConfirm(`${tr("删除节点 · ")}${ids.length}${tr(" 台")}`,
           `${tr("确认删除 ")}${ids.length}${tr(" 台节点？\n\n")}${names.join('、')}${tr("\n\n历史数据会一并删除，且无法恢复。")}`,
-          { danger: true, okText: tr("删除") }))) return;
+          { danger: true, okText: `${tr("删除 ")}${ids.length}${tr(" 台节点")}` }))) return;
         try {
           const res = await adminApi('/api/admin/nodes/batch', {
             method: 'POST',
@@ -611,11 +699,12 @@ function bindBatchOps(list) {
       } catch (err) { toast(tr("批量操作失败：") + err.message, 'err'); }
     };
   });
+  sync();
 }
 
 // 批量对话框共用提交逻辑：成功后关闭并刷新节点列表。
 function batchDialog(ids, title, bodyHTML, after, buildBody) {
-  const dlg = openDialog(title + '（' + ids.length + tr(" 台）"), `
+  const dlg = openDialog(title + ' · ' + ids.length + tr(" 台"), `
     <form id="batchForm" class="form-stack">
       ${bodyHTML}${tr("\n      <div class=\"form-actions\">\n        <button class=\"btn\" type=\"button\" data-close>取消</button>\n        <button class=\"btn primary\" type=\"submit\">应用到 ")}${ids.length}${tr(" 台</button>\n      </div>\n    </form>")}`);
   const f = dlg.querySelector('#batchForm');
